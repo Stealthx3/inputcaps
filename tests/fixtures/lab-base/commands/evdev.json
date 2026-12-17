@@ -1,0 +1,60 @@
+{
+  "nodes": {
+    "/dev/input/event0": {
+      "open": "ok",
+      "repeat": [
+        250,
+        33
+      ]
+    },
+    "/dev/input/event1": {
+      "open": "ok",
+      "abs": {
+        "0": [
+          0,
+          32767,
+          0,
+          0,
+          0
+        ],
+        "1": [
+          0,
+          32767,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "/dev/input/event2": {
+      "open": "ok"
+    },
+    "/dev/input/event3": {
+      "open": "ok"
+    },
+    "/dev/input/event4": {
+      "open": "ok",
+      "repeat": [
+        500,
+        125
+      ]
+    },
+    "/dev/input/event5": {
+      "open": "ok",
+      "repeat": [
+        0,
+        125
+      ]
+    },
+    "/dev/input/event6": {
+      "open": "ok",
+      "repeat": [
+        0,
+        125
+      ]
+    },
+    "/dev/input/js0": {
+      "open": "ok"
+    }
+  }
+}

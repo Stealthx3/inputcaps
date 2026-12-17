@@ -44,13 +44,21 @@ IR (rc-loopback) and CEC (vivid) scenarios.
 
 ## Fixtures
 - `scripts/lab.sh run 'bash scripts/sim/capture-lab.sh'` captures `lab-base` (no simulated device) and
-  `lab-sim` (every kind) into `tests/fixtures/`, checks their redaction, and checks with strace that a
-  capture opens no device node. Pull them with `scripts/lab.sh pull /home/lab/src/tests/fixtures <dir>`
+  `lab-sim` (every kind) into `tests/fixtures/`, checks their redaction, and runs the passive check on a
+  capture and a probe. Pull them with `scripts/lab.sh pull /home/lab/src/tests/fixtures <dir>`
   (a `run` pushes the working tree, so pull before the next `run`).
 
 ## Gate
 - `scripts/lab.sh run 'bash scripts/gate.sh'`: fmt, clippy, tests, cargo-deny (both workspaces), fuzz
   targets build, SPDX and provenance headers.
+- `scripts/lab.sh run 'bash scripts/gate-enum.sh'` (phase 2): a live probe against /proc/bus/input/devices,
+  `libinput list-devices`, udev's joysticks and `evtest` (ids, names, every axis range), then a hotplug
+  timed with `inputcaps watch` (must arrive within one second).
+- Passive check: `capture-lab.sh` runs a capture and a probe under strace through
+  `scripts/sim/check-passive.py`. Event nodes may be opened read-only for `EVIOCGABS`/`EVIOCGREP`; any
+  other node, read, write or ioctl fails it.
+- The lab user is in the `input` group (standing in for `uaccess` in an active seat); probes run under
+  `sg input -c …` until the user's next login picks the group up.
 
 ## End of a work unit
 - `scripts/lab.sh down`.

@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Enumeration (phase 2): every input device from sysfs and the udev database, grouped into physical
+  devices (a DualSense's pad, motion sensor and touchpad are one device), classified, with transport,
+  origin (uinput, uhid, Steam's virtual pad), driver, nodes and their roles, and stable ids.
+- The evdev layer: axis ranges and key repeat read from event nodes (read-only; nothing read or
+  written), node access, and its capture dump (`commands/evdev.json`).
+- Hotplug: `Runtime::watch` and `inputcaps watch`.
+- The phase 2 gate (`scripts/gate-enum.sh`) and the strace passive check (`scripts/sim/check-passive.py`).
+
 - The plan (2nd edition), decision log and usage plan.
 - Repository scaffold: README, licences and notice, standards, devkit 1.1.0 pin, lab configuration.
 - Cargo workspace with six crates (model, parse, backends, rules, ffi, cli) and the input data model

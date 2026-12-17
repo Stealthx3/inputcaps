@@ -152,12 +152,12 @@ Exit tests: `scripts/gate.sh` passes in the guest; `strace` of `inputcaps captur
 
 Goal: every input device in scope is found and identified, with its nodes and transport.
 
-- [ ] **2.1** sysfs and udev enumeration: input devices, their evdev, joystick and hidraw nodes, parents (USB, Bluetooth, i2c, virtual), ids, udev tags (`ID_INPUT_*`, `uaccess`)
-- [ ] **2.2** The thin evdev layer: read-only ioctls for ids, name, phys, uniq, capability bits, properties, abs info, repeat
-- [ ] **2.3** Device grouping: several nodes of one physical device become one device; virtual devices (uinput) marked as such
-- [ ] **2.4** Classification: gamepad, keyboard, mouse, touchpad, touchscreen, joystick, remote, sensor, with the evidence for each
-- [ ] **2.5** Hotplug watch (udev monitor), events by callback or pollable fd as in AudioCaps
-- [ ] **2.6** Gate: on the lab's simulated set, every device found, grouped and classified as `libinput list-devices` and `evtest` would describe it; hotplug of a pad seen within one second
+- [x] **2.1** sysfs and udev enumeration: input devices, their evdev, joystick and hidraw nodes, parents (USB, Bluetooth, i2c, virtual), ids, udev tags (`ID_INPUT_*`, `uaccess`)
+- [x] **2.2** The thin evdev layer: read-only ioctls for ids, name, phys, uniq, capability bits, properties, abs info, repeat
+- [x] **2.3** Device grouping: several nodes of one physical device become one device; virtual devices (uinput) marked as such
+- [x] **2.4** Classification: gamepad, keyboard, mouse, touchpad, touchscreen, joystick, remote, sensor, with the evidence for each
+- [x] **2.5** Hotplug watch (udev monitor), events by callback or pollable fd as in AudioCaps
+- [x] **2.6** Gate: on the lab's simulated set, every device found, grouped and classified as `libinput list-devices` and `evtest` would describe it; hotplug of a pad seen within one second (`scripts/gate-enum.sh`: 80 checks, 0 failures; hotplug 345–377 ms)
 
 ### Phase 3 — Device depth
 

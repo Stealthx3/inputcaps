@@ -29,8 +29,10 @@ Definitions in `.claude/agents/`. Every brief carries the §4.1 usage block; age
 |---|---|---|---|
 | gate | scripts/gate.sh | project | fmt, clippy, tests, cargo-deny, fuzz build, SPDX and provenance checks by hand |
 | simdev | scripts/sim/simdev.py | project | plugging in real devices (none are used) |
-| capture-lab | scripts/sim/capture-lab.sh | project | capturing, importing and checking the lab fixtures by hand, plus the strace passivity check |
-Candidates to watch: an evdev-vs-`libinput list-devices` diff (phase 2 gate); `ir-keytable` and `cec-ctl` diffs (phase 4).
+| capture-lab | scripts/sim/capture-lab.sh | project | capturing, importing and checking the lab fixtures by hand |
+| check-passive | scripts/sim/check-passive.py | project | reading strace logs for grabs, reads and writes by hand |
+| gate-enum | scripts/gate-enum.sh + scripts/sim/compare_enum.py | project | comparing a probe with libinput, evtest and udev by hand; timing a hotplug |
+Candidates to watch: `ir-keytable` and `cec-ctl` diffs (phase 4); an SDL mapping oracle (phase 3).
 
 ## Pacing (D)
 One session per 5-hour window (§6.1); no back-to-back L sessions; high-effort work early in the week.
@@ -51,9 +53,11 @@ Checkpoint (a note in `docs/handoff/`, then stop) if the weekly limit passes 75%
 
 ## Log
 - 2026-12-17 — plan written at high (planning); phase 1 at medium (coordinating session). No slides.
+- 2026-12-17 — phase 2 at medium. No slides.
 
 ## Handoff
-Phase 1 is on `feat/phase-1-scaffold`, gate reached and handed to the coordinating session; the owner's
-gate is pending (sitting queue). Next: phase 2 (enumeration) on a stacked branch once the coordinating
-session says go. Open: licence of the copied files (row 42), gate pacing (row 43), GitHub repository (row 41).
-Lab guest down with a `provisioned` snapshot; lab commands need `SSH_AUTH_SOCK=` while the agent refuses.
+Phase 1 (`feat/phase-1-scaffold`, head c124bcc) is with the coordinating session for its fast-forward;
+phase 2 is on `feat/phase-2-enumeration` (stacked), gate reached (gate-enum 80/80, hotplug under 400 ms).
+Both gates are the owner's. Next: phase 3 (device depth: HID descriptors, SDL mappings, drivers, battery,
+LEDs, the quirk pack; Switch Pro and 8BitDo simulated). Open: rows 41–43. Lab guest down; lab commands need
+`SSH_AUTH_SOCK=`; probes in the guest run under `sg input -c …`.

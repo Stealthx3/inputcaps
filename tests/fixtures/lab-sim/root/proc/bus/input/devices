@@ -83,7 +83,7 @@ B: MSC=10
 I: Bus=0003 Vendor=045e Product=0b12 Version=0509
 N: Name="Microsoft Xbox Series S|X Controller"
 P: Phys=
-S: Sysfs=/devices/virtual/input/input17
+S: Sysfs=/devices/virtual/input/input78
 U: Uniq=
 H: Handlers=event7 js1 
 B: PROP=0
@@ -94,7 +94,7 @@ B: ABS=3003f
 I: Bus=0003 Vendor=28de Product=11ff Version=0001
 N: Name="Microsoft X-Box 360 pad 0"
 P: Phys=
-S: Sysfs=/devices/virtual/input/input18
+S: Sysfs=/devices/virtual/input/input79
 U: Uniq=
 H: Handlers=event8 js2 
 B: PROP=0
@@ -105,7 +105,7 @@ B: ABS=3003f
 I: Bus=0003 Vendor=1209 Product=0001 Version=0100
 N: Name="InputCaps Lab Keyboard"
 P: Phys=
-S: Sysfs=/devices/virtual/input/input19
+S: Sysfs=/devices/virtual/input/input80
 U: Uniq=
 H: Handlers=sysrq kbd leds event9 
 B: PROP=0
@@ -116,7 +116,7 @@ B: LED=7
 I: Bus=0003 Vendor=1209 Product=0002 Version=0100
 N: Name="InputCaps Lab Mouse"
 P: Phys=
-S: Sysfs=/devices/virtual/input/input20
+S: Sysfs=/devices/virtual/input/input81
 U: Uniq=
 H: Handlers=mouse2 event10 
 B: PROP=0
@@ -127,7 +127,7 @@ B: REL=103
 I: Bus=0003 Vendor=054c Product=0ce6 Version=8100
 N: Name="Sony Interactive Entertainment DualSense Wireless Controller"
 P: Phys=
-S: Sysfs=/devices/virtual/misc/uhid/0003:054C:0CE6.0003/input/input21
+S: Sysfs=/devices/virtual/misc/uhid/0003:054C:0CE6.0010/input/input82
 U: Uniq=00:00:5E:00:53:00
 H: Handlers=event11 js3 
 B: PROP=0
@@ -139,7 +139,7 @@ B: FF=107030000 0
 I: Bus=0003 Vendor=054c Product=0ce6 Version=8100
 N: Name="Sony Interactive Entertainment DualSense Wireless Controller Motion Sensors"
 P: Phys=
-S: Sysfs=/devices/virtual/misc/uhid/0003:054C:0CE6.0003/input/input22
+S: Sysfs=/devices/virtual/misc/uhid/0003:054C:0CE6.0010/input/input83
 U: Uniq=00:00:5E:00:53:00
 H: Handlers=event12 js4 
 B: PROP=40
@@ -150,7 +150,7 @@ B: MSC=20
 I: Bus=0003 Vendor=054c Product=0ce6 Version=8100
 N: Name="Sony Interactive Entertainment DualSense Wireless Controller Touchpad"
 P: Phys=
-S: Sysfs=/devices/virtual/misc/uhid/0003:054C:0CE6.0003/input/input23
+S: Sysfs=/devices/virtual/misc/uhid/0003:054C:0CE6.0010/input/input84
 U: Uniq=00:00:5E:00:53:00
 H: Handlers=mouse3 event13 
 B: PROP=5
