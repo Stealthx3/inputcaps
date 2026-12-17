@@ -175,10 +175,10 @@ Goal: what each device can really do.
 
 Goal: IR and CEC remotes found, with what they can deliver.
 
-- [ ] **4.1** rc-core: devices, enabled and available protocols, keymaps, the lirc node
-- [ ] **4.2** LIRC: a running `lircd`, its config and remotes (read-only)
-- [ ] **4.3** CEC (opt-in): adapters, logical and physical addresses, remote-control pass-through state, the TV's vendor; copied from AudioCaps' approach, never transmitting a message beyond what AudioCaps already allows
-- [ ] **4.4** Gate: on `rc-loopback`, protocols and keymaps match `ir-keytable`; on `vivid`, adapters and addresses match `cec-ctl`; CEC runs only when the app asks
+- [x] **4.1** rc-core: devices, enabled and available protocols, keymaps, the lirc node
+- [x] **4.2** LIRC: a running `lircd`, its config and remotes (read-only)
+- [x] **4.3** CEC (opt-in): adapters, logical and physical addresses, remote-control pass-through state, the TV's vendor; copied from AudioCaps' approach, never transmitting a message beyond what AudioCaps already allows
+- [x] **4.4** Gate: on `rc-loopback`, protocols and keymaps match `ir-keytable`; on `vivid`, adapters and addresses match `cec-ctl`; CEC runs only when the app asks
 
 ### Phase 5 — Diagnostics, layer by layer
 

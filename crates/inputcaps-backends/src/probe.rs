@@ -26,10 +26,12 @@ struct Read {
     cec: Option<Result<crate::cec::CecDump, (UnknownReason, String)>>,
 }
 
-/// CEC (opt-in) as one task: every adapter in one step, under the CEC deadline.
+/// CEC (opt-in): one adapter per step, so the CEC deadline is checked between adapters; adapters
+/// not reached in time are reported as such.
 struct CecTask<'a> {
     root: &'a SystemRoot,
-    out: Option<Result<crate::cec::CecDump, (UnknownReason, String)>>,
+    todo: Vec<String>,
+    done: Vec<inputcaps_model::CecAdapter>,
 }
 
 impl Task<Read> for CecTask<'_> {
@@ -38,18 +40,17 @@ impl Task<Read> for CecTask<'_> {
     }
 
     fn step(&mut self) -> bool {
-        self.out = Some(crate::cec::read_live(self.root));
-        true
+        if !self.todo.is_empty() {
+            let n = self.todo.remove(0);
+            self.done.push(crate::cec::read_adapter(self.root, &n));
+        }
+        self.todo.is_empty()
     }
 
-    fn finish(self: Box<Self>, out: &mut Read, timed_out: bool) {
-        out.cec = Some(match self.out {
-            Some(r) if !timed_out => r,
-            _ => Err((
-                UnknownReason::Timeout,
-                "the CEC bus didn't answer in time".into(),
-            )),
-        });
+    fn finish(self: Box<Self>, out: &mut Read, _timed_out: bool) {
+        let mut adapters = self.done;
+        adapters.extend(self.todo.iter().map(|n| crate::cec::not_reached(n)));
+        out.cec = Some(Ok(crate::cec::CecDump { adapters }));
     }
 }
 
@@ -344,11 +345,15 @@ pub(crate) fn probe_inner(
             },
         })
         .collect();
-    // Remotes: LIRC (files) and, only when the application opts in, CEC.
-    let remotes = (scope.layers.includes(&LayerKind::KernelDriver)
-        && scope.fields.includes(&FieldGroup::Remotes))
+    // Remotes: LIRC (files; the kernel-driver layer) and, only when the application opts in, CEC
+    // (the transport layer).
+    let lirc_layer = scope.layers.includes(&LayerKind::KernelDriver);
+    let cec_layer = scope.layers.includes(&LayerKind::Transport);
+    let remotes = ((lirc_layer || cec_layer) && scope.fields.includes(&FieldGroup::Remotes))
     .then(|| {
-        let cec = if !opts.cec {
+        let cec = if !cec_layer {
+            Err((UnknownReason::NotRequested, "the transport layer isn't in scope".into()))
+        } else if !opts.cec {
             Err((
                 UnknownReason::NotRequested,
                 "CEC is an opt-in (ProbeOptions::cec): it sends query messages on the bus".into(),
@@ -356,13 +361,20 @@ pub(crate) fn probe_inner(
         } else {
             match root {
                 SystemRoot::Live => {
-                    let mut r = Read::default();
-                    runtime::run(
-                        vec![Box::new(CecTask { root, out: None }) as Box<dyn Task<Read>>],
-                        opts,
-                        &mut r,
-                    );
-                    r.cec.unwrap_or(Err((UnknownReason::Timeout, "CEC didn't run".into())))
+                    let todo = crate::cec::nodes(root);
+                    if todo.is_empty() {
+                        Err(crate::cec::none())
+                    } else {
+                        let mut r = Read::default();
+                        let task = CecTask {
+                            root,
+                            todo,
+                            done: vec![],
+                        };
+                        runtime::run(vec![Box::new(task) as Box<dyn Task<Read>>], opts, &mut r);
+                        r.cec
+                            .unwrap_or(Err((UnknownReason::Timeout, "CEC didn't run".into())))
+                    }
                 }
                 SystemRoot::Fixture(_) => match root.captured_command(crate::cec::CAPTURE_NAME) {
                     Some((_, Some(bytes))) => serde_json::from_slice::<crate::cec::CecDump>(&bytes)
@@ -372,7 +384,14 @@ pub(crate) fn probe_inner(
             }
         };
         inputcaps_model::RemotesInfo {
-            lirc: crate::remotes::lirc(root, now),
+            lirc: if lirc_layer {
+                crate::remotes::lirc(root, now)
+            } else {
+                inputcaps_model::Value::unknown(
+                    UnknownReason::NotRequested,
+                    Some("the kernel-driver layer isn't in scope".to_string()),
+                )
+            },
             cec: match cec {
                 Ok(d) => inputcaps_model::Value::measured(
                     d.adapters,

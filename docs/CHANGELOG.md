@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Remotes (phase 4): rc-core receivers (driver, keymap, available and enabled protocols, lirc node), the
+  LIRC daemon (running, options, remotes from its configuration), and HDMI-CEC as an opt-in in
+  AudioCaps' manner (configured adapters only, query messages only): addresses, devices on the bus,
+  remote-control capability, pass-through and the rc device. `capture --cec` stores the CEC dump.
+- rc protocol and LIRC configuration parsers, both fuzzed; `scripts/gate-remotes.sh`.
+
 - Device depth (phase 3): a HID report descriptor summary (applications, report sizes, vendor pages),
   LEDs, the device's own battery, the USB polling interval, the keyboard layout (the system default,
   inferred) and analogue switches, a quirk pack matched by vendor and product (specific drivers, so

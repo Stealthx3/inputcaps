@@ -53,33 +53,62 @@ pub(crate) fn nodes(root: &SystemRoot) -> Vec<String> {
     v
 }
 
-/// The rc device that carries an adapter's remote keys: driver `cec`, named after the adapter.
-fn rc_device(root: &SystemRoot, adapter_name: &str) -> Option<String> {
+/// The rc device that carries an adapter's remote keys: driver `cec`, on the same parent device
+/// as the adapter and named after it (two controllers of one driver can share a name, and one
+/// device can hold several adapters, as vivid does).
+fn rc_device(root: &SystemRoot, node: &str, adapter_name: &str) -> Option<String> {
+    use crate::enumerate::resolve_link;
+    // The adapter sits in its parent device's directory (`…/vivid.0/cec0`); the rc device under
+    // the same parent's `rc/` (`…/vivid.0/rc/rc1`).
+    let cec = resolve_link(root, &format!("/sys/bus/cec/devices/{node}"))?;
+    let parent = cec.rsplit_once('/')?.0.to_string();
     let mut rcs = root.read_dir("/sys/class/rc").ok()?;
     rcs.sort_by(|a, b| a.name.cmp(&b.name));
     rcs.into_iter().map(|e| e.name).find(|rc| {
+        let dir = format!("/sys/class/rc/{rc}");
         let ue = uevent::parse(
             &root
-                .read_string(&format!("/sys/class/rc/{rc}/uevent"))
+                .read_string(&format!("{dir}/uevent"))
                 .unwrap_or_default(),
         );
         ue.get("DRV_NAME").map(String::as_str) == Some("cec")
             && ue.get("DEV_NAME").map(String::as_str) == Some(adapter_name)
+            && resolve_link(root, &dir).as_deref() == Some(format!("{parent}/rc/{rc}").as_str())
     })
 }
 
-/// Reads every CEC adapter.
+/// Why there is nothing to read, when there are no adapters.
+pub(crate) fn none() -> (UnknownReason, String) {
+    (
+        UnknownReason::NotExposed,
+        "no CEC adapter (/sys/bus/cec/devices); most desktop GPUs have none".into(),
+    )
+}
+
+/// Reads every CEC adapter (the capture's path; a probe reads one adapter per runtime step).
 pub fn read_live(root: &SystemRoot) -> Result<CecDump, (UnknownReason, String)> {
     let nodes = nodes(root);
     if nodes.is_empty() {
-        return Err((
-            UnknownReason::NotExposed,
-            "no CEC adapter (/sys/bus/cec/devices); most desktop GPUs have none".into(),
-        ));
+        return Err(none());
     }
     Ok(CecDump {
         adapters: nodes.iter().map(|n| read_adapter(root, n)).collect(),
     })
+}
+
+/// An adapter the deadline didn't leave time for.
+pub(crate) fn not_reached(node: &str) -> CecAdapter {
+    CecAdapter {
+        node: node.to_string(),
+        driver: None,
+        physical_address: None,
+        logical_addresses: vec![],
+        rc_capable: false,
+        rc_passthrough: None,
+        rc_device: None,
+        devices: vec![],
+        skipped: Some("the CEC deadline passed before this adapter was read".into()),
+    }
 }
 
 fn logical(la: u8) -> CecLogical {
@@ -89,7 +118,7 @@ fn logical(la: u8) -> CecLogical {
     }
 }
 
-fn read_adapter(root: &SystemRoot, node: &str) -> CecAdapter {
+pub(crate) fn read_adapter(root: &SystemRoot, node: &str) -> CecAdapter {
     use cec_linux::{Capabilities, CecDevice as Dev, CecLogicalAddress as La, CecOpcode as Op};
     let mut a = CecAdapter {
         node: node.to_string(),
@@ -113,7 +142,7 @@ fn read_adapter(root: &SystemRoot, node: &str) -> CecAdapter {
         a.driver = Some(c.driver().to_string()).filter(|d| !d.is_empty());
         a.rc_capable = c.capabilities().contains(Capabilities::RC);
         if a.rc_capable {
-            a.rc_device = rc_device(root, c.name());
+            a.rc_device = rc_device(root, node, c.name());
         }
     }
     a.physical_address = dev
@@ -127,7 +156,6 @@ fn read_adapter(root: &SystemRoot, node: &str) -> CecAdapter {
             return a;
         }
     };
-    a.rc_passthrough = Some(log.flags.bits() & ALLOW_RC_PASSTHRU != 0);
     a.logical_addresses = log.addresses().iter().map(|l| logical(*l as u8)).collect();
     let Some(&from) = log.addresses().first() else {
         a.skipped = Some(
@@ -136,6 +164,8 @@ fn read_adapter(root: &SystemRoot, node: &str) -> CecAdapter {
         );
         return a;
     };
+    // The pass-through flag is part of a configuration; an unconfigured adapter has none.
+    a.rc_passthrough = Some(log.flags.bits() & ALLOW_RC_PASSTHRU != 0);
     const ALL: [La; 15] = [
         La::Tv,
         La::Record1,

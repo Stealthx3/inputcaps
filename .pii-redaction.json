@@ -21,6 +21,9 @@
     "0005:054C:0CE6",
     "0003:057E:2009",
     "0003:2DC8:6001",
+    "1.1.1.1",
+    "someone@isp.invalid",
+    "getty@tty1.service",
     "51 Franklin Street"
   ],
   "skip": []

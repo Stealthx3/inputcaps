@@ -51,6 +51,12 @@ IR (rc-loopback) and CEC (vivid) scenarios.
   (a `run` pushes the working tree, so pull before the next `run`).
 
 ## Gate
+- `scripts/lab.sh run 'bash scripts/gate-remotes.sh'` (phase 4): rc receivers (rc-loopback, vivid's CEC rc
+  devices) against `ir-keytable` before and after switching rc0's protocols; LIRC remotes against the
+  running lircd (`irsend LIST`); a probe without `--cec` reports CEC not requested and opens no CEC node
+  (strace); then vivid's CEC bus, first the TV alone (the playback adapter unconfigured, so left
+  alone), then connected (`v4l2-ctl -d0 --set-ctrl hdmi_000_0_is_connected_to=2`, `cec-ctl -d1
+  --playback`), against `cec-ctl` and its topology scan, with both adapters unchanged by the probe.
 - `scripts/lab.sh run 'bash scripts/gate-depth.sh'` (phase 3): every pad family plugged in; driver,
   rumble, motion, touchpad, LEDs and battery against sysfs, and the SDL GUID and mapping answer against
   SDL 3's own (`scripts/sim/sdl-oracle.c`, built against Debian's libsdl3-dev) for its built-in database

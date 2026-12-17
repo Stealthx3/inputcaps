@@ -59,7 +59,7 @@ B: MSC=10
 I: Bus=001e Vendor=0000 Product=0000 Version=0001
 N: Name="vivid-000-vid-cap0"
 P: Phys=vivid-000-vid-cap0/input0
-S: Sysfs=/devices/platform/vivid.0/rc/rc1/input82
+S: Sysfs=/devices/platform/vivid.0/rc/rc1/input211
 U: Uniq=
 H: Handlers=kbd event5 
 B: PROP=20
@@ -71,7 +71,7 @@ B: MSC=10
 I: Bus=001e Vendor=0000 Product=0000 Version=0001
 N: Name="vivid-000-vid-out0"
 P: Phys=vivid-000-vid-out0/input0
-S: Sysfs=/devices/platform/vivid.0/rc/rc2/input83
+S: Sysfs=/devices/platform/vivid.0/rc/rc2/input212
 U: Uniq=
 H: Handlers=kbd event6 
 B: PROP=20

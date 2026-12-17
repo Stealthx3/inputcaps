@@ -35,6 +35,32 @@ static IPV4: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")
         .expect("regex")
 });
+/// Email addresses (LIRC remote files credit their contributors), except documentation domains.
+static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}\b")
+        .expect("regex")
+});
+
+/// Documentation addresses, and systemd unit names (`getty@tty1.service`), which look like emails.
+fn is_doc_email(m: &str) -> bool {
+    [
+        "@example.org",
+        "@example.com",
+        "@example.net",
+        ".service",
+        ".socket",
+        ".target",
+        ".mount",
+        ".slice",
+        ".timer",
+        ".device",
+        ".path",
+        ".scope",
+    ]
+    .iter()
+    .any(|s| m.ends_with(s))
+}
+
 static IPV6: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?\b|(?i)\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b")
         .expect("regex")
@@ -184,6 +210,15 @@ impl Redactor {
                 format!("{}={}{}", &c[1], &c[2], self.serial(v))
             })
             .into_owned();
+        out = EMAIL
+            .replace_all(&out, |c: &regex::Captures<'_>| {
+                if is_doc_email(&c[0]) {
+                    c[0].to_string()
+                } else {
+                    "redacted@example.org".to_string()
+                }
+            })
+            .into_owned();
         let src = out.clone();
         out = IPV4
             .replace_all(&src, |c: &regex::Captures<'_>| {
@@ -315,6 +350,13 @@ pub fn leaks(text: &str) -> Vec<String> {
             .map(|m| format!("mac {m}")),
     );
     out.extend(
+        EMAIL
+            .find_iter(text)
+            .map(|m| m.as_str())
+            .filter(|m| !is_doc_email(m))
+            .map(|m| format!("email {m}")),
+    );
+    out.extend(
         IPV4.find_iter(text)
             .filter(|m| !is_cec_physical(text, m.start()))
             .map(|m| m.as_str())
@@ -334,7 +376,8 @@ fn is_cec_physical(text: &str, at: usize) -> bool {
         .unwrap_or("")
         .split(|c: char| !c.is_ascii_hexdigit() && c != '.')
         .next();
-    key.ends_with("physical_address")
+    key.strip_suffix("physical_address")
+        .is_some_and(|k| k.is_empty() || k.ends_with(['"', ' ', '\t', '\n', '{', ',']))
         && quad.is_some_and(|q| q.split('.').count() == 4 && q.split('.').all(|p| p.len() == 1))
 }
 
@@ -407,6 +450,14 @@ mod tests {
         assert_eq!(v["ip"], "redacted-ipv4");
         assert!(leaks(r#""physical_address": "1.0.0.0""#).is_empty());
         assert!(!leaks(r#""address": "192.0.2.9""#).is_empty());
+        assert!(!leaks(r#""my_physical_address": "1.1.1.1""#).is_empty());
+        // Contributors' emails in LIRC remote files.
+        assert_eq!(
+            r.text("by A. Person <someone@isp.invalid>"),
+            "by A. Person <redacted@example.org>"
+        );
+        assert!(!leaks("someone@isp.invalid").is_empty() && leaks("x@example.org").is_empty());
+        assert_eq!(r.text("getty@tty1.service"), "getty@tty1.service");
     }
 
     #[test]

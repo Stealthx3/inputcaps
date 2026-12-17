@@ -32,9 +32,10 @@ pub struct IrReceiver {
 /// The LIRC daemon and its configuration (read-only).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LircInfo {
-    /// Whether `lircd` is running (its socket exists).
+    /// Whether `lircd` is running: its pidfile names a live process called `lircd`.
     pub running: bool,
-    /// The socket path.
+    /// The socket apps connect to, when it exists (with socket activation it exists before lircd
+    /// runs, and lircd starts on the first connection).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<String>,
     /// The LIRC driver from `lirc_options.conf` (`devinput`, `default`).

@@ -25,6 +25,8 @@ pub struct Options {
     pub device: Option<String>,
     /// `output`: the lircd socket path.
     pub output: Option<String>,
+    /// `pidfile`: where lircd writes its process id.
+    pub pidfile: Option<String>,
 }
 
 /// One `begin remote` block of `lircd.conf`.
@@ -92,6 +94,7 @@ pub fn options(text: &str) -> Options {
             "driver" => &mut out.driver,
             "device" => &mut out.device,
             "output" => &mut out.output,
+            "pidfile" => &mut out.pidfile,
             _ => continue,
         };
         *slot = Some(value.to_string());

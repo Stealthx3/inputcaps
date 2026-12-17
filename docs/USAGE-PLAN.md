@@ -35,7 +35,8 @@ Definitions in `.claude/agents/`. Every brief carries the §4.1 usage block; age
 | sdl-oracle | scripts/sim/sdl-oracle.c | project | asking SDL 3 for GUIDs and mappings by hand (built in the guest against libsdl3-dev) |
 | gate-depth | scripts/gate-depth.sh + scripts/sim/compare_depth.py | project | checking each pad's driver, rumble, motion, touchpad, LEDs, battery and mapping against sysfs and SDL by hand |
 | sdl-builtin | scripts/sim/sdl-builtin.sh | project | extracting SDL's built-in mapping database by hand |
-Candidates to watch: `ir-keytable` and `cec-ctl` diffs (phase 4).
+| gate-remotes | scripts/gate-remotes.sh + scripts/sim/compare_remotes.py | project | comparing rc, LIRC and CEC with ir-keytable, irsend and cec-ctl by hand |
+Candidates to watch: none.
 
 ## Pacing (D)
 One session per 5-hour window (§6.1); no back-to-back L sessions; high-effort work early in the week.
@@ -59,9 +60,10 @@ Checkpoint (a note in `docs/handoff/`, then stop) if the weekly limit passes 75%
 - 2026-12-17 — phase 2 at medium. No slides.
 - 2026-12-17 — phase 3 handed to a fresh session (context past half; usage plan pacing).
 - 2026-12-17 — phase 3 at medium: parsers and simulators delegated to three sonnet/medium agents in parallel, gate review opus/high. No slides.
+- 2026-12-17 — phase 4 in the same session (context 30%, weekly 29% at its start; coordinating session's go-ahead): rc/LIRC parsers to one sonnet/medium agent, gate review opus/high. No slides.
 
 ## Handoff
-Phase 1 merged (main c124bcc); phase 2 approved on `feat/phase-2-enumeration` (0c22f2c), merging after the
-owner's phase 1 gate. Phase 3 reached its gate on `feat/phase-3-device-depth` (stacked on 0c22f2c), handed to
-the coordinating session for review; phase 4 (remotes) waits for its merge. Open: rows 41–43. Lab guest down;
-lab commands need `SSH_AUTH_SOCK=`.
+Phase 1 merged (main c124bcc). Phases 2 (0c22f2c) and 3 (522bc20) approved by the coordinating session,
+merging in gate order after the owner's verdicts (sitting-queue rows 43 and 57). Phase 4 reached its gate on
+`feat/phase-4-remotes` (stacked on 522bc20), handed over for review; phase 5 (diagnostics) waits for it.
+Lab guest down; lab commands need `SSH_AUTH_SOCK=`.

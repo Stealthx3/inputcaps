@@ -27,9 +27,6 @@
       }
     },
     "/dev/input/event10": {
-      "open": "ok"
-    },
-    "/dev/input/event11": {
       "open": "ok",
       "abs": {
         "0": [
@@ -75,6 +72,9 @@
           0
         ]
       }
+    },
+    "/dev/input/event11": {
+      "open": "ok"
     },
     "/dev/input/event12": {
       "open": "ok",

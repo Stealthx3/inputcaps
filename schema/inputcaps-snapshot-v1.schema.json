@@ -1635,11 +1635,11 @@
       "type": "object",
       "properties": {
         "running": {
-          "description": "Whether `lircd` is running (its socket exists).",
+          "description": "Whether `lircd` is running: its pidfile names a live process called `lircd`.",
           "type": "boolean"
         },
         "socket": {
-          "description": "The socket path.",
+          "description": "The socket apps connect to, when it exists (with socket activation it exists before lircd\nruns, and lircd starts on the first connection).",
           "type": [
             "string",
             "null"

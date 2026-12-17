@@ -409,8 +409,23 @@ pub fn capture(opts: &Options) -> io::Result<PathBuf> {
             st.copy(&p);
         }
     }
-    // /var/run is a link to /run on current distributions.
-    socket(&mut st, "/run/lirc/lircd");
+    // lircd's socket and pidfile (where its options say, /run/lirc otherwise; /var/run is a link to
+    // /run), and the comm of the process the pidfile names, so a fixture knows whether it ran.
+    let lopts = fs::read_to_string("/etc/lirc/lirc_options.conf")
+        .map(|t| inputcaps_parse::lirc::options(&t))
+        .unwrap_or_default();
+    let run = |p: Option<String>, d: &str| {
+        p.map_or(d.to_string(), |p| p.replacen("/var/run/", "/run/", 1))
+    };
+    socket(&mut st, &run(lopts.output, "/run/lirc/lircd"));
+    let pidfile = run(lopts.pidfile, "/run/lirc/lircd.pid");
+    st.copy(Path::new(&pidfile));
+    if let Some(pid) = fs::read_to_string(&pidfile)
+        .ok()
+        .and_then(|p| p.trim().parse::<u32>().ok())
+    {
+        st.copy(Path::new(&format!("/proc/{pid}/comm")));
+    }
     // CEC adapters as the kernel lists them (their nodes are opened only by the opt-in reader).
     for p in class_entries("/sys/bus/cec/devices") {
         st.copy_device(&p, 0, &["uevent"]);

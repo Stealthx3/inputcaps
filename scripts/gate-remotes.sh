@@ -21,12 +21,24 @@ for m in rc-loopback vivid; do sudo modprobe "$m"; done
 sudo systemctl start lircd.socket lircd
 sleep 1
 
+# Probes must leave state alone: what a command prints before and after a probe must be the same.
+unchanged() { # what, command…
+  local what="$1"; shift
+  if [ "$before" = "$("$@")" ]; then echo "ok   the probe left $what as it was"
+  else echo "FAIL the probe changed $what"; fail=1; fi
+}
+protocols() { cat /sys/class/rc/rc*/protocols; }
+
 # 1. IR.
 sudo ir-keytable -s rc0 -p lirc >/dev/null
+before="$(protocols)"
 "$bin" probe --unbounded > "$tmp/ir1.json"
+unchanged "the rc protocols" protocols
 python3 scripts/sim/compare_remotes.py ir "$tmp/ir1.json" || fail=1
 sudo ir-keytable -s rc0 -p nec,rc-6,lirc >/dev/null
+before="$(protocols)"
 "$bin" probe --unbounded > "$tmp/ir2.json"
+unchanged "the rc protocols" protocols
 python3 scripts/sim/compare_remotes.py ir "$tmp/ir2.json" || fail=1
 sudo ir-keytable -s rc0 -p lirc >/dev/null
 
@@ -39,21 +51,22 @@ sudo strace -f -qq -e trace=openat -o "$tmp/strace" "$bin" probe --unbounded >/d
 if grep -q '/dev/cec' "$tmp/strace"; then echo "FAIL a probe without --cec opened a CEC node"; fail=1
 else echo "ok   a probe without --cec opens no CEC node"; fi
 # The TV alone: the playback adapter is unconfigured.
-sudo cec-ctl -d0 --tv >/dev/null
+adapters() { sudo cec-ctl -d0; sudo cec-ctl -d1; }
+sudo cec-ctl -d0 --tv --vendor-id 0x00e091 >/dev/null   # a TV with a vendor id, for "the TV's vendor"
 sleep 1
+before="$(adapters)"
 sudo "$bin" probe --unbounded --cec > "$tmp/cec1.json"
+unchanged "the CEC adapters (TV only; playback unconfigured)" adapters
 python3 scripts/sim/compare_remotes.py cec "$tmp/cec1.json" || fail=1
 # Both: the vivid HDMI input connected to its output gives the playback side 1.0.0.0.
 v4l2-ctl -d0 --set-ctrl hdmi_000_0_is_connected_to=2
 sleep 1
 sudo cec-ctl -d1 --playback --osd-name LabPlayer >/dev/null
 sleep 2
-before="$(sudo cec-ctl -d0; sudo cec-ctl -d1)"
+before="$(adapters)"
 sudo "$bin" probe --unbounded --cec > "$tmp/cec2.json"
-after="$(sudo cec-ctl -d0; sudo cec-ctl -d1)"
+unchanged "the CEC adapters (both configured)" adapters
 python3 scripts/sim/compare_remotes.py cec "$tmp/cec2.json" || fail=1
-if [ "$before" = "$after" ]; then echo "ok   the CEC probe left both adapters as they were"
-else echo "FAIL the CEC probe changed an adapter"; diff <(echo "$before") <(echo "$after") || true; fail=1; fi
 
 [ $fail -eq 0 ] && echo "gate-remotes: PASS" || echo "gate-remotes: FAIL"
 exit $fail

@@ -25,7 +25,7 @@ fixture lab-base
 sudo systemctl start lircd.socket lircd
 sudo ir-keytable -s rc0 -p nec,rc-6,lirc >/dev/null
 v4l2-ctl -d0 --set-ctrl hdmi_000_0_is_connected_to=2
-sudo cec-ctl -d0 --tv >/dev/null
+sudo cec-ctl -d0 --tv --vendor-id 0x00e091 >/dev/null
 sleep 1
 sudo cec-ctl -d1 --playback --osd-name LabPlayer >/dev/null
 sleep 2

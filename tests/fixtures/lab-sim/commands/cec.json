@@ -46,7 +46,8 @@
           },
           "physical_address": "0.0.0.0",
           "osd_name": "TV",
-          "vendor_id": "000c03"
+          "vendor_id": "00e091",
+          "vendor": "LG"
         }
       ]
     }

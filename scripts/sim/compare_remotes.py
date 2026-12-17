@@ -8,7 +8,9 @@
     compare_remotes.py no-cec SNAPSHOT.json    CEC reported as not requested (no --cec)
 
 Prints one line per check; exits 1 on any failure."""
+import glob
 import json
+import os
 import re
 import subprocess
 import sys
@@ -39,8 +41,11 @@ def field(text, label):
 
 
 def ir(snap):
-    recs = [val(d["ir"]) for d in snap["devices"] if d.get("ir")]
-    check(len(recs) > 0, f"{len(recs)} rc receivers in the snapshot")
+    irs = [d["ir"] for d in snap["devices"] if d.get("ir")]
+    check(all(val(i) for i in irs), f"every receiver read ({[i.get('reason') for i in irs if not val(i)]})")
+    recs = [val(i) for i in irs if val(i)]
+    want = sorted(os.path.basename(p) for p in glob.glob("/sys/class/rc/rc*"))
+    check(sorted(r["rc"] for r in recs) == want, f"receivers {sorted(r['rc'] for r in recs)} (sysfs {want})")
     for r in recs:
         t = run("ir-keytable", "-s", r["rc"])
         rc = r["rc"]
@@ -77,9 +82,20 @@ def cec(snap):
         check(got == las, f"{a['node']}: logical addresses {got} (cec-ctl {las})")
         caps = field(t, "Capabilities") or "0x0"
         check(a["rc_capable"] == bool(int(caps, 16) & 0x10), f"{a['node']}: rc capable {a['rc_capable']} (caps {caps})")
+        # The rc device on the adapter's own parent device.
+        parent = os.path.dirname(os.path.realpath(f"/sys/bus/cec/devices/{a['node']}"))
+        rcs = [os.path.basename(p) for p in sorted(glob.glob("/sys/class/rc/rc*"))
+               if os.path.realpath(p) == f"{parent}/rc/{os.path.basename(p)}" and "DRV_NAME=cec" in open(f"{p}/uevent").read()
+               and f"DEV_NAME={field(t, 'Adapter Name')}\n" in open(f"{p}/uevent").read()]
+        check(len(rcs) == 1 or not a["rc_capable"], f"{a['node']}: one rc device on its parent, named after it ({rcs})")
+        check(a.get("rc_device") == (rcs[0] if rcs else None), f"{a['node']}: rc device {a.get('rc_device')} (sysfs {rcs})")
         if not las:
-            check(a.get("skipped") is not None and not a["devices"], f"{a['node']}: unconfigured, so not queried")
+            check(a.get("skipped") is not None and not a["devices"] and a.get("rc_passthrough") is None,
+                  f"{a['node']}: unconfigured, so not queried and no pass-through state")
             continue
+        flags = field(t, "Logical Addresses") or ""
+        check(a.get("rc_passthrough") == ("Allow RC Passthrough" in flags),
+              f"{a['node']}: rc pass-through {a.get('rc_passthrough')} (cec-ctl '{flags}')")
         # Devices on the bus, as cec-ctl's topology scan sees them.
         s = run("cec-ctl", "-d", n, "-S")
         seen = {}
@@ -89,6 +105,10 @@ def cec(snap):
                         "vendor": (field(blk, "Vendor ID") or "").split()[0].lower().replace("0x", "")}
         devs = {d["logical"]["address"]: d for d in a["devices"]}
         check(sorted(devs) == sorted(seen), f"{a['node']}: devices at {sorted(devs)} (cec-ctl {sorted(seen)})")
+        if 0 in seen:
+            v = seen[0]["vendor"]
+            check(v != "" and devs.get(0, {}).get("vendor_id") == v, f"{a['node']}: the TV's vendor {devs.get(0, {}).get('vendor_id')} "
+                  f"({devs.get(0, {}).get('vendor')}; cec-ctl {v})")
         for la, w in seen.items():
             d = devs.get(la, {})
             check(d.get("physical_address") == w["pa"] and (d.get("osd_name") or "") == w["osd"]

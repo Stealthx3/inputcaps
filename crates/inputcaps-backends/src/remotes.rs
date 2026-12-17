@@ -124,6 +124,18 @@ pub(crate) fn lirc(root: &SystemRoot, at: u64) -> Value<LircInfo> {
         .into_iter()
         .chain(LIRC_SOCKETS.iter().map(|s| s.to_string()))
         .find(|s| root.is_socket(s));
+    // Running: the pidfile names a live process called lircd (a stale socket or pidfile isn't).
+    let pidfile = options
+        .pidfile
+        .clone()
+        .map(|p| p.replacen("/var/run/", "/run/", 1))
+        .unwrap_or_else(|| "/run/lirc/lircd.pid".into());
+    let running = root
+        .read_string(&pidfile)
+        .ok()
+        .and_then(|p| p.trim().parse::<u32>().ok())
+        .and_then(|pid| root.read_string(&format!("/proc/{pid}/comm")).ok())
+        .is_some_and(|c| c.trim() == "lircd");
     let mut remotes = vec![];
     // lircd.conf and what it includes, one level of includes deep (the usual layout).
     let mut files = vec![(LIRCD_CONF.to_string(), main)];
@@ -146,7 +158,7 @@ pub(crate) fn lirc(root: &SystemRoot, at: u64) -> Value<LircInfo> {
     }
     Value::measured(
         LircInfo {
-            running: socket.is_some(),
+            running,
             socket,
             driver: options.driver,
             device: options.device,
