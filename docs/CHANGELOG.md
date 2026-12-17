@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Device depth (phase 3): a HID report descriptor summary (applications, report sizes, vendor pages),
+  LEDs, the device's own battery, the USB polling interval, the keyboard layout (the system default,
+  inferred) and analogue switches, a quirk pack matched by vendor and product (specific drivers, so
+  `hid-generic` is reported as a fallback; 2.4 GHz dongles), and the SDL mapping: SDL 3's GUID and
+  lookup over SDL 3.2.10's built-in database (bundled), system copies, `SDL_GAMECONTROLLERCONFIG(_FILE)`
+  and the application's lines; mapped, unmapped or the kernel's default layout.
+- HID descriptor and SDL mapping parsers, both fuzzed.
+- Simulated Switch Pro (hid-nintendo) and 8BitDo (hid-generic) pads; `scripts/gate-depth.sh` and the
+  SDL oracle.
 - Enumeration (phase 2): every input device from sysfs and the udev database, grouped into physical
   devices (a DualSense's pad, motion sensor and touchpad are one device), classified, with transport,
   origin (uinput, uhid, Steam's virtual pad), driver, nodes and their roles, and stable ids.

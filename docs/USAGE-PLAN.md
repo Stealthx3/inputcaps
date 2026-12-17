@@ -32,7 +32,10 @@ Definitions in `.claude/agents/`. Every brief carries the §4.1 usage block; age
 | capture-lab | scripts/sim/capture-lab.sh | project | capturing, importing and checking the lab fixtures by hand |
 | check-passive | scripts/sim/check-passive.py | project | reading strace logs for grabs, reads and writes by hand |
 | gate-enum | scripts/gate-enum.sh + scripts/sim/compare_enum.py | project | comparing a probe with libinput, evtest and udev by hand; timing a hotplug |
-Candidates to watch: `ir-keytable` and `cec-ctl` diffs (phase 4); an SDL mapping oracle (phase 3).
+| sdl-oracle | scripts/sim/sdl-oracle.c | project | asking SDL 3 for GUIDs and mappings by hand (built in the guest against libsdl3-dev) |
+| gate-depth | scripts/gate-depth.sh + scripts/sim/compare_depth.py | project | checking each pad's driver, rumble, motion, touchpad, LEDs, battery and mapping against sysfs and SDL by hand |
+| sdl-builtin | scripts/sim/sdl-builtin.sh | project | extracting SDL's built-in mapping database by hand |
+Candidates to watch: `ir-keytable` and `cec-ctl` diffs (phase 4).
 
 ## Pacing (D)
 One session per 5-hour window (§6.1); no back-to-back L sessions; high-effort work early in the week.
@@ -55,8 +58,10 @@ Checkpoint (a note in `docs/handoff/`, then stop) if the weekly limit passes 75%
 - 2026-12-17 — plan written at high (planning); phase 1 at medium (coordinating session). No slides.
 - 2026-12-17 — phase 2 at medium. No slides.
 - 2026-12-17 — phase 3 handed to a fresh session (context past half; usage plan pacing).
+- 2026-12-17 — phase 3 at medium: parsers and simulators delegated to three sonnet/medium agents in parallel, gate review opus/high. No slides.
 
 ## Handoff
 Phase 1 merged (main c124bcc); phase 2 approved on `feat/phase-2-enumeration` (0c22f2c), merging after the
-owner's phase 1 gate. Phase 3 starts in a fresh session on `feat/phase-3-device-depth` from
-`docs/handoff/2026-12-17-phase-3.md`. Open: rows 41–43. Lab guest down; lab commands need `SSH_AUTH_SOCK=`.
+owner's phase 1 gate. Phase 3 reached its gate on `feat/phase-3-device-depth` (stacked on 0c22f2c), handed to
+the coordinating session for review; phase 4 (remotes) waits for its merge. Open: rows 41–43. Lab guest down;
+lab commands need `SSH_AUTH_SOCK=`.

@@ -163,13 +163,13 @@ Goal: every input device in scope is found and identified, with its nodes and tr
 
 Goal: what each device can really do.
 
-- [ ] **3.1** HID report descriptor parser (from sysfs `report_descriptor`), fuzzed
-- [ ] **3.2** SDL mapping database parser and lookup by GUID (SDL 2 and SDL 3 GUID forms); mapped, unmapped, mapped by the kernel's default
-- [ ] **3.3** Controllers: driver in use and whether it is the specific or a fallback driver (`hid-generic`), rumble (FF bits), motion sensor node, touchpad node, LEDs (sysfs leds), battery (power_supply)
-- [ ] **3.4** Keyboards and mice: layout (from the session, read-only), repeat, USB polling interval, analogue-switch keyboards by id quirk; never key contents
-- [ ] **3.5** Touchscreens, touchpads, wheels and sticks: capabilities only
-- [ ] **3.6** Quirk pack: per-id facts the kernel doesn't expose
-- [ ] **3.7** Gate: for each simulated pad family, driver, rumble, motion, touchpad, LEDs and battery match what the kernel driver exposes; the mapping answer matches SDL's own for the same GUID and database
+- [x] **3.1** HID report descriptor parser (from sysfs `report_descriptor`), fuzzed
+- [x] **3.2** SDL mapping database parser and lookup by GUID (SDL 2 and SDL 3 GUID forms); mapped, unmapped, mapped by the kernel's default
+- [x] **3.3** Controllers: driver in use and whether it is the specific or a fallback driver (`hid-generic`), rumble (FF bits), motion sensor node, touchpad node, LEDs (sysfs leds), battery (power_supply)
+- [x] **3.4** Keyboards and mice: layout (from the session, read-only), repeat, USB polling interval, analogue-switch keyboards by id quirk; never key contents
+- [x] **3.5** Touchscreens, touchpads, wheels and sticks: capabilities only
+- [x] **3.6** Quirk pack: per-id facts the kernel doesn't expose
+- [x] **3.7** Gate: for each simulated pad family, driver, rumble, motion, touchpad, LEDs and battery match what the kernel driver exposes; the mapping answer matches SDL's own for the same GUID and database
 
 ### Phase 4 — Remotes (IR and CEC)
 

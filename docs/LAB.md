@@ -51,6 +51,13 @@ IR (rc-loopback) and CEC (vivid) scenarios.
   (a `run` pushes the working tree, so pull before the next `run`).
 
 ## Gate
+- `scripts/lab.sh run 'bash scripts/gate-depth.sh'` (phase 3): every pad family plugged in; driver,
+  rumble, motion, touchpad, LEDs and battery against sysfs, and the SDL GUID and mapping answer against
+  SDL 3's own (`scripts/sim/sdl-oracle.c`, built against Debian's libsdl3-dev) for its built-in database
+  plus a generated gate database (exact, CRC-ignored, CRC-mismatch and other-platform lines); then the
+  Switch Pro bound to hid-generic (`hid.ignore_special_drivers=1` for the duration) as a fallback.
+- `scripts/lab.sh run 'bash scripts/sim/sdl-builtin.sh'` refreshes the bundled SDL database
+  (`crates/inputcaps-backends/data/sdl3-builtin-linux.txt`) from the guest's libSDL3; pull it back.
 - `scripts/lab.sh run 'bash scripts/gate.sh'`: fmt, clippy, tests, cargo-deny (both workspaces), fuzz
   targets build, SPDX and provenance headers.
 - `scripts/lab.sh run 'bash scripts/gate-enum.sh'` (phase 2): a live probe against /proc/bus/input/devices,
