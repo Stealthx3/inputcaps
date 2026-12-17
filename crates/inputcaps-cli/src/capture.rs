@@ -5,7 +5,8 @@
 //! passive:
 //! - only regular files under `/proc`, `/sys`, `/run/udev/data` and `/etc` are read, never `/dev`:
 //!   no device node is opened and no input event is read;
-//! - no command is run yet (phase 2 adds the library's own evdev reader as an in-process dump);
+//! - no external command is run; the library's own evdev reader runs in-process and opens event
+//!   nodes read-only for two ioctls (axis ranges, key repeat), never reading an event;
 //! - serials never leave the machine: udev `ID_SERIAL` values and evdev `uniq` strings are replaced,
 //!   USB `serial` attributes are never collected, and HID report descriptors carry no strings.
 
@@ -252,10 +253,39 @@ impl Staging {
     }
 }
 
-/// Commands a capture runs. None yet: phase 2 adds the library's evdev reader as an in-process
-/// dump, phase 4 the LIRC and (opt-in) CEC readers.
-fn commands(_st: &mut Staging) -> Vec<CapturedCommand> {
-    vec![]
+/// Commands a capture runs: the library's evdev reader, in-process (phase 4 adds the LIRC and,
+/// opt-in, CEC readers).
+fn commands(st: &mut Staging) -> Vec<CapturedCommand> {
+    vec![evdev_dump(st)]
+}
+
+/// Runs the library's evdev reader in-process (the same passive rules as a probe) and stores its
+/// redacted dump.
+fn evdev_dump(st: &mut Staging) -> CapturedCommand {
+    use inputcaps_backends::evdev;
+    let mut rec = CapturedCommand {
+        name: evdev::CAPTURE_NAME.into(),
+        argv: vec!["(in-process)".into(), "inputcaps evdev reader".into()],
+        exit_code: Some(0),
+        output_file: None,
+        skipped: None,
+    };
+    match serde_json::to_value(evdev::dump_all()) {
+        Ok(mut v) => {
+            st.redactor.json(&mut v);
+            let mut s = serde_json::to_string_pretty(&v).unwrap_or_default();
+            s.push('\n');
+            let file = format!("{}.json", evdev::CAPTURE_NAME);
+            if fs::write(st.dir.join("commands").join(&file), s).is_ok() {
+                rec.output_file = Some(file);
+            }
+        }
+        Err(e) => {
+            rec.exit_code = None;
+            rec.skipped = Some(format!("dump failed: {e}"));
+        }
+    }
+    rec
 }
 
 /// The class entries of `class`, sorted.

@@ -2378,11 +2378,94 @@
           "items": {
             "type": "string"
           }
+        },
+        "abs_info": {
+          "description": "Ranges of the absolute axes, from the node (`EVIOCGABS`); empty when the node can't be\nopened.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AbsInfo"
+          }
+        },
+        "repeat": {
+          "description": "Key repeat, from the node (`EVIOCGREP`), for devices that repeat keys.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeyRepeat"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "event_types",
         "keys"
+      ]
+    },
+    "AbsInfo": {
+      "description": "One absolute axis's range (`struct input_absinfo`, without the current value).",
+      "type": "object",
+      "properties": {
+        "axis": {
+          "description": "Axis name, e.g. `ABS_X`.",
+          "type": "string"
+        },
+        "min": {
+          "description": "Minimum.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "max": {
+          "description": "Maximum.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "fuzz": {
+          "description": "Noise filter: changes smaller than this are dropped.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "flat": {
+          "description": "Dead zone around the centre.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "resolution": {
+          "description": "Units per millimetre (or per radian for rotation axes).",
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "required": [
+        "axis",
+        "min",
+        "max",
+        "fuzz",
+        "flat",
+        "resolution"
+      ]
+    },
+    "KeyRepeat": {
+      "description": "Key repeat settings of a node.",
+      "type": "object",
+      "properties": {
+        "delay_ms": {
+          "description": "Delay before the first repeat, in milliseconds.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "period_ms": {
+          "description": "Time between repeats, in milliseconds.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "delay_ms",
+        "period_ms"
       ]
     },
     "Value12": {

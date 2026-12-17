@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT OR Apache-2.0
-# capture-lab.sh — the lab guest's committed fixtures (PLAN 1.6). Runs inside the guest only.
+# capture-lab.sh — the lab guest's committed fixtures (PLAN 1.6, 2.6). Runs inside the guest only.
 # Usage: scripts/lab.sh run 'bash scripts/sim/capture-lab.sh'
 #   lab-base  the guest with no simulated device (QEMU's own keyboard, tablet and mouse; rc-loopback; vivid)
 #   lab-sim   the same with every simulated kind of scripts/sim/simdev.py plugged in
@@ -21,10 +21,15 @@ sleep 3
 fixture lab-sim
 sudo pkill -f scripts/sim/simdev.py || true
 wait || true
-# The passivity check: a capture opens no device node and reads no event.
-strace -f -qq -e trace=openat -o "$tmp/strace" "$bin" capture --out "$tmp" --label strace >/dev/null
-if grep -E '"/dev/' "$tmp/strace" | grep -v ENOENT; then
-  echo "capture-lab: FAIL: the capture opened a device node" >&2; exit 1
-fi
-echo "capture-lab: passive (no /dev node opened)"
+# The passivity check, on a capture and on a probe: event nodes are opened read-only for two ioctls
+# and nothing else; no other device node is opened, no event is read, nothing is written.
+sudo python3 scripts/sim/simdev.py xbox steam dualsense keyboard mouse --seconds 20 &
+sleep 3
+trace="openat,ioctl,read,readv,write,writev,close"
+strace -f -qq -e trace="$trace" -o "$tmp/strace-capture" "$bin" capture --out "$tmp" --label strace >/dev/null
+python3 scripts/sim/check-passive.py "$tmp/strace-capture"
+strace -f -qq -e trace="$trace" -o "$tmp/strace-probe" "$bin" probe --unbounded >/dev/null
+python3 scripts/sim/check-passive.py "$tmp/strace-probe"
+sudo pkill -f scripts/sim/simdev.py || true
+wait || true
 ls tests/fixtures

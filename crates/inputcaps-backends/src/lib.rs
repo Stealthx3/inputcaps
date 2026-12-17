@@ -6,14 +6,20 @@
 //! - [`runtime::Runtime`]: the probe thread with per-backend deadlines and snapshot generations.
 //! - [`probe::probe`]: one scoped probe without deadlines (fixtures, tests, tools).
 //!
-//! Phase 2 adds enumeration (sysfs, the udev database, the evdev layer) and the hotplug watch.
+//! - [`enumerate`]: input devices from sysfs and the udev database, grouped into physical devices.
+//! - [`evdev`]: the thin evdev layer (read-only ioctls on event nodes) and its capture dump.
+//! - [`watch`]: hotplug: re-probes when input devices appear or disappear.
 
+mod assemble;
+pub mod enumerate;
 mod environment;
+pub mod evdev;
 pub mod manifest;
 pub mod probe;
 pub mod root;
 pub mod runtime;
 mod sandbox;
+pub mod watch;
 
 pub use probe::{probe, probe_with};
 pub use root::SystemRoot;

@@ -52,3 +52,10 @@ path = "fuzz_targets/rule_pack.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "evdev_bitmap"
+path = "fuzz_targets/evdev_bitmap.rs"
+test = false
+doc = false
+bench = false

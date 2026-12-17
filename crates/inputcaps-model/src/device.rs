@@ -230,6 +230,39 @@ pub struct EvdevCapabilities {
     /// Input properties by name (`INPUT_PROP_ACCELEROMETER`, …).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub properties: Vec<String>,
+    /// Ranges of the absolute axes, from the node (`EVIOCGABS`); empty when the node can't be
+    /// opened.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub abs_info: Vec<AbsInfo>,
+    /// Key repeat, from the node (`EVIOCGREP`), for devices that repeat keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<KeyRepeat>,
+}
+
+/// One absolute axis's range (`struct input_absinfo`, without the current value).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AbsInfo {
+    /// Axis name, e.g. `ABS_X`.
+    pub axis: String,
+    /// Minimum.
+    pub min: i32,
+    /// Maximum.
+    pub max: i32,
+    /// Noise filter: changes smaller than this are dropped.
+    pub fuzz: i32,
+    /// Dead zone around the centre.
+    pub flat: i32,
+    /// Units per millimetre (or per radian for rotation axes).
+    pub resolution: i32,
+}
+
+/// Key repeat settings of a node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KeyRepeat {
+    /// Delay before the first repeat, in milliseconds.
+    pub delay_ms: u32,
+    /// Time between repeats, in milliseconds.
+    pub period_ms: u32,
 }
 
 /// The kernel driver bound to a device.

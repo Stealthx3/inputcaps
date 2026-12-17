@@ -6,13 +6,15 @@
 //! - [`cec`] — CEC message payloads.
 //! - [`ids`] — the CEC vendor name table.
 //! - [`uevent`] — sysfs `uevent` files and udev database entries (`KEY=value` lines).
+//! - [`evdev`] — evdev capability bitmaps as sysfs prints them, and the names of their codes.
 //!
-//! Phase 2 adds the evdev capability bitmaps, phase 3 HID report descriptors and the SDL mapping
+//! Phase 3 adds HID report descriptors and the SDL mapping
 //! database, phase 4 rc-core protocols and LIRC configuration.
 //!
 //! Parsers never panic on any input; malformed input yields an error, `None`, or a partial result.
 
 pub mod cec;
+pub mod evdev;
 pub mod ids;
 pub mod os_release;
 pub mod uevent;

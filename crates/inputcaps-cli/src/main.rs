@@ -38,6 +38,9 @@ USAGE:
       probes N times and prints each probe's time to stderr; --quiet skips the JSON. --cec opts
       in to CEC queries (sends query messages on HDMI-CEC); --rule-dir, --quirk-dir and
       --mappings add the application's packs and SDL mappings.
+  inputcaps watch [--device ID]... [--count N]
+      Watch the live system and print one line per update: what appeared, went or changed, and
+      the time from the first hotplug event to the new snapshot. Stops after N updates.
   inputcaps schema
       Print the JSON schema of the snapshot (v1).
 ";
@@ -63,6 +66,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("probe") => cmd_probe(&args[1..]),
+        Some("watch") => cmd_watch(&args[1..]),
         Some("schema") => {
             print!("{}", inputcaps_model::schema::snapshot_schema());
             Ok(())
@@ -145,6 +149,53 @@ fn cmd_probe(args: &[String]) -> Result<(), String> {
             "{}",
             serde_json::to_string_pretty(&*snap).expect("snapshot serializes")
         );
+    }
+    Ok(())
+}
+
+fn cmd_watch(args: &[String]) -> Result<(), String> {
+    let mut scope = ProbeScope::everything();
+    let mut count: Option<u32> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--device" => {
+                let id = it.next().ok_or("--device needs an id")?;
+                scope = scope.with_device(DeviceId(id.clone()));
+            }
+            "--count" => {
+                count = Some(
+                    it.next()
+                        .and_then(|n| n.parse().ok())
+                        .filter(|n| *n > 0)
+                        .ok_or("--count needs a positive number")?,
+                )
+            }
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _watch = rt
+        .watch(&scope, &ProbeOptions::default(), move |u| {
+            let _ = tx.send(u);
+        })
+        .map_err(|e| e.to_string())?;
+    eprintln!("watching; plug or unplug a device");
+    for (seen, u) in rx.iter().enumerate() {
+        let d = &u.diff;
+        let ids = |v: &[DeviceId]| v.iter().map(|i| i.0.as_str()).collect::<Vec<_>>().join(" ");
+        println!(
+            "generation {} after {:.0} ms: added [{}] removed [{}] changed [{}]",
+            d.to_generation,
+            u.latency.as_secs_f64() * 1000.0,
+            ids(&d.added),
+            ids(&d.removed),
+            ids(&d.changed)
+        );
+        if count.is_some_and(|c| seen as u32 + 1 >= c) {
+            break;
+        }
     }
     Ok(())
 }

@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! One scoped probe: read what the scope asks for and assemble a [`Snapshot`].
 //!
-//! Phase 1 reads the environment layer. The device layers are reported as not yet implemented
-//! until enumeration (phase 2) and device depth (phase 3) read them; nothing outside the scope is
-//! read.
+//! The environment layer, then enumeration (sysfs and the udev database), then the evdev layer
+//! for the event nodes of the devices in scope only. The mapping layer comes with phase 3 and the
+//! remapper layer with phase 5; until then they are reported as not implemented. Nothing outside
+//! the scope is read.
 
 use inputcaps_model::{
-    Availability, EnvironmentInfo, LayerKind, ProbeScope, RedactionPolicy, SCHEMA_VERSION,
-    Snapshot, SnapshotSource, SystemLayer, UnknownReason,
+    Availability, EnvironmentInfo, FieldGroup, LayerKind, ProbeScope, RedactionPolicy,
+    SCHEMA_VERSION, Snapshot, SnapshotSource, SystemLayer, UnknownReason,
 };
 
+use crate::enumerate::Enumeration;
+use crate::evdev::{EvdevDump, NodeDump};
 use crate::root::SystemRoot;
 use crate::runtime::{self, Backend, ProbeOptions, Task};
 
@@ -17,6 +20,85 @@ use crate::runtime::{self, Backend, ProbeOptions, Task};
 #[derive(Default)]
 struct Read {
     environment: Option<Result<EnvironmentInfo, UnknownReason>>,
+    enumeration: Option<Result<Enumeration, UnknownReason>>,
+    evdev: Option<Result<EvdevDump, UnknownReason>>,
+}
+
+/// Enumeration as one task (a bounded walk of sysfs and the udev database).
+struct SysfsTask<'a> {
+    root: &'a SystemRoot,
+    out: Option<Enumeration>,
+}
+
+impl Task<Read> for SysfsTask<'_> {
+    fn backend(&self) -> Backend {
+        Backend::Sysfs
+    }
+
+    fn step(&mut self) -> bool {
+        self.out = Some(crate::enumerate::enumerate(self.root));
+        true
+    }
+
+    fn finish(self: Box<Self>, out: &mut Read, timed_out: bool) {
+        out.enumeration = Some(match self.out {
+            Some(e) if !timed_out => Ok(e),
+            _ => Err(UnknownReason::Timeout),
+        });
+    }
+}
+
+/// The evdev layer: one node per step (open read-only, two ioctls, close).
+struct EvdevTask {
+    todo: Vec<(String, Vec<u32>, bool)>,
+    hidden: bool,
+    dump: EvdevDump,
+}
+
+impl Task<Read> for EvdevTask {
+    fn backend(&self) -> Backend {
+        Backend::Evdev
+    }
+
+    fn step(&mut self) -> bool {
+        if let Some((path, axes, repeat)) = self.todo.pop() {
+            let n = if self.hidden {
+                NodeDump {
+                    open: "not_visible".into(),
+                    ..NodeDump::default()
+                }
+            } else if let Some(p) = path.strip_prefix("/dev/input/access-only:") {
+                let p = format!("/dev/input/{p}");
+                let n = crate::evdev::check_access(&p);
+                self.dump.nodes.insert(p, n);
+                return self.todo.is_empty();
+            } else if path.starts_with("/dev/input/event") {
+                crate::evdev::read_node(&path, &axes, repeat)
+            } else {
+                crate::evdev::check_access(&path)
+            };
+            self.dump.nodes.insert(path, n);
+        }
+        self.todo.is_empty()
+    }
+
+    fn finish(mut self: Box<Self>, out: &mut Read, _timed_out: bool) {
+        // Nodes not reached before the deadline are reported as timeouts.
+        for (path, ..) in self.todo.drain(..) {
+            let path = match path.strip_prefix("/dev/input/access-only:") {
+                Some(p) => format!("/dev/input/{p}"),
+                None => path,
+            };
+            self.dump.nodes.insert(
+                path,
+                NodeDump {
+                    open: "timeout".into(),
+                    ..NodeDump::default()
+                },
+            );
+        }
+        out.evdev = Some(Ok(self.dump));
+    }
 }
 
 /// The environment layer as one task (one step: a handful of small files).
@@ -60,7 +142,7 @@ pub(crate) fn probe_inner(
     root: &SystemRoot,
     scope: &ProbeScope,
     opts: &ProbeOptions,
-    _previous: Option<&Snapshot>,
+    previous: Option<&Snapshot>,
 ) -> Snapshot {
     let now = root.now_ms();
     let source = match root {
@@ -69,6 +151,16 @@ pub(crate) fn probe_inner(
             name: f.name().to_string(),
         },
     };
+    let device_layers = [
+        LayerKind::Device,
+        LayerKind::Transport,
+        LayerKind::KernelDriver,
+        LayerKind::Nodes,
+        LayerKind::Seat,
+    ];
+    let wants_devices = device_layers.iter().any(|l| scope.layers.includes(l))
+        && !scope.device_classes.is_empty()
+        && !scope.devices.is_empty();
     let mut tasks: Vec<Box<dyn Task<Read> + '_>> = vec![];
     if scope.layers.includes(&LayerKind::Environment) {
         tasks.push(Box::new(EnvironmentTask {
@@ -77,8 +169,89 @@ pub(crate) fn probe_inner(
             out: None,
         }));
     }
+    if wants_devices {
+        tasks.push(Box::new(SysfsTask { root, out: None }));
+    }
     let mut read = Read::default();
     runtime::run(tasks, opts, &mut read);
+
+    // The evdev layer, for the event and joystick nodes of the devices in scope only.
+    let enumeration = read.enumeration.take();
+    let mut dump = EvdevDump::default();
+    if let Some(Ok(en)) = &enumeration
+        && scope.layers.includes(&LayerKind::Nodes)
+        && scope.fields.includes(&FieldGroup::Nodes)
+    {
+        match root {
+            SystemRoot::Live => {
+                // Capabilities need the node opened (two ioctls); access alone needs only access(2).
+                let caps = scope.fields.includes(&FieldGroup::Capabilities);
+                let mut todo = vec![];
+                // A device the previous snapshot read, with the same id and node, keeps what was
+                // read (a node is opened once, not on every re-probe).
+                let prev = |id: &inputcaps_model::DeviceId, path: &str| {
+                    previous?
+                        .devices
+                        .iter()
+                        .find(|d| &d.id == id)?
+                        .nodes
+                        .iter()
+                        .find(|n| n.path == path)
+                        .filter(|n| !caps || n.capabilities.is_some())
+                        .and_then(crate::assemble::reuse)
+                };
+                for (g, id) in crate::assemble::scoped_groups(en, scope) {
+                    for inp in &g.inputs {
+                        for n in &inp.nodes {
+                            if let Some(d) = prev(&id, &n.path) {
+                                dump.nodes.insert(n.path.clone(), d);
+                            }
+                        }
+                        if let Some((path, axes, repeat)) = crate::assemble::evdev_request(inp)
+                            && !dump.nodes.contains_key(&path)
+                        {
+                            if caps {
+                                todo.push((path, axes, repeat));
+                            } else {
+                                todo.push((
+                                    path.replacen("/event", "/access-only:event", 1),
+                                    vec![],
+                                    false,
+                                ));
+                            }
+                        }
+                        for n in inp.nodes.iter().filter(|n| n.kind == "js") {
+                            if !dump.nodes.contains_key(&n.path) {
+                                todo.push((n.path.clone(), vec![], false));
+                            }
+                        }
+                    }
+                }
+                let task = EvdevTask {
+                    todo,
+                    hidden: root.dev_input_visible() == Some(false),
+                    dump: EvdevDump::default(),
+                };
+                let mut r2 = Read::default();
+                runtime::run(vec![Box::new(task) as Box<dyn Task<Read>>], opts, &mut r2);
+                if let Some(Ok(d)) = r2.evdev {
+                    dump.nodes.extend(d.nodes);
+                }
+            }
+            SystemRoot::Fixture(_) => {
+                if let Some((_, Some(bytes))) = root.captured_command(crate::evdev::CAPTURE_NAME)
+                    && let Ok(d) = serde_json::from_slice::<EvdevDump>(&bytes)
+                {
+                    dump = d;
+                }
+            }
+        }
+    }
+    let devices = match &enumeration {
+        Some(Ok(en)) => crate::assemble::devices(en, scope, &dump, now),
+        _ => vec![],
+    };
+
     let env_availability = match &read.environment {
         Some(Err(reason)) => Availability::Unknown {
             reason: *reason,
@@ -87,6 +260,25 @@ pub(crate) fn probe_inner(
         _ => Availability::Read,
     };
     let environment = read.environment.and_then(Result::ok);
+    let device_availability = match &enumeration {
+        Some(Ok(en)) if en.listed => Availability::Read,
+        Some(Ok(_)) => Availability::Unknown {
+            reason: if root.dev_input_visible() == Some(false) {
+                UnknownReason::NotGranted
+            } else {
+                UnknownReason::ReadError
+            },
+            detail: Some("/sys/class/input could not be listed".into()),
+        },
+        Some(Err(r)) => Availability::Unknown {
+            reason: *r,
+            detail: None,
+        },
+        None => Availability::Unknown {
+            reason: UnknownReason::NotRequested,
+            detail: Some("no device class or device in scope".into()),
+        },
+    };
     let layers = LayerKind::ALL
         .iter()
         .filter(|l| scope.layers.includes(l))
@@ -94,10 +286,15 @@ pub(crate) fn probe_inner(
             layer,
             availability: match layer {
                 LayerKind::Environment => env_availability.clone(),
-                _ => Availability::Unknown {
+                LayerKind::Mapping => Availability::Unknown {
                     reason: UnknownReason::NotImplemented,
-                    detail: Some("read from phase 2 (enumeration) on".into()),
+                    detail: Some("read from phase 3 (device depth) on".into()),
                 },
+                LayerKind::Remapper => Availability::Unknown {
+                    reason: UnknownReason::NotImplemented,
+                    detail: Some("read from phase 5 (diagnostics) on".into()),
+                },
+                _ => device_availability.clone(),
             },
         })
         .collect();
@@ -111,7 +308,7 @@ pub(crate) fn probe_inner(
         layers,
         environment,
         remappers: vec![],
-        devices: vec![],
+        devices,
         findings: vec![],
     };
     snap.redact(&opts.redaction.clone().unwrap_or_default());

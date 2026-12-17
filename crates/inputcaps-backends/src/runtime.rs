@@ -32,6 +32,10 @@ use crate::root::SystemRoot;
 /// Default deadline for each backend.
 pub const DEFAULT_DEADLINE: Duration = Duration::from_millis(150);
 
+/// Default deadline of the evdev layer: opening a node starts its device (a uhid or Bluetooth pad
+/// answers in its own time), so it gets more than the others.
+pub const EVDEV_DEADLINE: Duration = Duration::from_millis(500);
+
 /// Extra time the caller waits for the probe thread beyond the longest deadline.
 const GRACE: Duration = Duration::from_millis(250);
 
@@ -95,6 +99,7 @@ impl Default for ProbeOptions {
     fn default() -> Self {
         Self {
             default_deadline: Some(DEFAULT_DEADLINE),
+            deadlines: vec![(Backend::Evdev, EVDEV_DEADLINE)],
             ..Self::unbounded()
         }
     }
@@ -278,7 +283,6 @@ impl Shared {
 pub struct Runtime {
     tx: Option<mpsc::Sender<Request>>,
     shared: Arc<Shared>,
-    #[allow(dead_code)] // the hotplug watch (phase 2) starts from it
     root: SystemRoot,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -348,6 +352,23 @@ impl Runtime {
     /// The latest published snapshot.
     pub fn latest(&self) -> Option<Arc<Snapshot>> {
         self.shared.latest()
+    }
+
+    /// Watches `scope`: calls `deliver` with a new snapshot and its diff whenever input devices
+    /// appear or disappear and the change is inside the scope. Live system only.
+    pub fn watch(
+        &self,
+        scope: &ProbeScope,
+        opts: &ProbeOptions,
+        deliver: impl FnMut(crate::watch::Update) + Send + 'static,
+    ) -> std::io::Result<crate::watch::Watch> {
+        crate::watch::Watch::start(
+            self.root.clone(),
+            scope.clone(),
+            opts.clone(),
+            self.shared.clone(),
+            Box::new(deliver),
+        )
     }
 
     /// Probes and returns the new snapshot with its changes against the previous latest one.
@@ -482,8 +503,9 @@ mod tests {
     #[test]
     fn longest_deadline() {
         assert_eq!(ProbeOptions::unbounded().longest(), None);
-        let o = ProbeOptions::default().with_deadline(Backend::Sysfs, Duration::from_millis(400));
-        assert_eq!(o.longest(), Some(Duration::from_millis(400)));
+        let o = ProbeOptions::default().with_deadline(Backend::Sysfs, Duration::from_millis(700));
+        assert_eq!(o.longest(), Some(Duration::from_millis(700)));
+        assert_eq!(ProbeOptions::default().longest(), Some(EVDEV_DEADLINE));
         let o = ProbeOptions::unbounded().with_deadline(Backend::Evdev, Duration::from_millis(5));
         assert_eq!(o.longest(), None);
     }
