@@ -1,0 +1,8 @@
+PRODUCT=3/54c/ce6/8100
+NAME="Sony Interactive Entertainment DualSense Wireless Controller Motion Sensors"
+UNIQ="00:00:5E:00:53:00"
+PROP=40
+EV=19
+ABS=3f
+MSC=20
+MODALIAS=input:b0003v054Cp0CE6e8100-e0,3,4,kra0,1,2,3,4,5,m5,lsfw

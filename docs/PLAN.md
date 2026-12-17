@@ -138,13 +138,13 @@ The quality bar at every gate: `cargo fmt --check`, `cargo clippy -- -D warnings
 
 Goal: a workspace that builds and tests in the lab, with AudioCaps' generic code copied and renamed.
 
-- [ ] **1.1** Adopt the standards: repo layout, devkit 1.1.0 pin (`.icesuite.json`), progress page, VM lab, usage plan, journal, PII config; vendor the standards under `docs/standards/`
-- [ ] **1.2** Cargo workspace with six crates, pinned toolchain, rustfmt and clippy, SPDX headers (`MIT OR Apache-2.0`), `deny.toml`
-- [ ] **1.3** Copy AudioCaps' generic code (core types, `SystemRoot`, capture, redaction, runtime, rule and quirk engine, CEC parsing, C ABI pattern) with provenance headers, renamed for InputCaps, with its tests
-- [ ] **1.4** Data model: devices, nodes, input paths, layers, shadows, findings; JSON schema v1
-- [ ] **1.5** Capture tool `inputcaps capture`: passive, read-only; Bluetooth addresses, serials, uniq strings and names redacted
-- [ ] **1.6** Lab guest `lab-inputcaps-main` with `uhid`, `uinput`, `rc-loopback` and `vivid`; first simulated devices (one pad per family, a keyboard, a mouse); captures of it
-- [ ] **1.7** Gate: copied code passes its tests; the probe of the empty and the simulated guest are captured; quality bar clean; history clean
+- [x] **1.1** Adopt the standards: repo layout, devkit 1.1.0 pin (`.icesuite.json`), progress page, VM lab, usage plan, journal, PII config; vendor the standards under `docs/standards/`
+- [x] **1.2** Cargo workspace with six crates, pinned toolchain, rustfmt and clippy, SPDX headers (`MIT OR Apache-2.0`), `deny.toml`
+- [x] **1.3** Copy AudioCaps' generic code (core types, `SystemRoot`, capture, redaction, runtime, sandbox and environment, rule engine, CEC parsing, C ABI pattern) with provenance headers, renamed for InputCaps, with its tests (the quirk loader comes with 3.6)
+- [x] **1.4** Data model: devices, nodes, input paths, layers, shadows, findings; JSON schema v1
+- [x] **1.5** Capture tool `inputcaps capture`: passive, read-only; Bluetooth addresses, serials, uniq strings and names redacted (path names too)
+- [x] **1.6** Lab guest `lab-inputcaps-main` with `uhid`, `uinput`, `rc-loopback` and `vivid`; first simulated devices (Xbox and Steam pads, a DualSense bound by hid-playstation, a keyboard, a mouse); captures of it (`lab-base`, `lab-sim`)
+- [x] **1.7** Gate: copied code passes its tests; the probe of the empty and the simulated guest are captured; quality bar clean; history clean
 
 Exit tests: `scripts/gate.sh` passes in the guest; `strace` of `inputcaps capture` shows no `EVIOCGRAB`, no write to any device node, no event read.
 

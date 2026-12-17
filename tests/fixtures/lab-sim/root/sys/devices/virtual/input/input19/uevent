@@ -1,0 +1,7 @@
+PRODUCT=3/1209/1/100
+NAME="InputCaps Lab Keyboard"
+PROP=0
+EV=120003
+KEY=ffffffffffffffff fffffffffffffffe
+LED=7
+MODALIAS=input:b0003v1209p0001e0100-e0,1,11,14,k71,72,73,74,75,76,77,78,79,7A,7B,7C,7D,7E,7F,raml0,1,2,sfw

@@ -1,0 +1,6 @@
+DRIVER=playstation
+HID_ID=0003:0000054C:00000CE6
+HID_NAME=Sony Interactive Entertainment DualSense Wireless Controller
+HID_PHYS=
+HID_UNIQ=00:00:5E:00:53:00
+MODALIAS=hid:b0003g0001v0000054Cp00000CE6

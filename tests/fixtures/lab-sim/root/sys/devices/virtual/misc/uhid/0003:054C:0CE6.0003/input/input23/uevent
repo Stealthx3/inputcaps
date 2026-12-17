@@ -1,0 +1,8 @@
+PRODUCT=3/54c/ce6/8100
+NAME="Sony Interactive Entertainment DualSense Wireless Controller Touchpad"
+UNIQ="00:00:5E:00:53:00"
+PROP=5
+EV=b
+KEY=2420 10000 0 0 0 0
+ABS=260800000000003
+MODALIAS=input:b0003v054Cp0CE6e8100-e0,1,3,k110,145,14A,14D,ra0,1,2F,35,36,39,mlsfw

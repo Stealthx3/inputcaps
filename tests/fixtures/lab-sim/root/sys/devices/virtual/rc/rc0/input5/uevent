@@ -1,0 +1,9 @@
+PRODUCT=6/0/0/1
+NAME="rc-core loopback device"
+PHYS="rc-core/virtual"
+PROP=20
+EV=100017
+KEY=1000000 0 0
+REL=3
+MSC=10
+MODALIAS=input:b0006v0000p0000e0001-e0,1,2,4,14,k98,r0,1,am4,lsfw

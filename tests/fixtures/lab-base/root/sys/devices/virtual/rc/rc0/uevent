@@ -1,0 +1,3 @@
+NAME=rc-empty
+DRV_NAME=rc-loopback
+DEV_NAME=rc-core loopback device

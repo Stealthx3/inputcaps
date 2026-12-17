@@ -1,0 +1,3 @@
+NAME=rc-cec
+DRV_NAME=cec
+DEV_NAME=vivid-000-vid-cap0

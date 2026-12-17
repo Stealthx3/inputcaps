@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "tool_version": "0.1.0",
+  "captured_at_ms": 1797513001296,
+  "sandbox": {
+    "snap": false,
+    "flatpak": false
+  },
+  "file_count": 329,
+  "commands": [],
+  "redaction": [
+    "MAC and Bluetooth addresses replaced by documentation addresses (00:00:5E:00:53:xx), numbered per capture",
+    "IPv4 (except loopback) and IPv6 addresses replaced",
+    "host name and user name of the capturing machine replaced",
+    "JSON values under keys containing 'serial' hashed; machine and session ids removed",
+    "Bluetooth device names and aliases replaced",
+    "udev ID_SERIAL values and evdev uniq strings replaced by redacted-serial-N, numbered per capture",
+    "DMI data, power-supply model and serial strings and USB serial attributes are never collected"
+  ],
+  "notes": []
+}
