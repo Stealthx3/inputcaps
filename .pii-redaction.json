@@ -1,0 +1,25 @@
+{
+  "publicIdentity": {
+    "name": "Stealthx3",
+    "handle": "Stealthx3",
+    "email": "6005279+Stealthx3@users.noreply.github.com"
+  },
+  "allow": [
+    "and",
+    "Stealthx3",
+    "AA:BB:CC:00:00:01",
+    "AA:BB:CC:00:00:02",
+    "AA:BB:CC:00:00:03",
+    "aa-bb-cc-00-00-02",
+    "AA:BB:CC",
+    "aa:bb:cc:00:00:01:77",
+    "aa:bb:cc:00:00:07",
+    "198.51.100.4",
+    "0000:00:1f",
+    "0000:00:1f.3",
+    "0003:054C:0CE6",
+    "0005:054C:0CE6",
+    "51 Franklin Street"
+  ],
+  "skip": []
+}

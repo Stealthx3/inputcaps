@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Stealthx3/icesuite-devkit/v1.1.0/schemas/icesuite.schema.json",
+  "schemaVersion": 1,
+  "devkit": "1.1.0",
+  "project": {
+    "name": "inputcaps",
+    "title": "InputCaps",
+    "kind": "library"
+  },
+  "standards": {
+    "PHONE-ALERTS-STANDARD": "v1",
+    "PII-REDACTION-STANDARD": "v1",
+    "POST-MORTEM-STANDARD": "v1",
+    "PROGRESS-BAR-STANDARD": "v1.1",
+    "REPO-STRUCTURE-STANDARD": "v1.1",
+    "TOKEN-USAGE-OPTIMIZATION-STANDARD": "v1.3",
+    "VM-LAB-STANDARD": "v1.4"
+  },
+  "lab": {
+    "env": "lab.env",
+    "roles": [
+      "main"
+    ]
+  },
+  "progress": {
+    "config": "progress.config.json"
+  },
+  "pii": {
+    "config": ".pii-redaction.json"
+  }
+}

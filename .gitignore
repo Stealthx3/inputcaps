@@ -1,0 +1,53 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Fuzzing output
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+/fuzz/logs/
+/fuzz/Cargo.lock
+
+# Raw system captures (may hold serials, Bluetooth addresses, device names).
+# Only redacted fixtures under tests/fixtures/ are committed.
+/captures/
+*.capture.tar*
+
+# Build and packaging output
+/build/
+/dist/
+/.flatpak-builder/
+/flatpak-build/
+/repo/
+/parts/
+/stage/
+/prime/
+*.snap
+*.flatpak
+
+# Editors and OS clutter
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Claude Code personal files (CLAUDE.md itself is committed)
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/*.local.json
+
+# Local environment and secrets
+.env
+.env.*
+*.local
+.claude/phone-alerts.local.json
+docs/LAB.local.md
+
+# Local VM disk copies (lab guests live in the libvirt pool, never in the repo)
+.lab/

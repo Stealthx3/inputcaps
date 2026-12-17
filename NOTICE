@@ -1,0 +1,10 @@
+InputCaps
+Copyright (C) 2026 Stealthx3
+
+InputCaps is licensed under the MIT License or the Apache License 2.0, at your
+option (LICENSE-MIT, LICENSE-APACHE).
+
+Files copied from AudioCaps keep AudioCaps' licence, the GNU Lesser General
+Public License 2.1 or later (LICENSE-LGPL-2.1), until the copyright holder
+decides how they are licensed here. Each such file says so in its SPDX header
+and names its AudioCaps source and commit.

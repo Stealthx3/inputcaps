@@ -1,0 +1,55 @@
+# Lab — inputcaps
+_Standard: VM-LAB-STANDARD v1.4 · Created 2026-12-17_
+
+## Host (from lab.sh doctor)
+- `lab.sh doctor`: OK. Pool: VMDisks (never libvirt's default pool, VM-LAB-STANDARD §4).
+- Machine values come from the machine file; `lab.env` keeps only project values plus `LAB_POOL=VMDisks`.
+- At most 3 IceSuite guests run at once across all sessions; other projects' guests (`lab-ti-*`) don't count
+  (`LAB_MAX_GUESTS_IGNORE='lab-ti-*'`).
+- If the SSH agent refuses to sign, run lab commands with `SSH_AUTH_SOCK=` (the key file is used directly).
+- Real host details, if ever needed, go in git-ignored `docs/LAB.local.md` (PII-REDACTION-STANDARD §6).
+
+## Guest decision (§2)
+| Role | Kind | Rule | "Yes" answers | Note |
+|---|---|---|---|---|
+| main | vm | 2 | Q1, Q7, Q8 | Kernel modules for simulated devices (uhid, uinput, rc-loopback, vivid); Rust build, tests, cargo-deny, fuzz build |
+
+## Guests (watch in virt-manager → QEMU/KVM)
+| Guest | Kind | Base | vCPU/RAM | Disk | Purpose | Snapshots |
+|---|---|---|---|---|---|---|
+| lab-inputcaps-main | vm | lab-base-debian13 (until icesuite-lab's Rust image exists) | 4 / 6 GB | 24 GB thin overlay, discard=unmap, fstrim.timer | build, tests, simulated devices, captures | provisioned |
+
+## Provisioning
+- `scripts/provision.sh`: build deps, the reference tools (evtest, libinput-tools, v4l-utils with
+  ir-keytable and cec-ctl, lirc, kept stopped), the generic Debian kernel (the base image's cloud kernel
+  has no rc-loopback or vivid: the script sets the generic kernel as the boot default, then a second run
+  after a reboot removes the cloud kernel), Rust by rust-toolchain.toml, cargo-deny, cargo-fuzz on the
+  pinned nightly. Ends by loading uhid, uinput, rc-loopback and vivid.
+- The guest's disk is thin (a qcow2 overlay on the base volume) with `discard=unmap`, so freed blocks
+  return to VMDisks.
+
+## Simulated devices (scripts/sim/simdev.py, as root in the guest)
+| Kind | Interface | What the kernel does with it |
+|---|---|---|
+| xbox | uinput (045e:0b12) | an evdev pad shaped like xpad's |
+| steam | uinput (28de:11ff) | an evdev pad as Steam's virtual pad appears |
+| dualsense | uhid (054c:0ce6) | hid-playstation binds: pad, motion sensor and touchpad nodes, a battery (85 %), player and RGB LEDs |
+| keyboard | uinput | keys, lock LEDs, key repeat |
+| mouse | uinput | three buttons and a wheel |
+
+The DualSense answers the feature reports hid-playstation reads (calibration, pairing, firmware); its
+address is a documentation address (00:00:5E:00:53:01). Phase 3 adds the Switch Pro and 8BitDo, phase 4
+IR (rc-loopback) and CEC (vivid) scenarios.
+
+## Fixtures
+- `scripts/lab.sh run 'bash scripts/sim/capture-lab.sh'` captures `lab-base` (no simulated device) and
+  `lab-sim` (every kind) into `tests/fixtures/`, checks their redaction, and checks with strace that a
+  capture opens no device node. Pull them with `scripts/lab.sh pull /home/lab/src/tests/fixtures <dir>`
+  (a `run` pushes the working tree, so pull before the next `run`).
+
+## Gate
+- `scripts/lab.sh run 'bash scripts/gate.sh'`: fmt, clippy, tests, cargo-deny (both workspaces), fuzz
+  targets build, SPDX and provenance headers.
+
+## End of a work unit
+- `scripts/lab.sh down`.
