@@ -1,37 +1,59 @@
 # Usage Plan — inputcaps
 _Standard: TOKEN-USAGE-OPTIMIZATION-STANDARD v1.3 · Created 2026-12-17 · Modelled on DisplayCaps' plan_
-_Plan: Claude Max · weekly reset Wednesday ~21:00 Pacific · project share per IceSuite/SUITE-USAGE-PLAN.md (InputCaps: about 2.3 uw, master plan Ch. 6 levers)_
+_Plan: Claude Max · weekly reset Wednesday ~21:00 Pacific · project share per the suite usage plan (InputCaps: about 2.3 uw)_
 
 ## Routing (A)
-Planning and reviews `high`; executing planned work `medium`; mechanical steps `low` (§3.1).
+Project default effort (`.claude/settings.json` → `effortLevel`): medium
 | Task type | Tier | Effort | Why |
 |---|---|---|---|
-| Plan, data model, schema v1, input-path and shadow design | opus | high | every later phase builds on it |
+| Plan, data model, schema v1, input-path and shadow design | opus | high | every later phase builds on it; expensive to reverse |
+| Gate review before each hand-over | opus | high | unanchored review of the phase diff |
+| Executing planned phase work (backends, CLI, C ABI) | opus (this session) or sonnet | medium | executing agreed design with tests |
 | Copying AudioCaps code, renames, provenance headers | sonnet | medium | mechanical but must stay faithful; tests catch drift |
 | Parsers (HID descriptors, SDL mappings, rc, LIRC) | sonnet | medium | spec-driven and fuzzed |
-| Backends (sysfs, udev, evdev, power_supply, rc-core, CEC, sandbox) | sonnet | medium | known interfaces; escalate passivity bugs to opus |
-| Diagnostics rule pack and lab scenarios | sonnet | medium | mechanical once the engine exists |
-| Lab runs, fuzz triage | haiku | low | report failures only |
-| Gate review before each hand-over | opus | high | unanchored review of the diff |
+| Diagnostics rule pack, lab scenarios, fixtures | sonnet | medium | mechanical once the engine exists |
+| Lab runs, gate runs, fuzz triage | haiku | low | run and report failures only |
+| Codebase inventory, dependency and licence audit | haiku | low | conclusion only |
 
 ## Agents (B)
 | Agent | Model | Effort | Tools | Used for |
 |---|---|---|---|---|
-| implementer | sonnet | medium | Read, Grep, Glob, Edit, Write, Bash | scoped edits to named files |
-| reviewer | opus | high | Read, Grep, Glob, Bash | phase diff against the plan and principles |
+| scout | haiku | low | Read, Grep, Glob | locate code, audit dependencies |
+| runner | haiku | low | Bash | lab builds and tests through `scripts/lab.sh`, failures only |
+| reviewer | opus | high | Read, Grep, Glob, Bash | gate review of a phase diff against the plan and principles |
 
-Every brief carries the §4.1 usage block; agents spawn no agents of their own.
+Definitions in `.claude/agents/`. Every brief carries the §4.1 usage block; agents spawn no agents of their own.
 
-## Static tooling (C)
-- `scripts/gate.sh` runs the quality bar in the lab guest; `strace` passivity check as a script.
+## Tools (C)
+| Tool | Path | Scope | Replaces |
+|---|---|---|---|
+| gate | scripts/gate.sh | project | fmt, clippy, tests, cargo-deny, fuzz build, SPDX and provenance checks by hand |
+| simdev | scripts/sim/simdev.py | project | plugging in real devices (none are used) |
+| capture-lab | scripts/sim/capture-lab.sh | project | capturing, importing and checking the lab fixtures by hand, plus the strace passivity check |
+Candidates to watch: an evdev-vs-`libinput list-devices` diff (phase 2 gate); `ir-keytable` and `cec-ctl` diffs (phase 4).
 
 ## Pacing (D)
-- Checkpoint (handoff note in `docs/handoff/`, then stop) if the weekly limit passes 75% or the 5-hour window passes 80%.
+One session per 5-hour window (§6.1); no back-to-back L sessions; high-effort work early in the week.
+| Session | Covers | Size | Checkpoint |
+|---|---|---|---|
+| 1 | Plan (2nd edition), phase 1 | L | plan approved; phase 1 branch handed over |
+| 2 | Phase 2 enumeration (stacked branch) | M | branch handed over |
+| 3 | Phase 3 device depth | L | branch handed over |
+| 4 | Phases 4–5 remotes and diagnostics | L | branches handed over |
+| 5 | Phase 6 C ABI and packaging | M | 1.0 candidate handed over |
+Checkpoint (a note in `docs/handoff/`, then stop) if the weekly limit passes 75% or the 5-hour window passes 80%.
 
 ## Context (E)
+- Never read by default: `target/`, `Cargo.lock`, `fuzz/Cargo.lock`, `tests/fixtures/**`, `docs/standards/` (vendored), `LICENSE-*`.
+- On-demand docs: `docs/PLAN.md` (the phase in hand), `docs/LAB.md`, `schema/README.md`.
 - AudioCaps and DisplayCaps are read through `git show <ref>:<path>`, never edited.
+- CLAUDE.md line budget: 60
 
-## Effort slides
-| Date | From → to | Why |
-|---|---|---|
-| — | none | — |
+## Log
+- 2026-12-17 — plan written at high (planning); phase 1 at medium (coordinating session). No slides.
+
+## Handoff
+Phase 1 is on `feat/phase-1-scaffold`, gate reached and handed to the coordinating session; the owner's
+gate is pending (sitting queue). Next: phase 2 (enumeration) on a stacked branch once the coordinating
+session says go. Open: licence of the copied files (row 42), gate pacing (row 43), GitHub repository (row 41).
+Lab guest down with a `provisioned` snapshot; lab commands need `SSH_AUTH_SOCK=` while the agent refuses.

@@ -5,7 +5,8 @@ _Standard: VM-LAB-STANDARD v1.4 · Created 2026-12-17_
 - `lab.sh doctor`: OK. Pool: VMDisks (never libvirt's default pool, VM-LAB-STANDARD §4).
 - Machine values come from the machine file; `lab.env` keeps only project values plus `LAB_POOL=VMDisks`.
 - At most 3 IceSuite guests run at once across all sessions; other projects' guests (`lab-ti-*`) don't count
-  (`LAB_MAX_GUESTS_IGNORE='lab-ti-*'`).
+  (the machine file leaves them out of the cap). Count `argosy-lab-fedora-kde` on `qemu:///session` by
+  hand: `lab.sh` checks `qemu:///system` only.
 - If the SSH agent refuses to sign, run lab commands with `SSH_AUTH_SOCK=` (the key file is used directly).
 - Real host details, if ever needed, go in git-ignored `docs/LAB.local.md` (PII-REDACTION-STANDARD §6).
 

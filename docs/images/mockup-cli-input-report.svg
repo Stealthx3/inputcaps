@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="280" viewBox="0 0 760 280" role="img" aria-label="Mockup: an InputCaps report in a terminal">
+<rect width="760" height="280" rx="10" fill="#111827"/>
+<g font-family="DejaVu Sans Mono, monospace" font-size="14">
+<text x="20" y="34" fill="#7dd3fc" xml:space="preserve">$ inputcaps explain --class gamepad</text>
+<text x="20" y="58" fill="#e5e7eb" xml:space="preserve">DualSense Wireless Controller   usb  054c:0ce6   driver hid-playstation</text>
+<text x="20" y="82" fill="#9ca3af" xml:space="preserve">  nodes   pad event11 · motion event12 · touchpad event13 · battery 85 %</text>
+<text x="20" y="106" fill="#e5e7eb" xml:space="preserve">Microsoft X-Box 360 pad 0        virtual (Steam Input)  shadow of the DualSense</text>
+<text x="20" y="130" fill="#e5e7eb" xml:space="preserve"></text>
+<text x="20" y="154" fill="#fbbf24" xml:space="preserve">warning DUPLICATE_INPUT  layer: remapper</text>
+<text x="20" y="178" fill="#e5e7eb" xml:space="preserve">  The app reads both pads, so every press arrives twice.</text>
+<text x="20" y="202" fill="#86efac" xml:space="preserve">  fix: read Steam's virtual pad only, or turn Steam Input off for this game.</text>
+<text x="20" y="226" fill="#fbbf24" xml:space="preserve">warning SANDBOX_NO_INPUT_DEVICES  layer: environment</text>
+<text x="20" y="250" fill="#86efac" xml:space="preserve">  fix: flatpak override --user --device=input &lt;app-id&gt;</text>
+</g>
+</svg>

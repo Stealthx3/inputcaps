@@ -50,15 +50,11 @@ IceCaps, the combined library. Linux 1.0 first; Windows as 1.1.
 - Usage: effort per `docs/USAGE-PLAN.md`; checkpoint into `docs/handoff/` past 75% weekly or 80% of the
   5-hour window; append one line per session to `docs/postmortem/JOURNAL.md`.
 
-## Where things are
+## Standards (copies in `docs/standards/`; masters in ai-assets)
 
-| Path | Contents |
-| --- | --- |
-| `crates/inputcaps-model` | Data model and schema |
-| `crates/inputcaps-parse` | Pure parsers (fuzzed in `fuzz/`) |
-| `crates/inputcaps-backends` | System access: fixtures, runtime, environment, sandbox |
-| `crates/inputcaps-rules` | Rule engine and packs |
-| `crates/inputcaps-ffi` | The C ABI |
-| `crates/inputcaps-cli` | `inputcaps` (capture, replay, probe, schema) |
-| `scripts/sim/` | Simulated devices and the lab capture script |
-| `tests/fixtures/` | Redacted lab captures |
+REPO-STRUCTURE-STANDARD.md, PROGRESS-BAR-STANDARD.md, PHONE-ALERTS-STANDARD.md, VM-LAB-STANDARD.md,
+TOKEN-USAGE-OPTIMIZATION-STANDARD.md, POST-MORTEM-STANDARD.md, PII-REDACTION-STANDARD.md.
+
+## Where things are
+Crates under `crates/inputcaps-*` (model, parse, backends, rules, ffi, cli); simulated devices and the
+lab capture script in `scripts/sim/`; redacted lab captures in `tests/fixtures/`.

@@ -48,6 +48,25 @@ sensor of a DualSense is missing, a remote's keys never arrive because an IR pro
 - **Passive by default:** no grabs, no writes to any device, no event streams of keyboards or mice.
 - **Recommend, never act:** findings say what to change; the app or the user changes it.
 
+## Screenshots
+
+![Mockup: an InputCaps report in a terminal, listing a DualSense with its nodes and battery, Steam's virtual pad as its shadow, and two findings with fixes](docs/images/mockup-cli-input-report.svg)
+
+*Mockup* of the report phase 5 brings. Today a snapshot holds the environment layer only; the device
+layers follow from phase 2.
+
+## Features
+
+Phase 1 (scaffold and copied foundation):
+
+- `inputcaps capture`: a passive, redacted capture of the system's input devices (no device node is
+  opened; serials, addresses and path names that carry them are replaced).
+- `inputcaps replay` and `inputcaps probe`: a snapshot of the environment layer (OS, kernel, sandbox,
+  session) in schema v1; the device layers follow from phase 2.
+- `inputcaps schema` and the C ABI (`libinputcaps.so.1`, prefix `inc_`).
+- Simulated devices for the lab: Xbox and Steam pads, a DualSense bound by the kernel's own driver, a
+  keyboard and a mouse.
+
 ## Status
 
 Development, Linux first: Phase 1 (scaffold and copied foundation). The roadmap is
