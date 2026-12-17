@@ -59,3 +59,17 @@ path = "fuzz_targets/evdev_bitmap.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "hid_descriptor"
+path = "fuzz_targets/hid_descriptor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sdl_mapping"
+path = "fuzz_targets/sdl_mapping.rs"
+test = false
+doc = false
+bench = false

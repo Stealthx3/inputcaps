@@ -9,6 +9,7 @@
 //! Nothing here assumes Linux: Linux-specific identifiers appear only as data inside
 //! [`device::CorrelationId`] variants and [`value::Source`] locators.
 
+pub mod depth;
 pub mod device;
 pub mod finding;
 pub mod path;
@@ -18,6 +19,7 @@ pub mod scope;
 pub mod snapshot;
 pub mod value;
 
+pub use depth::*;
 pub use device::*;
 pub use finding::*;
 pub use path::*;

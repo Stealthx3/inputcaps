@@ -10,6 +10,7 @@
 
 pub mod engine;
 pub mod facts;
+pub mod quirks;
 
 pub use engine::{RULE_PACK_FORMAT, RuleSet};
 

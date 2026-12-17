@@ -8,6 +8,11 @@ Every device is simulated (no physical hardware). Kinds:
   dualsense  DualSense (054c:0ce6) over uhid, so the kernel's hid-playstation binds to it: it answers the
              calibration (0x05), pairing (0x09) and firmware (0x20) feature reports the driver reads, and sends
              input reports with a battery level, so the driver's power supply and LEDs appear
+  switchpro  Switch Pro Controller on USB (057e:2009) over uhid: hid-nintendo binds and probes fully (the 0x80
+             USB handshake, subcommand replies on 0x21 incl. SPI calibration reads), then 0x30 full reports
+             stream with neutral sticks and the battery nibble 0x8 (full, not charging, "USB-powered" bit clear)
+  8bitdo     an 8BitDo pad in D-input mode (2dc8:6001, "8BitDo SN30 Pro", from public id lists) over uhid, a
+             plain HID gamepad that hid-generic binds: 16 buttons, a hat, X/Y/Z/Rz sticks, neutral reports
   keyboard   a USB keyboard over uinput (keys, lock LEDs, key repeat)
   mouse      a USB mouse over uinput (three buttons, wheel)
 
@@ -148,6 +153,9 @@ class Uhid:
     def opened(self):
         pass
 
+    def output(self, data):
+        """An output report (report id first) the driver wrote."""
+
     def tick(self):
         """Answers the kernel's requests (feature reads, writes) without blocking."""
         while select.select([self.fd], [], [], 0)[0]:
@@ -165,6 +173,9 @@ class Uhid:
             elif etype == UHID_SET_REPORT:
                 rid = struct.unpack_from("<I", ev, 4)[0]
                 self._write(UHID_SET_REPORT_REPLY, struct.pack("<IH", rid, 0))
+            elif etype == UHID_OUTPUT:
+                size = struct.unpack_from("<H", ev, 4 + 4096)[0]
+                self.output(ev[4:4 + size])
             elif etype == UHID_OPEN:
                 self.opened()
 
@@ -222,7 +233,107 @@ class DualSense(Uhid):
             self.last = time.monotonic()
 
 
-KINDS = {"xbox": xbox, "steam": steam, "dualsense": DualSense, "keyboard": keyboard, "mouse": mouse}
+class SwitchPro(Uhid):
+    """A Switch Pro Controller on USB, as hid-nintendo sees it. The address is a documentation address.
+
+    Battery nibble 0x8 = full, charging bit and connection bits clear, so the power supply reads
+    "Discharging" at capacity level "Full" (the status byte is 0x80)."""
+
+    MAC = bytes([0x00, 0x00, 0x5E, 0x00, 0x53, 0x02])  # 00:00:5E:00:53:02
+    STATUS = 0x80
+
+    def __init__(self):
+        rdesc = vendor_rdesc(inputs=[(0x21, 63), (0x30, 63), (0x31, 63), (0x3F, 63), (0x81, 63)],
+                             outputs=[(0x01, 63), (0x10, 63), (0x80, 63), (0x82, 63)], features=[])
+        super().__init__("Nintendo Co., Ltd. Pro Controller", 0x057E, 0x2009, 0x0100, rdesc)
+        self.last = 0.0
+        self.timer = 0
+        self.pending = []
+
+    @staticmethod
+    def _pack12(a, b):
+        return bytes([a & 0xFF, (a >> 8) | ((b & 0xF) << 4), b >> 4])
+
+    def flash(self, addr, size):
+        """The SPI flash image: factory calibration present, user calibration and the rest erased (0xFF)."""
+        img = {}
+        c, rng = 2048, 1500
+        pk = self._pack12
+        img[0x603D] = pk(rng, rng) + pk(c, c) + pk(rng, rng) + pk(c, c) + pk(rng, rng) + pk(rng, rng)  # left, right
+        img[0x6020] = struct.pack("<12h", 0, 0, 0, 16384, 16384, 16384, 0, 0, 0, 13371, 13371, 13371)
+        img[0x6050] = bytes([0x32] * 3 + [0xFF] * 3 + [0x32] * 6)  # body, buttons, grips
+        out = bytearray(b"\xFF" * size)
+        for base, blob in img.items():
+            for i, b in enumerate(blob):
+                if 0 <= base + i - addr < size:
+                    out[base + i - addr] = b
+        return bytes(out)
+
+    def pad_report(self, rid, ack=None):
+        r = bytearray(64)
+        r[0] = rid
+        r[1] = self.timer & 0xFF
+        r[2] = self.STATUS
+        r[6:9] = r[9:12] = self._pack12(2048, 2048)  # sticks centred
+        if rid == 0x30:
+            for n in range(3):  # three IMU samples at rest: 1 g on z
+                r[13 + 12 * n:25 + 12 * n] = struct.pack("<6h", 0, 0, 4096, 0, 0, 0)
+        if ack is not None:
+            r[13:13 + len(ack)] = ack
+        return bytes(r)
+
+    def output(self, data):
+        if data[0] == 0x80 and len(data) > 1:
+            cmd = data[1]
+            reply = bytes([0x81, cmd]) + (bytes([0x00, 0x03]) + self.MAC if cmd == 0x01 else b"")
+            self.send(reply.ljust(64, b"\0"))
+        elif data[0] == 0x01 and len(data) > 10:
+            sub, args = data[10], data[11:]
+            if sub == 0x02:  # device info: firmware 3.89, Pro Controller, MAC, colours from SPI
+                ack = bytes([0x82, sub, 0x03, 0x59, 0x03, 0x02]) + self.MAC + bytes([0x01, 0x01])
+            elif sub == 0x10:  # SPI flash read
+                addr, size = struct.unpack_from("<IB", args)
+                ack = bytes([0x90, sub]) + args[:5] + self.flash(addr, size)
+            else:  # 0x03 input mode, 0x40 IMU, 0x48 vibration, 0x30 player lights, 0x38 home light, others
+                ack = bytes([0x80, sub])
+            self.pending.append(self.pad_report(0x21, ack))
+
+    def tick(self):
+        super().tick()
+        for r in self.pending:
+            self.send(r)
+        self.pending.clear()
+        if time.monotonic() - self.last > 0.015:
+            self.timer += 1
+            self.send(self.pad_report(0x30))
+            self.last = time.monotonic()
+
+
+class EightBitDo(Uhid):
+    """An 8BitDo SN30 Pro style pad in D-input mode: a plain HID gamepad for hid-generic."""
+
+    def __init__(self):
+        rdesc = bytes([
+            0x05, 0x01, 0x09, 0x05, 0xA1, 0x01,                                        # Game Pad collection
+            0x05, 0x09, 0x19, 0x01, 0x29, 0x10, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x10, 0x81, 0x02,  # 16 buttons
+            0x05, 0x01, 0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x35, 0x00, 0x46, 0x3B, 0x01, 0x65, 0x14,
+            0x75, 0x04, 0x95, 0x01, 0x81, 0x42,                                        # hat, null state
+            0x65, 0x00, 0x75, 0x04, 0x95, 0x01, 0x81, 0x03,                            # padding
+            0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x15, 0x00, 0x26, 0xFF, 0x00,
+            0x75, 0x08, 0x95, 0x04, 0x81, 0x02,                                        # X, Y, Z, Rz
+            0xC0])
+        super().__init__("8BitDo SN30 Pro", 0x2DC8, 0x6001, 0x0100, rdesc)
+        self.last = 0.0
+
+    def tick(self):
+        super().tick()
+        if time.monotonic() - self.last > 0.05:
+            self.send(bytes([0x00, 0x00, 0x0F, 0x80, 0x80, 0x80, 0x80]))  # no buttons, hat centred, sticks centred
+            self.last = time.monotonic()
+
+
+KINDS = {"xbox": xbox, "steam": steam, "dualsense": DualSense, "switchpro": SwitchPro, "8bitdo": EightBitDo,
+         "keyboard": keyboard, "mouse": mouse}
 
 
 def main(argv):

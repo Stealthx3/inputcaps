@@ -11,6 +11,7 @@
 //! - [`watch`]: hotplug: re-probes when input devices appear or disappear.
 
 mod assemble;
+mod depth;
 pub mod enumerate;
 mod environment;
 pub mod evdev;

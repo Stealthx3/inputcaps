@@ -1585,6 +1585,79 @@
             }
           ]
         },
+        "hid": {
+          "description": "The HID report descriptor's summary, for HID devices when capabilities are in scope.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value13"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mapping": {
+          "description": "The controller mapping, for gamepads and joysticks when the mapping layer is in scope.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value14"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "leds": {
+          "description": "LEDs, when the LEDs field group is in scope.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value15"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "battery": {
+          "description": "The device's own battery, when the battery field group is in scope and it has one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value16"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "link": {
+          "description": "The link's polling interval, for USB devices when the link field group is in scope.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value17"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keyboard": {
+          "description": "Keyboard layout and analogue switches, for keyboards when the keyboard field group is in scope.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeyboardInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quirks": {
+          "description": "Quirk-pack entries that applied.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AppliedQuirk"
+          }
+        },
         "shadow_of": {
           "description": "The physical device this virtual one mirrors, when it is a shadow.",
           "anyOf": [
@@ -2551,6 +2624,785 @@
       },
       "required": [
         "name"
+      ]
+    },
+    "Value13": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/HidDescriptor"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "HidDescriptor": {
+      "description": "A summary of the HID report descriptor (sysfs `report_descriptor`). Never report contents.",
+      "type": "object",
+      "properties": {
+        "applications": {
+          "description": "Top-level application collections, e.g. `gamepad`, `keyboard`, `consumer_control`, `vendor`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reports": {
+          "description": "Reports the descriptor declares, with their payload sizes.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HidReport"
+          }
+        },
+        "vendor_defined": {
+          "description": "Whether any vendor-defined usage page appears (drivers talk to such devices in raw reports).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "applications",
+        "reports",
+        "vendor_defined"
+      ]
+    },
+    "HidReport": {
+      "description": "One HID report.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Direction.",
+          "$ref": "#/$defs/HidReportKind"
+        },
+        "id": {
+          "description": "Report id; 0 when the descriptor uses none.",
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "bytes": {
+          "description": "Payload size in bytes, the id byte excluded.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "bytes"
+      ]
+    },
+    "HidReportKind": {
+      "description": "Direction of a HID report.",
+      "oneOf": [
+        {
+          "description": "Device to host.",
+          "type": "string",
+          "const": "input"
+        },
+        {
+          "description": "Host to device.",
+          "type": "string",
+          "const": "output"
+        },
+        {
+          "description": "Either way, on request.",
+          "type": "string",
+          "const": "feature"
+        }
+      ]
+    },
+    "Value14": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/ControllerMapping"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "ControllerMapping": {
+      "description": "How a controller's buttons and axes reach an app that uses SDL's mapping database.",
+      "type": "object",
+      "properties": {
+        "state": {
+          "description": "Mapped, unmapped, or left to the kernel's standard layout.",
+          "$ref": "#/$defs/MappingState"
+        },
+        "source": {
+          "description": "The source whose entry matched, when mapped.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MappingSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "matched": {
+          "description": "How the entry's GUID matched the device's, when mapped.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuidMatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "The entry's name, when mapped.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mapping": {
+          "description": "The mapping as SDL would return it for this GUID, when mapped.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state"
+      ]
+    },
+    "MappingState": {
+      "description": "Mapping states.",
+      "oneOf": [
+        {
+          "description": "An entry in the mapping database matches.",
+          "type": "string",
+          "const": "mapped"
+        },
+        {
+          "description": "No entry matches, and the kernel's layout isn't the standard gamepad one.",
+          "type": "string",
+          "const": "unmapped"
+        },
+        {
+          "description": "No entry matches, but the kernel exposes the standard gamepad layout (`BTN_SOUTH`, two\nsticks), from which SDL builds a mapping of its own.",
+          "type": "string",
+          "const": "kernel_default"
+        }
+      ]
+    },
+    "MappingSource": {
+      "description": "Where a mapping came from, highest priority first.",
+      "oneOf": [
+        {
+          "description": "The application (`ProbeOptions::mappings`).",
+          "type": "string",
+          "const": "app"
+        },
+        {
+          "description": "`SDL_GAMECONTROLLERCONFIG` or `SDL_GAMECONTROLLERCONFIG_FILE`.",
+          "type": "string",
+          "const": "environment"
+        },
+        {
+          "description": "A system copy of the database.",
+          "type": "string",
+          "const": "system"
+        },
+        {
+          "description": "The database snapshot bundled with InputCaps.",
+          "type": "string",
+          "const": "bundled"
+        }
+      ]
+    },
+    "GuidMatch": {
+      "description": "How a database GUID matched the device's.",
+      "oneOf": [
+        {
+          "description": "All sixteen bytes, the name CRC included.",
+          "type": "string",
+          "const": "exact"
+        },
+        {
+          "description": "The entry carries no name CRC (SDL before 2.26).",
+          "type": "string",
+          "const": "crc_ignored"
+        },
+        {
+          "description": "Matched with the version ignored.",
+          "type": "string",
+          "const": "version_ignored"
+        }
+      ]
+    },
+    "Value15": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Led"
+              }
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Led": {
+      "description": "One LED the kernel driver exposes (`/sys/class/leds`). Its state is never written.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The LED's name without the input-device prefix, e.g. `white:player-1` or `capslock`.",
+          "type": "string"
+        },
+        "color": {
+          "description": "Colour from the name (`white`, `rgb`), when the name carries one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "function": {
+          "description": "Function from the name: `player-1`, `indicator`, `capslock`.",
+          "type": "string"
+        },
+        "max_brightness": {
+          "description": "Highest brightness the driver accepts.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "function"
+      ]
+    },
+    "Value16": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/Battery"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Battery": {
+      "description": "A device's own battery (`power_supply` with scope `Device`).",
+      "type": "object",
+      "properties": {
+        "capacity_percent": {
+          "description": "Charge in percent, when the driver gives a number.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "capacity_level": {
+          "description": "Charge as a level (`Low`, `Normal`, `Full`, …) when the driver gives only that.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "`Charging`, `Discharging`, `Full`, `Not charging` or `Unknown`, as the kernel reports it.",
+          "type": "string"
+        },
+        "present": {
+          "description": "Whether a battery is present, when the driver says.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
+    "Value17": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/LinkInfo"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "LinkInfo": {
+      "description": "The link's timing.",
+      "type": "object",
+      "properties": {
+        "usb_speed_mbps": {
+          "description": "USB speed in Mbit/s as sysfs prints it (`1.5`, `12`, `480`, `5000`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "polling_interval_us": {
+          "description": "The fastest interrupt-in endpoint's polling interval in microseconds.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "max_report_rate_hz": {
+          "description": "The report rate that interval allows, in Hz.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      }
+    },
+    "KeyboardInfo": {
+      "description": "Keyboard facts. Never key contents.",
+      "type": "object",
+      "properties": {
+        "layout": {
+          "description": "The keyboard layout (XKB layout names, comma-separated as XKB writes them).",
+          "$ref": "#/$defs/Value2"
+        },
+        "analogue_switches": {
+          "description": "Whether the keys are analogue (Hall-effect or optical with travel), from the quirk pack.",
+          "$ref": "#/$defs/Value18"
+        }
+      },
+      "required": [
+        "layout",
+        "analogue_switches"
+      ]
+    },
+    "Value18": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "type": "boolean"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "AppliedQuirk": {
+      "description": "A quirk-pack entry that applied to a device.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The entry's id.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What it says.",
+          "type": "string"
+        },
+        "origin": {
+          "description": "The pack it came from (`bundled`, or a directory).",
+          "type": "string"
+        },
+        "reference": {
+          "description": "Where its facts come from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effects": {
+          "description": "Its effects.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QuirkEffect"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "description",
+        "origin",
+        "effects"
+      ]
+    },
+    "QuirkEffect": {
+      "description": "One fact a quirk entry adds.",
+      "oneOf": [
+        {
+          "description": "The kernel has a driver for this device; binding anything else is a fallback.",
+          "type": "object",
+          "properties": {
+            "effect": {
+              "type": "string",
+              "const": "specific_driver"
+            },
+            "driver": {
+              "description": "Driver name as sysfs shows it (`playstation`, `nintendo`, `xpad`).",
+              "type": "string"
+            },
+            "module": {
+              "description": "Its module (`hid_playstation`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "effect",
+            "driver"
+          ]
+        },
+        {
+          "description": "The keyboard has analogue switches.",
+          "type": "object",
+          "properties": {
+            "effect": {
+              "type": "string",
+              "const": "analogue_switches"
+            }
+          },
+          "required": [
+            "effect"
+          ]
+        },
+        {
+          "description": "A 2.4 GHz dongle: the device behind it, which the dongle's ids don't name.",
+          "type": "object",
+          "properties": {
+            "effect": {
+              "type": "string",
+              "const": "wireless_dongle"
+            },
+            "device": {
+              "description": "What is behind the dongle.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "effect",
+            "device"
+          ]
+        },
+        {
+          "description": "A note for people.",
+          "type": "object",
+          "properties": {
+            "effect": {
+              "type": "string",
+              "const": "note"
+            },
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "effect",
+            "text"
+          ]
+        }
       ]
     },
     "ShadowLink": {

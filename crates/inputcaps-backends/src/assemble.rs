@@ -11,7 +11,9 @@ use inputcaps_model::{
 use inputcaps_parse::evdev::{self as ev, Bitmap};
 
 use crate::enumerate::{Enumeration, Group, InputDev};
+use crate::depth;
 use crate::evdev::{EvdevDump, NodeDump};
+use crate::root::SystemRoot;
 
 fn prov(layer: LayerKind, source: Source, at: u64) -> Provenance {
     Provenance {
@@ -362,9 +364,11 @@ fn head(g: &Group, taken: &[String]) -> (DeviceClass, Confidence, String) {
 
 /// Builds the devices in scope.
 pub(crate) fn devices(
+    root: &SystemRoot,
     en: &Enumeration,
     scope: &ProbeScope,
     dump: &EvdevDump,
+    ctx: &depth::Context,
     at: u64,
 ) -> Vec<Device> {
     let layer = |l| scope.layers.includes(&l);
@@ -425,6 +429,21 @@ pub(crate) fn devices(
             }),
             sdl_guid: None,
         };
+        let controller = matches!(class, DeviceClass::Gamepad | DeviceClass::Joystick);
+        // SDL computes a GUID for joysticks (pads included) only.
+        let guid = controller.then(|| depth::guid(d)).flatten();
+        let mut identity = identity;
+        if field(FieldGroup::Identity) {
+            identity.sdl_guid = guid.map(|g| g.to_string());
+        }
+        let quirks = if layer(LayerKind::Device)
+            && (field(FieldGroup::Driver) || field(FieldGroup::Keyboard))
+        {
+            depth::applied(ctx, g, d)
+        } else {
+            vec![]
+        };
+        let specific = depth::specific_driver(&quirks).map(str::to_string);
         let transport_v = Value::measured(
             transport(g, d),
             file(LayerKind::Transport, g.key.clone(), at),
@@ -460,9 +479,13 @@ pub(crate) fn devices(
                     DriverInfo {
                         name: name.clone(),
                         module: None,
-                        // Whether a specific driver exists for a hid-generic device comes with
-                        // the quirk pack (phase 3).
-                        fallback: (name != "hid-generic").then_some(false),
+                        // A fallback when the quirk pack names another driver for this id; a
+                        // specific driver otherwise; unknown for hid-generic on an id the pack
+                        // doesn't know.
+                        fallback: match &specific {
+                            Some(s) => Some(s != name),
+                            None => (name != "hid-generic").then_some(false),
+                        },
                     },
                     file(LayerKind::KernelDriver, format!("{}/driver", g.key), at),
                 ),
@@ -525,12 +548,14 @@ pub(crate) fn devices(
                         Availability::Partial
                     }
                 }
-                LayerKind::Mapping | LayerKind::Remapper => Availability::Unknown {
+                LayerKind::Mapping if controller => Availability::Read,
+                LayerKind::Mapping => Availability::Unknown {
+                    reason: UnknownReason::NotExposed,
+                    detail: Some("SDL maps joysticks and gamepads only".into()),
+                },
+                LayerKind::Remapper => Availability::Unknown {
                     reason: UnknownReason::NotImplemented,
-                    detail: Some(match l {
-                        LayerKind::Mapping => "read from phase 3 (device depth) on".into(),
-                        _ => "read from phase 5 (diagnostics) on".into(),
-                    }),
+                    detail: Some("read from phase 5 (diagnostics) on".into()),
                 },
                 LayerKind::Environment => continue,
             };
@@ -551,6 +576,34 @@ pub(crate) fn devices(
             transport: transport_v,
             nodes,
             driver,
+            hid: (layer(LayerKind::Device) && field(FieldGroup::Capabilities))
+                .then(|| depth::hid_descriptor(root, g, at))
+                .flatten(),
+            mapping: (controller && layer(LayerKind::Mapping) && field(FieldGroup::Mapping))
+                .then(|| depth::mapping(ctx, d, guid, at)),
+            leds: (layer(LayerKind::Device) && field(FieldGroup::Leds))
+                .then(|| depth::leds(root, g, at))
+                .flatten(),
+            battery: (layer(LayerKind::Device) && field(FieldGroup::Battery))
+                .then(|| depth::battery(root, g, at))
+                .flatten(),
+            link: (layer(LayerKind::Transport) && field(FieldGroup::Link))
+                .then(|| depth::link(root, g, d.ids[0], at))
+                .flatten(),
+            keyboard: (class == DeviceClass::Keyboard
+                && layer(LayerKind::Device)
+                && field(FieldGroup::Keyboard))
+            .then(|| inputcaps_model::KeyboardInfo {
+                layout: ctx.layout.clone().unwrap_or_else(|| {
+                    Value::unknown(UnknownReason::NotRequested, None)
+                }),
+                analogue_switches: depth::analogue(&quirks, at),
+            }),
+            quirks: if field(FieldGroup::Identity) {
+                quirks
+            } else {
+                vec![]
+            },
             shadow_of: None,
             correlation,
             layers,

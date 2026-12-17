@@ -35,6 +35,8 @@ _Standard: VM-LAB-STANDARD v1.4 · Created 2026-12-17_
 | xbox | uinput (045e:0b12) | an evdev pad shaped like xpad's |
 | steam | uinput (28de:11ff) | an evdev pad as Steam's virtual pad appears |
 | dualsense | uhid (054c:0ce6) | hid-playstation binds: pad, motion sensor and touchpad nodes, a battery (85 %), player and RGB LEDs |
+| switchpro | uhid (057e:2009) | hid-nintendo binds and probes (USB handshake, device info, SPI calibration, IMU, LEDs): pad, IMU nodes, player and home LEDs, a battery (full), rumble |
+| 8bitdo | uhid (2dc8:6001) | an 8BitDo SN30 Pro in D-input mode: a plain HID gamepad bound by hid-generic (16 buttons, hat, four axes) |
 | keyboard | uinput | keys, lock LEDs, key repeat |
 | mouse | uinput | three buttons and a wheel |
 

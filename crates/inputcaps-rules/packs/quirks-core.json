@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "pack": "inputcaps-quirks-core",
+  "note": "Only facts with a public source go here. Analogue-switch keyboards wait for a verified id list (see docs/DECISIONS.md, 2026-12-17).",
+  "entries": [
+    {
+      "id": "sony-dualsense",
+      "description": "Sony DualSense and DualSense Edge: hid-playstation drives them (motion, touchpad, LEDs, battery, rumble); hid-generic gives buttons and sticks only",
+      "reference": "Linux drivers/hid/hid-playstation.c device table; drivers/hid/hid-ids.h",
+      "match": { "vendor": "054c", "products": ["0ce6", "0df2"] },
+      "effects": [ { "effect": "specific_driver", "driver": "playstation", "module": "hid_playstation" } ]
+    },
+    {
+      "id": "sony-dualshock4",
+      "description": "Sony DualShock 4 (both revisions) and its USB wireless adapter: hid-playstation drives them from Linux 6.2 (hid-sony before)",
+      "reference": "Linux drivers/hid/hid-playstation.c device table (6.2+); drivers/hid/hid-ids.h",
+      "match": { "vendor": "054c", "products": ["05c4", "09cc", "0ba0"] },
+      "effects": [ { "effect": "specific_driver", "driver": "playstation", "module": "hid_playstation" } ]
+    },
+    {
+      "id": "nintendo-switch-pro",
+      "description": "Nintendo Switch Pro Controller, Joy-Cons and the charging grip: hid-nintendo drives them (calibration, IMU, LEDs, battery, rumble); hid-generic reports uncalibrated sticks and no IMU",
+      "reference": "Linux drivers/hid/hid-nintendo.c device table; drivers/hid/hid-ids.h",
+      "match": { "vendor": "057e", "products": ["2009", "2006", "2007", "200e"] },
+      "effects": [ { "effect": "specific_driver", "driver": "nintendo", "module": "hid_nintendo" } ]
+    },
+    {
+      "id": "valve-steam-controller",
+      "description": "Valve Steam Controller (wired) and Steam Deck controls: hid-steam drives them",
+      "reference": "Linux drivers/hid/hid-steam.c device table",
+      "match": { "vendor": "28de", "products": ["1102", "1205"] },
+      "effects": [ { "effect": "specific_driver", "driver": "steam", "module": "hid_steam" } ]
+    },
+    {
+      "id": "valve-steam-controller-dongle",
+      "description": "Valve Steam Controller wireless receiver: the ids name the receiver, not the controller behind it",
+      "reference": "Linux drivers/hid/hid-steam.c device table",
+      "match": { "vendor": "28de", "products": ["1142"] },
+      "effects": [
+        { "effect": "specific_driver", "driver": "steam", "module": "hid_steam" },
+        { "effect": "wireless_dongle", "device": "Steam Controller" }
+      ]
+    },
+    {
+      "id": "microsoft-xbox-usb",
+      "description": "Xbox 360, Xbox One and Xbox Series controllers on USB: xpad drives them (a USB driver, not HID)",
+      "reference": "Linux drivers/input/joystick/xpad.c device table",
+      "match": { "vendor": "045e", "products": ["028e", "02d1", "02dd", "02ea", "0b12"], "buses": [3] },
+      "effects": [ { "effect": "specific_driver", "driver": "xpad", "module": "xpad" } ]
+    },
+    {
+      "id": "microsoft-xbox-360-wireless-receiver",
+      "description": "Xbox 360 wireless receiver for Windows: the ids name the receiver, not the pads behind it",
+      "reference": "Linux drivers/input/joystick/xpad.c device table",
+      "match": { "vendor": "045e", "products": ["0719"], "buses": [3] },
+      "effects": [
+        { "effect": "specific_driver", "driver": "xpad", "module": "xpad" },
+        { "effect": "wireless_dongle", "device": "Xbox 360 wireless controller" }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::depth::{AppliedQuirk, Battery, ControllerMapping, HidDescriptor, KeyboardInfo, Led, LinkInfo};
 use crate::path::InputPath;
 use crate::redact::{Redact, RedactionPolicy, Sensitive};
 use crate::scope::LayerKind;
@@ -118,6 +119,27 @@ pub struct Device {
     /// The kernel driver, when the driver field group is in scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub driver: Option<Value<DriverInfo>>,
+    /// The HID report descriptor's summary, for HID devices when capabilities are in scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hid: Option<Value<HidDescriptor>>,
+    /// The controller mapping, for gamepads and joysticks when the mapping layer is in scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapping: Option<Value<ControllerMapping>>,
+    /// LEDs, when the LEDs field group is in scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leds: Option<Value<Vec<Led>>>,
+    /// The device's own battery, when the battery field group is in scope and it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery: Option<Value<Battery>>,
+    /// The link's polling interval, for USB devices when the link field group is in scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Value<LinkInfo>>,
+    /// Keyboard layout and analogue switches, for keyboards when the keyboard field group is in scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyboard: Option<KeyboardInfo>,
+    /// Quirk-pack entries that applied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quirks: Vec<AppliedQuirk>,
     /// The physical device this virtual one mirrors, when it is a shadow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow_of: Option<ShadowLink>,

@@ -12,6 +12,7 @@ publish.workspace = true
 [dependencies]
 inputcaps-model.workspace = true
 inputcaps-parse.workspace = true
+inputcaps-rules.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 nix.workspace = true

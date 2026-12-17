@@ -2,8 +2,9 @@
 //! One scoped probe: read what the scope asks for and assemble a [`Snapshot`].
 //!
 //! The environment layer, then enumeration (sysfs and the udev database), then the evdev layer
-//! for the event nodes of the devices in scope only. The mapping layer comes with phase 3 and the
-//! remapper layer with phase 5; until then they are reported as not implemented. Nothing outside
+//! for the event nodes of the devices in scope only. Device depth (phase 3) follows: HID
+//! descriptors, LEDs, battery, link, keyboard, quirks and the SDL mapping. The remapper layer comes
+//! with phase 5; until then it is reported as not implemented. Nothing outside
 //! the scope is read.
 
 use inputcaps_model::{
@@ -156,6 +157,7 @@ pub(crate) fn probe_inner(
         LayerKind::Transport,
         LayerKind::KernelDriver,
         LayerKind::Nodes,
+        LayerKind::Mapping,
         LayerKind::Seat,
     ];
     let wants_devices = device_layers.iter().any(|l| scope.layers.includes(l))
@@ -248,7 +250,26 @@ pub(crate) fn probe_inner(
         }
     }
     let devices = match &enumeration {
-        Some(Ok(en)) => crate::assemble::devices(en, scope, &dump, now),
+        Some(Ok(en)) => {
+            // Depth sources, each loaded only when the scope needs it.
+            let ctx = crate::depth::Context {
+                quirks: if scope.layers.includes(&LayerKind::Device)
+                    && (scope.fields.includes(&FieldGroup::Driver)
+                        || scope.fields.includes(&FieldGroup::Keyboard))
+                {
+                    crate::depth::quirks(root, opts)
+                } else {
+                    Default::default()
+                },
+                mappings: (scope.layers.includes(&LayerKind::Mapping)
+                    && scope.fields.includes(&FieldGroup::Mapping))
+                .then(|| crate::depth::mappings(root, opts)),
+                layout: (scope.layers.includes(&LayerKind::Device)
+                    && scope.fields.includes(&FieldGroup::Keyboard))
+                .then(|| crate::depth::layout(root, now)),
+            };
+            crate::assemble::devices(root, en, scope, &dump, &ctx, now)
+        }
         _ => vec![],
     };
 
@@ -286,10 +307,6 @@ pub(crate) fn probe_inner(
             layer,
             availability: match layer {
                 LayerKind::Environment => env_availability.clone(),
-                LayerKind::Mapping => Availability::Unknown {
-                    reason: UnknownReason::NotImplemented,
-                    detail: Some("read from phase 3 (device depth) on".into()),
-                },
                 LayerKind::Remapper => Availability::Unknown {
                     reason: UnknownReason::NotImplemented,
                     detail: Some("read from phase 5 (diagnostics) on".into()),
