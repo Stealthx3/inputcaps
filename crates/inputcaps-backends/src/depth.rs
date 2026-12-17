@@ -109,7 +109,7 @@ pub(crate) fn mappings(root: &SystemRoot, opts: &ProbeOptions) -> (sdl::Database
     let mut loaded = vec!["bundled SDL 3.2.10 database".to_string()];
     for p in SYSTEM_MAPPINGS {
         if let Ok(t) = root.read_string(p) {
-            db.add_text(&t, sdl::Priority::Default, SRC_SYSTEM);
+            db.add_file_text(&t, sdl::Priority::Default, SRC_SYSTEM);
             loaded.push(p.to_string());
         }
     }
@@ -118,7 +118,8 @@ pub(crate) fn mappings(root: &SystemRoot, opts: &ProbeOptions) -> (sdl::Database
         if let Some(p) = std::env::var_os("SDL_GAMECONTROLLERCONFIG_FILE")
             && let Ok(t) = std::fs::read_to_string(&p)
         {
-            db.add_text(&t, sdl::Priority::User, SRC_ENV);
+            // SDL loads the file through SDL_AddGamepadMappingsFromFile, at API priority.
+            db.add_file_text(&t, sdl::Priority::Api, SRC_ENV);
             loaded.push("SDL_GAMECONTROLLERCONFIG_FILE".into());
         }
         if let Ok(t) = std::env::var("SDL_GAMECONTROLLERCONFIG") {
@@ -127,14 +128,13 @@ pub(crate) fn mappings(root: &SystemRoot, opts: &ProbeOptions) -> (sdl::Database
         }
     }
     for m in &opts.mappings {
-        // A line (or several) of mappings, or a file of them.
-        let text = if m.contains(',') {
-            Some(m.clone())
-        } else {
-            std::fs::read_to_string(m).ok()
-        };
-        if let Some(t) = text {
-            db.add_text(&t, sdl::Priority::Api, SRC_APP);
+        // A line (or several) of mappings as SDL_AddGamepadMapping takes them, or a file of them
+        // as SDL_AddGamepadMappingsFromFile reads it (lines without platform: skipped).
+        if m.contains(',') {
+            db.add_text(m, sdl::Priority::Api, SRC_APP);
+            loaded.push("application".into());
+        } else if let Ok(t) = std::fs::read_to_string(m) {
+            db.add_file_text(&t, sdl::Priority::Api, SRC_APP);
             loaded.push("application".into());
         }
     }
@@ -385,7 +385,7 @@ pub(crate) fn battery(root: &SystemRoot, g: &Group, at: u64) -> Option<Value<Bat
             capacity_percent: read_trim(root, &format!("{p}/capacity"))
                 .and_then(|s| s.parse().ok()),
             capacity_level: read_trim(root, &format!("{p}/capacity_level")),
-            status: read_trim(root, &format!("{p}/status")).unwrap_or_else(|| "Unknown".into()),
+            status: read_trim(root, &format!("{p}/status")),
             present: read_trim(root, &format!("{p}/present")).map(|s| s == "1"),
         },
         file(LayerKind::Device, dir, at),
@@ -425,8 +425,22 @@ pub(crate) fn link(
     let mut best: Option<u32> = None;
     if let (Some(s), Ok(ifaces)) = (&speed, root.read_dir(usb)) {
         for i in ifaces.iter().filter(|i| i.name.contains(':')) {
-            for ep in ["ep_81", "ep_82", "ep_83", "ep_84"] {
-                let Some(b) = read_trim(root, &format!("{usb}/{}/{ep}/bInterval", i.name)) else {
+            let Ok(eps) = root.read_dir(&format!("{usb}/{}", i.name)) else {
+                continue;
+            };
+            // Interrupt-in endpoints only (address bit 7 set); isochronous audio and bulk
+            // endpoints don't carry input reports.
+            for ep in eps.iter().filter(|e| {
+                e.name
+                    .strip_prefix("ep_")
+                    .and_then(|a| u8::from_str_radix(a, 16).ok())
+                    .is_some_and(|a| a & 0x80 != 0)
+            }) {
+                let dir = format!("{usb}/{}/{}", i.name, ep.name);
+                if read_trim(root, &format!("{dir}/type")).as_deref() != Some("Interrupt") {
+                    continue;
+                }
+                let Some(b) = read_trim(root, &format!("{dir}/bInterval")) else {
                     continue;
                 };
                 let us = u32::from_str_radix(&b, 16)

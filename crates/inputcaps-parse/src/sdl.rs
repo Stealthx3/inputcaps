@@ -289,7 +289,10 @@ pub fn parse_line(line: &str) -> Result<Option<Mapping>, SdlError> {
         };
         match key {
             "crc" => {
-                if value.is_empty() || value.len() > 4 {
+                if value.is_empty()
+                    || value.len() > 4
+                    || !value.bytes().all(|b| b.is_ascii_hexdigit())
+                {
                     return Err(SdlError::BadField(tok.to_string()));
                 }
                 let crc = u16::from_str_radix(value, 16)
@@ -421,9 +424,31 @@ impl Database {
         priority: Priority,
         source: u8,
     ) -> Vec<(usize, SdlError)> {
+        self.add_lines(text, priority, source, false)
+    }
+
+    /// Adds a mapping file as `SDL_AddGamepadMappingsFromFile` does: lines without a `platform:`
+    /// field are skipped (a database file holds every platform's lines).
+    pub fn add_file_text(
+        &mut self,
+        text: &str,
+        priority: Priority,
+        source: u8,
+    ) -> Vec<(usize, SdlError)> {
+        self.add_lines(text, priority, source, true)
+    }
+
+    fn add_lines(
+        &mut self,
+        text: &str,
+        priority: Priority,
+        source: u8,
+        need_platform: bool,
+    ) -> Vec<(usize, SdlError)> {
         let mut errs = Vec::new();
         for (i, l) in text.lines().enumerate() {
             match parse_line(l) {
+                Ok(Some(m)) if need_platform && m.platform.is_none() => {}
                 Ok(Some(m)) => self.add(m, priority, source),
                 Ok(None) => {}
                 Err(e) => errs.push((i + 1, e)),
@@ -439,20 +464,32 @@ impl Database {
         if !match_version {
             query = query.with_version(0);
         }
-        self.entries.iter().find(|e| {
+        // As SDL_PrivateMatchGamepadMappingForGUID: a mapping whose CRC equals the query's wins at
+        // once; otherwise the first CRC-less match.
+        let mut best = None;
+        for e in &self.entries {
             let mut mg = e.mapping.guid;
             if !match_version {
                 mg = mg.with_version(0);
             }
+            let mc = mg.crc();
             if crc != 0 {
-                let mc = mg.crc();
                 if mc != 0 && mc != crc {
-                    return false;
+                    continue;
                 }
                 mg = mg.with_crc(0);
             }
-            mg == query
-        })
+            if mg != query {
+                continue;
+            }
+            if crc != 0 && mc == crc {
+                return Some(e);
+            }
+            if best.is_none() {
+                best = Some(e);
+            }
+        }
+        best
     }
 
     /// `SDL_PrivateGetGamepadMappingForGUID(guid, false)`: a match with the version, then, when
@@ -586,6 +623,32 @@ mod tests {
             Some(("B", 2))
         );
         assert_eq!(db.len(), 1);
+    }
+
+    #[test]
+    fn crc_specific_mapping_wins_over_an_earlier_crc_less_one() {
+        let g = Guid::for_linux(3, 0x054c, 0x0ce6, 0x8111, "pad");
+        let mut db = Database::new();
+        db.add_text(
+            &format!("{},plain,a:b0", g.with_crc(0)),
+            Priority::Default,
+            0,
+        );
+        db.add_text(&format!("{},specific,a:b1", g), Priority::Default, 1);
+        let (m, kind, src) = db.lookup(g).unwrap();
+        assert_eq!(
+            (m.name.as_str(), kind, src),
+            ("specific", MatchKind::Exact, 1)
+        );
+        // A file needs platform: on every line it adds.
+        let mut db = Database::new();
+        db.add_file_text(
+            &format!("{g},nop,a:b0\n{g},yes,a:b0,platform:Linux,"),
+            Priority::Api,
+            0,
+        );
+        assert_eq!(db.lookup(g).unwrap().0.name, "yes");
+        assert!(parse_line(&format!("{},x,crc:+1", g.with_crc(0))).is_err());
     }
 
     #[test]

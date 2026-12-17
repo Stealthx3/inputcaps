@@ -253,9 +253,10 @@ pub(crate) fn probe_inner(
         Some(Ok(en)) => {
             // Depth sources, each loaded only when the scope needs it.
             let ctx = crate::depth::Context {
-                quirks: if scope.layers.includes(&LayerKind::Device)
-                    && (scope.fields.includes(&FieldGroup::Driver)
-                        || scope.fields.includes(&FieldGroup::Keyboard))
+                quirks: if (scope.layers.includes(&LayerKind::KernelDriver)
+                    && scope.fields.includes(&FieldGroup::Driver))
+                    || (scope.layers.includes(&LayerKind::Device)
+                        && scope.fields.includes(&FieldGroup::Keyboard))
                 {
                     crate::depth::quirks(root, opts)
                 } else {

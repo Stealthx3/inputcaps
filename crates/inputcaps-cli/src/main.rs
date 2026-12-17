@@ -123,8 +123,9 @@ fn cmd_probe(args: &[String]) -> Result<(), String> {
             }
             "--mappings" => {
                 let f = it.next().ok_or("--mappings needs a file")?;
-                let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
-                opts = opts.with_mappings(text);
+                // Passed as a file, so it is read as SDL reads a mapping file.
+                std::fs::metadata(f).map_err(|e| format!("{f}: {e}"))?;
+                opts = opts.with_mappings(f.clone());
             }
             other => return Err(format!("unknown option {other}")),
         }

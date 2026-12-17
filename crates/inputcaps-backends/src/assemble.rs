@@ -436,8 +436,8 @@ pub(crate) fn devices(
         if field(FieldGroup::Identity) {
             identity.sdl_guid = guid.map(|g| g.to_string());
         }
-        let quirks = if layer(LayerKind::Device)
-            && (field(FieldGroup::Driver) || field(FieldGroup::Keyboard))
+        let quirks = if (layer(LayerKind::KernelDriver) && field(FieldGroup::Driver))
+            || (layer(LayerKind::Device) && field(FieldGroup::Keyboard))
         {
             depth::applied(ctx, g, d)
         } else {
@@ -482,9 +482,13 @@ pub(crate) fn devices(
                         // A fallback when the quirk pack names another driver for this id; a
                         // specific driver otherwise; unknown for hid-generic on an id the pack
                         // doesn't know.
-                        fallback: match &specific {
-                            Some(s) => Some(s != name),
-                            None => (name != "hid-generic").then_some(false),
+                        // A fallback is hid-generic on an id the pack names a driver for; any
+                        // other driver is a specific one (perhaps not the pack's, e.g. hid-sony
+                        // before 6.2); hid-generic on an unknown id is unknown.
+                        fallback: if name == "hid-generic" {
+                            specific.as_ref().map(|_| true)
+                        } else {
+                            Some(false)
                         },
                     },
                     file(LayerKind::KernelDriver, format!("{}/driver", g.key), at),
@@ -548,7 +552,13 @@ pub(crate) fn devices(
                         Availability::Partial
                     }
                 }
-                LayerKind::Mapping if controller => Availability::Read,
+                LayerKind::Mapping if controller && field(FieldGroup::Mapping) => {
+                    Availability::Read
+                }
+                LayerKind::Mapping if controller => Availability::Unknown {
+                    reason: UnknownReason::NotRequested,
+                    detail: Some("the mapping field group isn't in scope".into()),
+                },
                 LayerKind::Mapping => Availability::Unknown {
                     reason: UnknownReason::NotExposed,
                     detail: Some("SDL maps joysticks and gamepads only".into()),

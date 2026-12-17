@@ -67,8 +67,10 @@ pub struct Battery {
     /// Charge as a level (`Low`, `Normal`, `Full`, …) when the driver gives only that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capacity_level: Option<String>,
-    /// `Charging`, `Discharging`, `Full`, `Not charging` or `Unknown`, as the kernel reports it.
-    pub status: String,
+    /// `Charging`, `Discharging`, `Full`, `Not charging` or `Unknown`, as the kernel reports it;
+    /// absent when the driver has no status attribute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
     /// Whether a battery is present, when the driver says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub present: Option<bool>,

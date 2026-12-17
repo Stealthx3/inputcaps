@@ -5,7 +5,8 @@
 # 1. Every simulated pad family plugged in: driver, rumble, motion, touchpad, LEDs and battery
 #    against sysfs, and the SDL GUID and mapping answer against SDL 3's own (scripts/sim/sdl-oracle.c)
 #    for the same GUID and database: SDL's built-in one (bundled) plus a gate database that exercises
-#    an exact match, a CRC-ignored match, a CRC mismatch and a line for another platform.
+#    an exact match, a CRC-ignored match, a CRC mismatch, a CRC-specific line beating a CRC-less one,
+#    a line for another platform and one with no platform (skipped in files).
 # 2. A fallback: the Switch Pro bound to hid-generic (special drivers ignored), reported as one.
 set -euo pipefail
 . "$HOME/.cargo/env"
@@ -36,7 +37,12 @@ print(f"{ds},gate-exact,{body},platform:Linux,")
 print(f"{crc(sw, 0)},gate-crc-ignored,{body},hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,platform:Linux,")
 wrong = (int(eb[6:8] + eb[4:6], 16) + 1) & 0xffff or 1
 print(f"{crc(eb, wrong)},gate-crc-mismatch,{body},platform:Linux,")
+# A CRC-less line, then a CRC-specific one for the same pad: SDL takes the CRC-specific one.
+print(f"{crc(eb, 0)},gate-crc-less,{body},platform:Linux,")
+print(f"{eb},gate-crc-specific,{body},platform:Linux,")
 print(f"{xb},gate-windows,{body},platform:Windows,")
+# A file line without platform: SDL_AddGamepadMappingsFromFile skips it.
+print(f"{xb},gate-no-platform,{body},")
 EOF
 cat "$tmp/gate-db.txt"
 sg input -c "$tmp/sdl-oracle --db $tmp/gate-db.txt" > "$tmp/oracle.txt"

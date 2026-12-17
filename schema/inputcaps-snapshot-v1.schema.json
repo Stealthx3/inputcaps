@@ -3108,8 +3108,11 @@
           ]
         },
         "status": {
-          "description": "`Charging`, `Discharging`, `Full`, `Not charging` or `Unknown`, as the kernel reports it.",
-          "type": "string"
+          "description": "`Charging`, `Discharging`, `Full`, `Not charging` or `Unknown`, as the kernel reports it;\nabsent when the driver has no status attribute.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "present": {
           "description": "Whether a battery is present, when the driver says.",
@@ -3118,10 +3121,7 @@
             "null"
           ]
         }
-      },
-      "required": [
-        "status"
-      ]
+      }
     },
     "Value17": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",

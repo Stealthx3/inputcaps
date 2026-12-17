@@ -6,8 +6,10 @@
 
 For every controller in the snapshot: the driver, rumble, motion, touchpad, LEDs and battery against
 what the kernel exposes in sysfs; the SDL GUID and the mapping answer against SDL 3's own (ORACLE.txt
-from scripts/sim/sdl-oracle.c run with GATE_DB.txt). For every USB device: the polling interval
-against bInterval. Prints one line per check; exits 1 on any failure."""
+from scripts/sim/sdl-oracle.c run with GATE_DB.txt); every pad SDL lists must be compared, and each
+gate-database line must win or lose as SDL's rules say. For every USB device: the polling interval
+against its interrupt-in endpoints' bInterval; for keyboards, the layout against the system files.
+Prints one line per check; exits 1 on any failure."""
 import json
 import os
 import sys
@@ -43,6 +45,51 @@ def bits(text):
     return n
 
 
+# Which gate-database lines must match, and how; and which must never be chosen.
+GATE_MATCH = {"gate-exact": "exact", "gate-crc-ignored": "crc_ignored", "gate-crc-specific": "exact"}
+GATE_LOSERS = {"gate-crc-mismatch", "gate-windows", "gate-no-platform", "gate-crc-less"}
+
+
+def led_name(n):
+    """`color:function` (or `function`) from a kernel LED name, without its device prefix."""
+    parts = n.split(":")
+    color, function = parts[-2] if len(parts) >= 2 else "", parts[-1]
+    return f"{color}:{function}" if color else function
+
+
+def interval_us(speed, b):
+    if float(speed) <= 12:
+        return b * 1000 if 1 <= b <= 255 else None
+    return 125 * (1 << (b - 1)) if 1 <= b <= 16 else None
+
+
+def usb_interval(usb):
+    best = None
+    speed = read(f"{usb}/speed")
+    for i in os.listdir(usb):
+        idir = os.path.join(usb, i)
+        if ":" not in i or not os.path.isdir(idir):
+            continue
+        for ep in os.listdir(idir):
+            if not ep.startswith("ep_") or not int(ep[3:], 16) & 0x80:
+                continue
+            if read(f"{idir}/{ep}/type") != "Interrupt":
+                continue
+            us = interval_us(speed, int(read(f"{idir}/{ep}/bInterval"), 16))
+            if us is not None:
+                best = us if best is None else min(best, us)
+    return best
+
+
+def layout():
+    for p, key in (("/etc/X11/xorg.conf.d/00-keyboard.conf", '"XkbLayout"'), ("/etc/default/keyboard", "XKBLAYOUT=")):
+        for line in (read(p) or "").splitlines():
+            line = line.strip()
+            if key in line:
+                return line.split(key, 1)[1].strip().strip('"') or None
+    return None
+
+
 def members(cls, base):
     out = []
     d = f"/sys/class/{cls}"
@@ -72,7 +119,7 @@ def kernel(key):
         # A touch surface beside the pad: a pointer or buttonpad with multitouch positions.
         "touchpad": any(bits(read(f"{i}/properties")) & 0x05 and bits(read(f"{i}/capabilities/abs")) >> 0x35 & 1
                         for i in inputs),
-        "leds": sorted(os.path.basename(p) for p in members("leds", key)),
+        "leds": sorted(led_name(os.path.basename(p)) for p in members("leds", key)),
         "battery": None,
     }
     for p in members("power_supply", key):
@@ -100,6 +147,7 @@ def main(argv):
     joys, maps = oracle(argv[1])
     expect_fallback = argv[argv.index("--expect-fallback") + 1] if "--expect-fallback" in argv else None
     pads = [d for d in snap["devices"] if val(d["class"]) in ("gamepad", "joystick")]
+    compared = set()
     check(len(pads) > 0, f"{len(pads)} controllers in the snapshot")
     for d in pads:
         name = d["id"]
@@ -116,9 +164,8 @@ def main(argv):
         check(("motion" in roles) == k["motion"], f"{name}: motion node {'motion' in roles} (kernel {k['motion']})")
         check(("touchpad" in roles) == k["touchpad"],
               f"{name}: touchpad node {'touchpad' in roles} (kernel {k['touchpad']})")
-        leds = val(d.get("leds")) or []
-        check(len(leds) == len(k["leds"]) and all(any(n.endswith(l["function"]) for n in k["leds"]) for l in leds),
-              f"{name}: {len(leds)} LEDs {[l['name'] for l in leds]} (kernel {len(k['leds'])})")
+        leds = sorted(l["name"] for l in val(d.get("leds")) or [])
+        check(leds == k["leds"], f"{name}: LEDs {leds} (kernel {k['leds']})")
         bat = val(d.get("battery"))
         if k["battery"] is None:
             check(bat is None, f"{name}: no battery (reported {bat})")
@@ -131,6 +178,7 @@ def main(argv):
         if node not in joys:
             print(f"note {name}: SDL doesn't list it (SDL hides some virtual pads), mapping not compared")
             continue
+        compared.add(node)
         check(guid == joys[node], f"{name}: SDL GUID {guid} (SDL {joys[node]})")
         m = val(d.get("mapping")) or {}
         sdl = maps.get(joys[node], "-")
@@ -140,18 +188,38 @@ def main(argv):
                                            f"'{m.get('name')}', same string as SDL's")
             if m.get("mapping") != sdl:
                 print(f"     ours {m.get('mapping')}\n     SDL  {sdl}")
+            entry = m.get("name")
+            if entry in GATE_MATCH:
+                check(m.get("matched") == GATE_MATCH[entry], f"{name}: '{entry}' matched {m.get('matched')}")
+            check(entry not in GATE_LOSERS, f"{name}: '{entry}' isn't a line SDL's rules skip")
         elif state == "kernel_default":
             # SDL generates a mapping of its own and files it under the device's GUID (with its CRC).
             crc = guid[6:8] + guid[4:6]
             check(sdl != "-" and f",crc:{crc}," in sdl, f"{name}: kernel default; SDL generated its own ({sdl[:60]}…)")
         else:
             check(sdl == "-", f"{name}: unmapped (SDL {sdl[:60]})")
-    # USB polling intervals.
+    for node in sorted(set(joys) - compared):
+        check(False, f"SDL lists {node} ({joys[node]}) but no controller in the snapshot has it")
+    # USB polling intervals, against the interrupt-in endpoints in sysfs.
+    usb_checked = 0
     for d in snap["devices"]:
-        link = val(d.get("link"))
-        if not link or link.get("polling_interval_us") is None:
+        port = next((c["id"]["port"] for c in d.get("correlation", []) if c["id"]["kind"] == "usb"), None)
+        if not port:
             continue
-        print(f"note {d['id']}: polling {link['polling_interval_us']} us at {link.get('usb_speed_mbps')} Mbit/s")
+        link = val(d.get("link")) or {}
+        want = usb_interval(os.path.realpath(f"/sys/bus/usb/devices/{port}"))
+        usb_checked += 1
+        check(link.get("polling_interval_us") == want,
+              f"{d['id']}: polling {link.get('polling_interval_us')} us at {link.get('usb_speed_mbps')} Mbit/s "
+              f"(sysfs {want})")
+    check(usb_checked > 0, f"{usb_checked} USB devices' polling intervals checked")
+    # Keyboard layout: the system default, or unknown when there is none.
+    want = layout()
+    kbs = [d for d in snap["devices"] if d.get("keyboard")]
+    for d in kbs:
+        got = val(d["keyboard"]["layout"])
+        check(got == want, f"{d['id']}: layout {got} (system {want})")
+    check(len(kbs) > 0, f"{len(kbs)} keyboards' layouts checked")
     print("compare-depth: " + ("PASS" if fails == 0 else f"FAIL ({fails})"))
     return 1 if fails else 0
 

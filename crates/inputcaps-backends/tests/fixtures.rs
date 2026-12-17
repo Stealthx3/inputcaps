@@ -89,7 +89,7 @@ fn depth(d: &Device) -> String {
                 .map(|p| format!("{p}%"))
                 .or(b.capacity_level.clone())
                 .unwrap_or_default(),
-            b.status
+            b.status.as_deref().unwrap_or("-")
         ));
     }
     if let Some(m) = d.mapping.as_ref().and_then(|v| v.known()) {
