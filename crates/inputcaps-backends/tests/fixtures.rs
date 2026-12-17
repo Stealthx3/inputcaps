@@ -2,7 +2,7 @@
 //! The committed lab fixtures replay: environment, enumeration, grouping, classes, nodes and what
 //! the event nodes said; nothing outside the scope is reported.
 
-use inputcaps_backends::{SystemRoot, probe};
+use inputcaps_backends::{SystemRoot, probe, probe_with};
 use inputcaps_model::{
     Availability, Device, DeviceClass, DistroFamily, FieldGroup, LayerKind, NodeKind, NodeRole,
     Origin, ProbeScope, Sandbox, SnapshotSource, Transport, UnknownReason, VirtualVia,
@@ -112,6 +112,14 @@ fn depth(d: &Device) -> String {
             k.analogue_switches
                 .known()
                 .map_or("unknown".into(), |b| b.to_string())
+        ));
+    }
+    if let Some(r) = d.ir.as_ref().and_then(|v| v.known()) {
+        parts.push(format!(
+            "ir={}:{}:{}",
+            r.rc,
+            r.driver.as_deref().unwrap_or("-"),
+            r.protocols_enabled.join("+")
         ));
     }
     if !d.quirks.is_empty() {
@@ -257,4 +265,42 @@ fn scope_limits_what_is_read() {
             .iter()
             .all(|d| !d.nodes.is_empty() && d.nodes.iter().all(|n| n.capabilities.is_none()))
     );
+}
+
+#[test]
+fn lab_sim_remotes() {
+    use inputcaps_backends::runtime::ProbeOptions;
+    let root = fixture("lab-sim");
+    let s = probe(&root, &ProbeScope::everything());
+    let r = s.remotes.as_ref().expect("remotes in scope");
+    let lirc = r.lirc.known().expect("lirc read");
+    assert!(lirc.running);
+    let mut names: Vec<&str> = lirc.remotes.iter().map(|x| x.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["devinput-32", "devinput-64"]);
+    // CEC only on request, even when a capture holds it.
+    assert!(r.cec.known().is_none());
+    let rc0 = s
+        .devices
+        .iter()
+        .filter_map(|d| d.ir.as_ref().and_then(|v| v.known()))
+        .find(|i| i.rc == "rc0")
+        .expect("rc-loopback");
+    assert_eq!(rc0.protocols_enabled, ["nec", "rc-6", "lirc"]);
+    assert_eq!(rc0.lirc_node.as_deref(), Some("/dev/lirc0"));
+    let s = probe_with(
+        &root,
+        &ProbeScope::everything(),
+        &ProbeOptions::unbounded().with_cec(),
+    );
+    let cec = s.remotes.unwrap().cec.known().cloned().expect("cec read");
+    assert_eq!(cec.len(), 2);
+    let tv = &cec[0];
+    assert_eq!(tv.logical_addresses[0].device_type, "tv");
+    assert_eq!(tv.devices[0].osd_name.as_deref(), Some("LabPlayer"));
+    assert_eq!(tv.devices[0].physical_address.as_deref(), Some("1.0.0.0"));
+    assert!(tv.rc_capable && tv.rc_device.is_some());
+    // lab-base: lircd stopped.
+    let s = probe(&fixture("lab-base"), &ProbeScope::everything());
+    assert!(!s.remotes.unwrap().lirc.known().unwrap().running);
 }

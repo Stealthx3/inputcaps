@@ -73,3 +73,17 @@ path = "fuzz_targets/sdl_mapping.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "lirc_config"
+path = "fuzz_targets/lirc_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rc_protocols"
+path = "fuzz_targets/rc_protocols.rs"
+test = false
+doc = false
+bench = false

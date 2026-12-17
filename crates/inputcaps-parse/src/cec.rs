@@ -23,6 +23,19 @@ pub fn physical_address(payload: &[u8]) -> Option<u16> {
     Some(u16::from_be_bytes([b[0], b[1]]))
 }
 
+/// A physical address as CEC writes it (`1.0.0.0`); `None` for `f.f.f.f` (not connected).
+pub fn format_physical(pa: u16) -> Option<String> {
+    (pa != 0xffff).then(|| {
+        format!(
+            "{:x}.{:x}.{:x}.{:x}",
+            pa >> 12,
+            (pa >> 8) & 0xf,
+            (pa >> 4) & 0xf,
+            pa & 0xf
+        )
+    })
+}
+
 /// `<Device Vendor ID>`: a 24-bit IEEE OUI.
 pub fn vendor_id(payload: &[u8]) -> Option<u32> {
     let b = payload.get(..3)?;

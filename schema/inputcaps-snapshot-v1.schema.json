@@ -58,6 +58,17 @@
         "$ref": "#/$defs/RemapperPresence"
       }
     },
+    "remotes": {
+      "description": "LIRC and CEC, when the remotes field group is in scope.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RemotesInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "devices": {
       "description": "Devices in scope, sorted by id.",
       "type": "array",
@@ -1543,6 +1554,341 @@
         "running"
       ]
     },
+    "RemotesInfo": {
+      "description": "The system-wide remote layers.",
+      "type": "object",
+      "properties": {
+        "lirc": {
+          "description": "The LIRC daemon, when the remotes field group is in scope.",
+          "$ref": "#/$defs/Value6"
+        },
+        "cec": {
+          "description": "CEC adapters: read only when the application opts in.",
+          "$ref": "#/$defs/Value7"
+        }
+      },
+      "required": [
+        "lirc",
+        "cec"
+      ]
+    },
+    "Value6": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/LircInfo"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "LircInfo": {
+      "description": "The LIRC daemon and its configuration (read-only).",
+      "type": "object",
+      "properties": {
+        "running": {
+          "description": "Whether `lircd` is running (its socket exists).",
+          "type": "boolean"
+        },
+        "socket": {
+          "description": "The socket path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "driver": {
+          "description": "The LIRC driver from `lirc_options.conf` (`devinput`, `default`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "device": {
+          "description": "The device it reads (`auto`, `/dev/lirc0`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remotes": {
+          "description": "Remotes in its configuration.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LircRemote"
+          }
+        }
+      },
+      "required": [
+        "running",
+        "remotes"
+      ]
+    },
+    "LircRemote": {
+      "description": "One remote in LIRC's configuration.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "codes": {
+          "description": "Number of keys it defines.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "file": {
+          "description": "The file it is defined in.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "codes",
+        "file"
+      ]
+    },
+    "Value7": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CecAdapter"
+              }
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "CecAdapter": {
+      "description": "One HDMI-CEC adapter (`/dev/cecN`).",
+      "type": "object",
+      "properties": {
+        "node": {
+          "description": "Device node name (`cec0`).",
+          "type": "string"
+        },
+        "driver": {
+          "description": "Driver (`vivid`, `dw_hdmi`, `pulse8-cec`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "physical_address": {
+          "description": "Its own physical address (`1.0.0.0`); absent when not connected (`f.f.f.f`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "logical_addresses": {
+          "description": "Its own logical addresses; empty when the adapter isn't configured.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CecLogical"
+          }
+        },
+        "rc_capable": {
+          "description": "Whether the adapter passes remote-control keys (`<User Control Pressed>`) to an rc device.",
+          "type": "boolean"
+        },
+        "rc_passthrough": {
+          "description": "Whether pass-through is allowed by its configuration (`CEC_LOG_ADDRS_FL_ALLOW_RC_PASSTHRU`).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "rc_device": {
+          "description": "The rc device that delivers its remote keys, when there is one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "devices": {
+          "description": "Devices that answered a poll.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CecDevice"
+          }
+        },
+        "skipped": {
+          "description": "Why the bus wasn't queried, when it wasn't.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "node",
+        "logical_addresses",
+        "rc_capable",
+        "devices"
+      ]
+    },
+    "CecLogical": {
+      "description": "A logical address with the device type it names.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "description": "0–15.",
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "device_type": {
+          "description": "`tv`, `playback`, `audio_system`, …",
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "device_type"
+      ]
+    },
+    "CecDevice": {
+      "description": "A device on the CEC bus.",
+      "type": "object",
+      "properties": {
+        "logical": {
+          "description": "Its logical address and type.",
+          "$ref": "#/$defs/CecLogical"
+        },
+        "physical_address": {
+          "description": "Physical address (`1.0.0.0`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "osd_name": {
+          "description": "Its OSD name, as the device reports it (a product name).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vendor_id": {
+          "description": "Vendor id (IEEE OUI, hex).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vendor": {
+          "description": "Vendor name, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "logical"
+      ]
+    },
     "Device": {
       "description": "One device with everything reported about it (within the probe scope).",
       "type": "object",
@@ -1553,7 +1899,7 @@
         },
         "class": {
           "description": "Class, with how it was decided.",
-          "$ref": "#/$defs/Value6"
+          "$ref": "#/$defs/Value8"
         },
         "origin": {
           "description": "Physical or virtual, and who made it.",
@@ -1565,7 +1911,7 @@
         },
         "transport": {
           "description": "The link to the host.",
-          "$ref": "#/$defs/Value10"
+          "$ref": "#/$defs/Value12"
         },
         "nodes": {
           "description": "The device's nodes, when the nodes field group is in scope.",
@@ -1578,7 +1924,7 @@
           "description": "The kernel driver, when the driver field group is in scope.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Value12"
+              "$ref": "#/$defs/Value14"
             },
             {
               "type": "null"
@@ -1589,7 +1935,7 @@
           "description": "The HID report descriptor's summary, for HID devices when capabilities are in scope.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Value13"
+              "$ref": "#/$defs/Value15"
             },
             {
               "type": "null"
@@ -1600,7 +1946,7 @@
           "description": "The controller mapping, for gamepads and joysticks when the mapping layer is in scope.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Value14"
+              "$ref": "#/$defs/Value16"
             },
             {
               "type": "null"
@@ -1611,7 +1957,7 @@
           "description": "LEDs, when the LEDs field group is in scope.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Value15"
+              "$ref": "#/$defs/Value17"
             },
             {
               "type": "null"
@@ -1622,7 +1968,7 @@
           "description": "The device's own battery, when the battery field group is in scope and it has one.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Value16"
+              "$ref": "#/$defs/Value18"
             },
             {
               "type": "null"
@@ -1633,7 +1979,7 @@
           "description": "The link's polling interval, for USB devices when the link field group is in scope.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Value17"
+              "$ref": "#/$defs/Value19"
             },
             {
               "type": "null"
@@ -1645,6 +1991,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/KeyboardInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ir": {
+          "description": "The IR receiver (rc-core), for remotes when the remotes field group is in scope.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value21"
             },
             {
               "type": "null"
@@ -1699,7 +2056,7 @@
         "transport"
       ]
     },
-    "Value6": {
+    "Value8": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -1780,7 +2137,7 @@
                   "description": "The program that created it, when it can be told.",
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/Value7"
+                      "$ref": "#/$defs/Value9"
                     },
                     {
                       "type": "null"
@@ -1815,7 +2172,7 @@
         }
       ]
     },
-    "Value7": {
+    "Value9": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -1879,23 +2236,23 @@
       "properties": {
         "bustype": {
           "description": "Bus type as the kernel reports it (`BUS_USB` is 3, `BUS_BLUETOOTH` 5).",
-          "$ref": "#/$defs/Value8"
+          "$ref": "#/$defs/Value10"
         },
         "vendor": {
           "description": "Vendor id.",
-          "$ref": "#/$defs/Value8"
+          "$ref": "#/$defs/Value10"
         },
         "product": {
           "description": "Product id.",
-          "$ref": "#/$defs/Value8"
+          "$ref": "#/$defs/Value10"
         },
         "version": {
           "description": "Version.",
-          "$ref": "#/$defs/Value8"
+          "$ref": "#/$defs/Value10"
         },
         "name": {
           "description": "Name the device or driver reports. Redacted only when it is a user-chosen name.",
-          "$ref": "#/$defs/Value9"
+          "$ref": "#/$defs/Value11"
         },
         "uniq": {
           "description": "The `uniq` string (often a serial or a Bluetooth address); always sensitive.",
@@ -1924,7 +2281,7 @@
         "name"
       ]
     },
-    "Value8": {
+    "Value10": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -1985,7 +2342,7 @@
         }
       ]
     },
-    "Value9": {
+    "Value11": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -2134,7 +2491,7 @@
         }
       ]
     },
-    "Value10": {
+    "Value12": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -2274,7 +2631,7 @@
           "description": "Capabilities, for evdev nodes when the capabilities field group is in scope.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Value11"
+              "$ref": "#/$defs/Value13"
             },
             {
               "type": "null"
@@ -2349,7 +2706,7 @@
         }
       ]
     },
-    "Value11": {
+    "Value13": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -2541,7 +2898,7 @@
         "period_ms"
       ]
     },
-    "Value12": {
+    "Value14": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -2626,7 +2983,7 @@
         "name"
       ]
     },
-    "Value13": {
+    "Value15": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -2761,7 +3118,7 @@
         }
       ]
     },
-    "Value14": {
+    "Value16": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -2933,7 +3290,7 @@
         }
       ]
     },
-    "Value15": {
+    "Value17": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -3028,7 +3385,7 @@
         "function"
       ]
     },
-    "Value16": {
+    "Value18": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -3123,7 +3480,7 @@
         }
       }
     },
-    "Value17": {
+    "Value19": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -3222,7 +3579,7 @@
         },
         "analogue_switches": {
           "description": "Whether the keys are analogue (Hall-effect or optical with travel), from the quirk pack.",
-          "$ref": "#/$defs/Value18"
+          "$ref": "#/$defs/Value20"
         }
       },
       "required": [
@@ -3230,7 +3587,7 @@
         "analogue_switches"
       ]
     },
-    "Value18": {
+    "Value20": {
       "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
       "oneOf": [
         {
@@ -3286,6 +3643,114 @@
             "reason"
           ]
         }
+      ]
+    },
+    "Value21": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/IrReceiver"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "IrReceiver": {
+      "description": "An rc-core receiver (`/sys/class/rc/rcN`): an IR receiver, or a CEC adapter's remote-control\npass-through.",
+      "type": "object",
+      "properties": {
+        "rc": {
+          "description": "The rc device, e.g. `rc0`.",
+          "type": "string"
+        },
+        "driver": {
+          "description": "The rc driver (`rc-loopback`, `mceusb`, `cec`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keymap": {
+          "description": "The keymap the driver loaded by default (`rc-rc6-mce`), as the kernel names it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocols_available": {
+          "description": "Protocols the receiver can decode (`lirc` is raw pulses for LIRC).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "protocols_enabled": {
+          "description": "Protocols turned on; a remote whose protocol is off sends nothing.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lirc_node": {
+          "description": "The LIRC node for raw access (`/dev/lirc0`), when there is one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rc",
+        "protocols_available",
+        "protocols_enabled"
       ]
     },
     "AppliedQuirk": {

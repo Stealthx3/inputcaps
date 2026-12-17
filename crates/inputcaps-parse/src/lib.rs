@@ -17,6 +17,8 @@ pub mod cec;
 pub mod evdev;
 pub mod hid;
 pub mod ids;
+pub mod lirc;
 pub mod os_release;
+pub mod rc;
 pub mod sdl;
 pub mod uevent;

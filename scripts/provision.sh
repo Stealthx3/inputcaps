@@ -31,7 +31,7 @@ if dpkg -l 'linux-image-*-cloud-amd64' 2>/dev/null | grep -q '^ii'; then
   sudo update-grub >/dev/null 2>&1 || true
 fi
 # The lab user reads event nodes like a user in an active seat (uaccess) would: through the input group.
-sudo usermod -aG input "$USER"
+sudo usermod -aG input,video "$USER"   # video: /dev/cec* for the CEC opt-in (phase 4)
 # Keep the thin disk thin.
 sudo systemctl enable --now fstrim.timer >/dev/null 2>&1 || true
 if ! command -v rustup >/dev/null && [ ! -x "$HOME/.cargo/bin/rustup" ]; then

@@ -16,6 +16,7 @@ inputcaps-rules.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 nix.workspace = true
+cec_linux.workspace = true
 
 [dev-dependencies]
 expect-test.workspace = true

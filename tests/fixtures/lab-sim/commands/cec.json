@@ -1,0 +1,54 @@
+{
+  "adapters": [
+    {
+      "node": "cec0",
+      "driver": "vivid",
+      "physical_address": "0.0.0.0",
+      "logical_addresses": [
+        {
+          "address": 0,
+          "device_type": "tv"
+        }
+      ],
+      "rc_capable": true,
+      "rc_passthrough": true,
+      "rc_device": "rc1",
+      "devices": [
+        {
+          "logical": {
+            "address": 4,
+            "device_type": "playback"
+          },
+          "physical_address": "1.0.0.0",
+          "osd_name": "LabPlayer",
+          "vendor_id": "000c03"
+        }
+      ]
+    },
+    {
+      "node": "cec1",
+      "driver": "vivid",
+      "physical_address": "1.0.0.0",
+      "logical_addresses": [
+        {
+          "address": 4,
+          "device_type": "playback"
+        }
+      ],
+      "rc_capable": true,
+      "rc_passthrough": true,
+      "rc_device": "rc2",
+      "devices": [
+        {
+          "logical": {
+            "address": 0,
+            "device_type": "tv"
+          },
+          "physical_address": "0.0.0.0",
+          "osd_name": "TV",
+          "vendor_id": "000c03"
+        }
+      ]
+    }
+  ]
+}

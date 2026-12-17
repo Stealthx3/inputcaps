@@ -124,6 +124,8 @@ pub struct Options {
     pub out_dir: PathBuf,
     /// Label for the tarball name, e.g. `lab`.
     pub label: String,
+    /// Opt-in: query the CEC bus (query messages only) and store what answered.
+    pub cec: bool,
 }
 
 struct Staging {
@@ -265,10 +267,57 @@ impl Staging {
     }
 }
 
-/// Commands a capture runs: the library's evdev reader, in-process (phase 4 adds the LIRC and,
-/// opt-in, CEC readers).
-fn commands(st: &mut Staging) -> Vec<CapturedCommand> {
-    vec![evdev_dump(st)]
+/// Commands a capture runs: the library's evdev reader, in-process, and, opt-in, its CEC reader.
+fn commands(st: &mut Staging, cec: bool) -> Vec<CapturedCommand> {
+    let mut v = vec![evdev_dump(st)];
+    if cec {
+        v.push(cec_dump(st));
+    }
+    v
+}
+
+/// Runs the library's CEC reader in-process (query messages only; adapters the system configured)
+/// and stores its redacted dump.
+fn cec_dump(st: &mut Staging) -> CapturedCommand {
+    use inputcaps_backends::{cec, root::SystemRoot};
+    let mut rec = CapturedCommand {
+        name: cec::CAPTURE_NAME.into(),
+        argv: vec!["(in-process)".into(), "inputcaps cec reader".into()],
+        exit_code: Some(0),
+        output_file: None,
+        skipped: None,
+    };
+    match cec::read_live(&SystemRoot::Live) {
+        Ok(d) => {
+            let mut v = serde_json::to_value(d).unwrap_or_default();
+            st.redactor.json(&mut v);
+            let mut s = serde_json::to_string_pretty(&v).unwrap_or_default();
+            s.push('\n');
+            let file = format!("{}.json", cec::CAPTURE_NAME);
+            if fs::write(st.dir.join("commands").join(&file), s).is_ok() {
+                rec.output_file = Some(file);
+            }
+        }
+        Err((_, why)) => {
+            rec.exit_code = None;
+            rec.skipped = Some(why);
+        }
+    }
+    rec
+}
+
+/// Records a socket as an empty file at its path (a fixture only needs to know it exists).
+fn socket(st: &mut Staging, live: &str) {
+    use std::os::unix::fs::FileTypeExt;
+    if fs::metadata(live).is_ok_and(|m| m.file_type().is_socket()) {
+        let dest = st.dir.join("root").join(live.trim_start_matches('/'));
+        if let Some(parent) = dest.parent()
+            && fs::create_dir_all(parent).is_ok()
+            && fs::write(&dest, b"").is_ok()
+        {
+            st.files += 1;
+        }
+    }
 }
 
 /// Runs the library's evdev reader in-process (the same passive rules as a probe) and stores its
@@ -349,8 +398,22 @@ pub fn capture(opts: &Options) -> io::Result<PathBuf> {
         "/etc/default/keyboard",
         "/usr/share/inputcaps/gamecontrollerdb.txt",
         "/etc/inputcaps/gamecontrollerdb.txt",
+        // LIRC's options and remotes (read-only; its socket is recorded below, never opened).
+        "/etc/lirc/lirc_options.conf",
+        "/etc/lirc/lircd.conf",
     ] {
         st.copy(Path::new(f));
+    }
+    for p in class_entries("/etc/lirc/lircd.conf.d") {
+        if p.extension().is_some_and(|x| x == "conf") {
+            st.copy(&p);
+        }
+    }
+    // /var/run is a link to /run on current distributions.
+    socket(&mut st, "/run/lirc/lircd");
+    // CEC adapters as the kernel lists them (their nodes are opened only by the opt-in reader).
+    for p in class_entries("/sys/bus/cec/devices") {
+        st.copy_device(&p, 0, &["uevent"]);
     }
     // Input devices and their nodes, up to the USB device or Bluetooth connection above them.
     for p in class_entries("/sys/class/input") {
@@ -410,7 +473,7 @@ pub fn capture(opts: &Options) -> io::Result<PathBuf> {
         st.copy_tree(&dir.join("parameters"), 1);
     }
 
-    let cmds = commands(&mut st);
+    let cmds = commands(&mut st, opts.cec);
     let manifest = Manifest {
         format: CAPTURE_FORMAT,
         tool_version: env!("CARGO_PKG_VERSION").to_string(),

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::device::Device;
 use crate::finding::Finding;
 use crate::redact::{Redact, RedactionPolicy};
+use crate::remotes::RemotesInfo;
 use crate::scope::ProbeScope;
 use crate::value::Value;
 
@@ -36,6 +37,9 @@ pub struct Snapshot {
     /// Remappers and services seen, when the remapper layer is in scope.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remappers: Vec<RemapperPresence>,
+    /// LIRC and CEC, when the remotes field group is in scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remotes: Option<RemotesInfo>,
     /// Devices in scope, sorted by id.
     pub devices: Vec<Device>,
     /// Findings, when in scope.

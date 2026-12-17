@@ -14,6 +14,7 @@ use crate::depth::{
 };
 use crate::path::InputPath;
 use crate::redact::{Redact, RedactionPolicy, Sensitive};
+use crate::remotes::IrReceiver;
 use crate::scope::LayerKind;
 use crate::value::{Confidence, UnknownReason, Value};
 
@@ -139,6 +140,9 @@ pub struct Device {
     /// Keyboard layout and analogue switches, for keyboards when the keyboard field group is in scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keyboard: Option<KeyboardInfo>,
+    /// The IR receiver (rc-core), for remotes when the remotes field group is in scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ir: Option<Value<IrReceiver>>,
     /// Quirk-pack entries that applied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quirks: Vec<AppliedQuirk>,

@@ -416,6 +416,7 @@ fn timed_out(scope: &ProbeScope, generation: u64, why: &str) -> Snapshot {
         layers,
         environment: None,
         remappers: vec![],
+        remotes: None,
         devices: vec![],
         findings: vec![],
     }

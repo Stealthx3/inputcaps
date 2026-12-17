@@ -610,6 +610,9 @@ pub(crate) fn devices(
                     .unwrap_or_else(|| Value::unknown(UnknownReason::NotRequested, None)),
                 analogue_switches: depth::analogue(&quirks, at),
             }),
+            ir: (layer(LayerKind::KernelDriver) && field(FieldGroup::Remotes))
+                .then(|| crate::remotes::ir(root, g, at))
+                .flatten(),
             quirks: if field(FieldGroup::Identity) {
                 quirks
             } else {

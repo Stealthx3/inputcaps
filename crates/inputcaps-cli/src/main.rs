@@ -20,7 +20,7 @@ inputcaps — InputCaps command-line tool
 USAGE:
   inputcaps --version
       Print the tool version and the snapshot schema version.
-  inputcaps capture [--out DIR] [--label NAME]
+  inputcaps capture [--out DIR] [--label NAME] [--cec]
       Save a redacted, passive capture of this system's input devices as a .tar.gz
       (default DIR: ./captures). No device node is opened and no event is read.
   inputcaps import <capture.tar.gz> <fixture-dir>
@@ -205,12 +205,14 @@ fn cmd_capture(args: &[String]) -> Result<(), String> {
     let mut opts = capture::Options {
         out_dir: PathBuf::from("captures"),
         label: "system".into(),
+        cec: false,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--out" => opts.out_dir = it.next().ok_or("--out needs a directory")?.into(),
             "--label" => opts.label = it.next().ok_or("--label needs a name")?.clone(),
+            "--cec" => opts.cec = true,
             other => return Err(format!("unknown option {other}")),
         }
     }

@@ -11,12 +11,14 @@
 //! - [`watch`]: hotplug: re-probes when input devices appear or disappear.
 
 mod assemble;
+pub mod cec;
 mod depth;
 pub mod enumerate;
 mod environment;
 pub mod evdev;
 pub mod manifest;
 pub mod probe;
+mod remotes;
 pub mod root;
 pub mod runtime;
 mod sandbox;

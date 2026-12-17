@@ -1,5 +1,5 @@
 S:input/by-path/platform-i8042-serio-1-mouse
-I:4077436
+I:4003746
 E:ID_INPUT=1
 E:ID_INPUT_MOUSE=1
 E:ID_BUS=i8042

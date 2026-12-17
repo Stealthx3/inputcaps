@@ -23,6 +23,34 @@ struct Read {
     environment: Option<Result<EnvironmentInfo, UnknownReason>>,
     enumeration: Option<Result<Enumeration, UnknownReason>>,
     evdev: Option<Result<EvdevDump, UnknownReason>>,
+    cec: Option<Result<crate::cec::CecDump, (UnknownReason, String)>>,
+}
+
+/// CEC (opt-in) as one task: every adapter in one step, under the CEC deadline.
+struct CecTask<'a> {
+    root: &'a SystemRoot,
+    out: Option<Result<crate::cec::CecDump, (UnknownReason, String)>>,
+}
+
+impl Task<Read> for CecTask<'_> {
+    fn backend(&self) -> Backend {
+        Backend::Cec
+    }
+
+    fn step(&mut self) -> bool {
+        self.out = Some(crate::cec::read_live(self.root));
+        true
+    }
+
+    fn finish(self: Box<Self>, out: &mut Read, timed_out: bool) {
+        out.cec = Some(match self.out {
+            Some(r) if !timed_out => r,
+            _ => Err((
+                UnknownReason::Timeout,
+                "the CEC bus didn't answer in time".into(),
+            )),
+        });
+    }
 }
 
 /// Enumeration as one task (a bounded walk of sysfs and the udev database).
@@ -316,6 +344,48 @@ pub(crate) fn probe_inner(
             },
         })
         .collect();
+    // Remotes: LIRC (files) and, only when the application opts in, CEC.
+    let remotes = (scope.layers.includes(&LayerKind::KernelDriver)
+        && scope.fields.includes(&FieldGroup::Remotes))
+    .then(|| {
+        let cec = if !opts.cec {
+            Err((
+                UnknownReason::NotRequested,
+                "CEC is an opt-in (ProbeOptions::cec): it sends query messages on the bus".into(),
+            ))
+        } else {
+            match root {
+                SystemRoot::Live => {
+                    let mut r = Read::default();
+                    runtime::run(
+                        vec![Box::new(CecTask { root, out: None }) as Box<dyn Task<Read>>],
+                        opts,
+                        &mut r,
+                    );
+                    r.cec.unwrap_or(Err((UnknownReason::Timeout, "CEC didn't run".into())))
+                }
+                SystemRoot::Fixture(_) => match root.captured_command(crate::cec::CAPTURE_NAME) {
+                    Some((_, Some(bytes))) => serde_json::from_slice::<crate::cec::CecDump>(&bytes)
+                        .map_err(|e| (UnknownReason::ParseError, e.to_string())),
+                    _ => Err((UnknownReason::NotExposed, "not captured".into())),
+                },
+            }
+        };
+        inputcaps_model::RemotesInfo {
+            lirc: crate::remotes::lirc(root, now),
+            cec: match cec {
+                Ok(d) => inputcaps_model::Value::measured(
+                    d.adapters,
+                    inputcaps_model::Provenance {
+                        layer: LayerKind::Transport,
+                        source: inputcaps_model::Source::api("cec", "CEC_ADAP_G_CAPS, CEC_ADAP_G_LOG_ADDRS, CEC_TRANSMIT (polls and queries)"),
+                        read_at_ms: now,
+                    },
+                ),
+                Err((reason, detail)) => inputcaps_model::Value::unknown(reason, Some(detail)),
+            },
+        }
+    });
     let mut snap = Snapshot {
         schema_version: SCHEMA_VERSION.to_string(),
         generation: 0,
@@ -326,6 +396,7 @@ pub(crate) fn probe_inner(
         layers,
         environment,
         remappers: vec![],
+        remotes,
         devices,
         findings: vec![],
     };
