@@ -61,9 +61,10 @@ Checkpoint (a note in `docs/handoff/`, then stop) if the weekly limit passes 75%
 - 2026-12-17 — phase 3 handed to a fresh session (context past half; usage plan pacing).
 - 2026-12-17 — phase 3 at medium: parsers and simulators delegated to three sonnet/medium agents in parallel, gate review opus/high. No slides.
 - 2026-12-17 — phase 4 in the same session (context 30%, weekly 29% at its start; coordinating session's go-ahead): rc/LIRC parsers to one sonnet/medium agent, gate review opus/high. No slides.
+- 2026-12-17 — phase 5 handed to a fresh session at 42% context (phase 5 is large; each turn here carried ~425k tokens).
 
 ## Handoff
-Phase 1 merged (main c124bcc). Phases 2 (0c22f2c) and 3 (522bc20) approved by the coordinating session,
-merging in gate order after the owner's verdicts (sitting-queue rows 43 and 57). Phase 4 reached its gate on
-`feat/phase-4-remotes` (stacked on 522bc20), handed over for review; phase 5 (diagnostics) waits for it.
-Lab guest down; lab commands need `SSH_AUTH_SOCK=`.
+Phase 1 merged (main c124bcc). Phases 2–4 approved by the coordinating session (0c22f2c, 522bc20, 300e24a),
+merging in gate order after the owner's verdicts (rows 43, 57). Phase 5 starts in a fresh session on
+`feat/phase-5-diagnostics` (stacked on 300e24a) from `docs/handoff/2026-12-17-phase-5.md`. Lab guest down; lab
+commands need `SSH_AUTH_SOCK=`.
