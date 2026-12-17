@@ -186,7 +186,10 @@ mod tests {
             driver: "playstation".into(),
             module: Some("hid_playstation".into()),
         }));
-        assert_eq!(q.matching(&key(3, 0x057e, 0x2009))[0].id, "nintendo-switch-pro");
+        assert_eq!(
+            q.matching(&key(3, 0x057e, 0x2009))[0].id,
+            "nintendo-switch-pro"
+        );
         // The vendor alone is not enough.
         assert!(q.matching(&key(3, 0x054c, 0x0001)).is_empty());
     }

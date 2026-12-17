@@ -10,8 +10,8 @@ use inputcaps_model::{
 };
 use inputcaps_parse::evdev::{self as ev, Bitmap};
 
-use crate::enumerate::{Enumeration, Group, InputDev};
 use crate::depth;
+use crate::enumerate::{Enumeration, Group, InputDev};
 use crate::evdev::{EvdevDump, NodeDump};
 use crate::root::SystemRoot;
 
@@ -594,9 +594,10 @@ pub(crate) fn devices(
                 && layer(LayerKind::Device)
                 && field(FieldGroup::Keyboard))
             .then(|| inputcaps_model::KeyboardInfo {
-                layout: ctx.layout.clone().unwrap_or_else(|| {
-                    Value::unknown(UnknownReason::NotRequested, None)
-                }),
+                layout: ctx
+                    .layout
+                    .clone()
+                    .unwrap_or_else(|| Value::unknown(UnknownReason::NotRequested, None)),
                 analogue_switches: depth::analogue(&quirks, at),
             }),
             quirks: if field(FieldGroup::Identity) {

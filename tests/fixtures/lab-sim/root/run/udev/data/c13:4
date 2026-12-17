@@ -1,4 +1,9 @@
-I:297701542
+I:752710225
 E:ID_INPUT=1
-E:ID_INPUT_ACCELEROMETER=1
+E:ID_INPUT_JOYSTICK=1
+E:ID_SERIAL=redacted-serial-2
+G:seat
+G:uaccess
+Q:seat
+Q:uaccess
 V:1

@@ -9,7 +9,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::depth::{AppliedQuirk, Battery, ControllerMapping, HidDescriptor, KeyboardInfo, Led, LinkInfo};
+use crate::depth::{
+    AppliedQuirk, Battery, ControllerMapping, HidDescriptor, KeyboardInfo, Led, LinkInfo,
+};
 use crate::path::InputPath;
 use crate::redact::{Redact, RedactionPolicy, Sensitive};
 use crate::scope::LayerKind;

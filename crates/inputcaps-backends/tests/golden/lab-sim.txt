@@ -1,12 +1,28 @@
 input:platform-LNXPWRBN-button/0000:0001 Other Platform physical button [event3:primary:0]
+  depth: fallback=false
 input:platform-isa0060-serio0/0001:0001 Keyboard Platform physical atkbd [event0:primary:0]
+  depth: fallback=false leds=capslock,numlock,scrolllock layout=unknown analogue=unknown
 input:platform-isa0060-serio1/0002:0006 Mouse Platform physical psmouse [event2:primary:0]
+  depth: fallback=false
 input:rc-rc0/0000:0000 Remote Infrared physical - [event4:primary:0]
+  depth: 
 input:rc-rc1/0000:0000 Remote Cec physical vivid [event5:primary:0]
+  depth: fallback=false
 input:rc-rc2/0000:0000 Remote Cec physical vivid [event6:primary:0]
+  depth: fallback=false
 input:usb-1-1/0627:0001 Mouse Usb physical hid-generic [event1:primary:2 js0:primary:0]
-input:virtual-input78/045e:0b12 Gamepad Virtual uinput - [event7:primary:8 js1:primary:0]
-input:virtual-input79/28de:11ff Gamepad Virtual uinput (steam) - [event8:primary:8 js2:primary:0]
-input:virtual-input80/1209:0001 Keyboard Virtual uinput - [event9:primary:0]
-input:virtual-input81/1209:0002 Mouse Virtual uinput - [event10:primary:0]
-input:virtual-input82/054c:0ce6 Gamepad Virtual uhid playstation [event11:primary:8 js3:primary:0 event12:motion:6 js4:motion:0 event13:touchpad:6]
+  depth: hid=mouse poll=Some(1000)us
+input:virtual-input75/045e:0b12 Gamepad Virtual uinput - [event7:primary:8 js1:primary:0]
+  depth: mapping=KernelDefault guid=0300f5a35e040000120b000009050000
+input:virtual-input76/28de:11ff Gamepad Virtual uinput (steam) - [event8:primary:8 js2:primary:0]
+  depth: mapping=Mapped(Steam Virtual Gamepad, Bundled, CrcIgnored) guid=030079f6de280000ff11000001000000
+input:virtual-input77/1209:0001 Keyboard Virtual uinput - [event9:primary:0]
+  depth: leds=capslock,numlock,scrolllock layout=unknown analogue=unknown
+input:virtual-input78/2dc8:6001 Gamepad Virtual uhid hid-generic [event11:primary:6 js3:primary:0]
+  depth: hid=gamepad mapping=Mapped(8BitDo SN30 Pro, Bundled, VersionIgnored) guid=03007d80c82d00000160000000010000
+input:virtual-input79/1209:0002 Mouse Virtual uinput - [event10:primary:0]
+  depth: 
+input:virtual-input80/054c:0ce6 Gamepad Virtual uhid playstation [event12:primary:8 js4:primary:0 event13:motion:6 js5:motion:0 event14:touchpad:6]
+  depth: hid=gamepad fallback=false leds=rgb:indicator,white:player-1,white:player-2,white:player-3,white:player-4,white:player-5 battery=85%/Discharging mapping=Mapped(PS5 Controller, Bundled, VersionIgnored) quirks=sony-dualsense guid=0300fd574c050000e60c000000810000
+input:virtual-input83/057e:2009 Gamepad Virtual uhid nintendo [event16:primary:6 js6:primary:0 event15:motion:6]
+  depth: hid=gamepad fallback=false leds=blue:player-5,green:player-1,green:player-2,green:player-3,green:player-4 battery=Full/Discharging mapping=Mapped(Nintendo Switch Pro Controller, Bundled, VersionIgnored) quirks=nintendo-switch-pro guid=0300bb977e0500000920000000810000

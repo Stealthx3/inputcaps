@@ -10,8 +10,8 @@ sudo apt-get update -qq
 sudo apt-get install -y -qq build-essential pkg-config git curl strace jq python3 \
   libudev-dev >/dev/null
 # Reference tools the gates compare against: evtest, libinput, ir-keytable and cec-ctl (v4l-utils),
-# and lircd.
-sudo apt-get install -y -qq evtest libinput-tools v4l-utils ir-keytable lirc >/dev/null
+# lircd, and SDL 3 for the phase 3 mapping oracle (scripts/sim/sdl-oracle.c).
+sudo apt-get install -y -qq evtest libinput-tools v4l-utils ir-keytable lirc libsdl3-dev >/dev/null
 # The base image boots Debian's cloud kernel, which has uhid and uinput but not rc-loopback or
 # vivid. The generic kernel has all four; boot it (one reboot, then run this script again).
 if [[ "$(uname -r)" == *-cloud-* ]]; then

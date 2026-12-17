@@ -47,7 +47,7 @@ B: KEY=8000 10000000000000 0
 I: Bus=0006 Vendor=0000 Product=0000 Version=0001
 N: Name="rc-core loopback device"
 P: Phys=rc-core/virtual
-S: Sysfs=/devices/virtual/rc/rc0/input5
+S: Sysfs=/devices/virtual/rc/rc0/input72
 U: Uniq=
 H: Handlers=kbd event4 
 B: PROP=20
@@ -59,7 +59,7 @@ B: MSC=10
 I: Bus=001e Vendor=0000 Product=0000 Version=0001
 N: Name="vivid-000-vid-cap0"
 P: Phys=vivid-000-vid-cap0/input0
-S: Sysfs=/devices/platform/vivid.0/rc/rc1/input6
+S: Sysfs=/devices/platform/vivid.0/rc/rc1/input73
 U: Uniq=
 H: Handlers=kbd event5 
 B: PROP=20
@@ -71,7 +71,7 @@ B: MSC=10
 I: Bus=001e Vendor=0000 Product=0000 Version=0001
 N: Name="vivid-000-vid-out0"
 P: Phys=vivid-000-vid-out0/input0
-S: Sysfs=/devices/platform/vivid.0/rc/rc2/input7
+S: Sysfs=/devices/platform/vivid.0/rc/rc2/input74
 U: Uniq=
 H: Handlers=kbd event6 
 B: PROP=20

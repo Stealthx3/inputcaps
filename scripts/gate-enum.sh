@@ -12,7 +12,7 @@ bin="$PWD/target/debug/inputcaps"
 for m in uhid uinput rc-loopback vivid; do sudo modprobe "$m"; done
 tmp="$(mktemp -d)"; trap 'sudo pkill -f scripts/sim/simdev.py || true; rm -rf "$tmp"' EXIT
 fail=0
-sudo python3 scripts/sim/simdev.py xbox steam dualsense keyboard mouse --seconds 40 >/dev/null &
+sudo python3 scripts/sim/simdev.py xbox steam dualsense switchpro 8bitdo keyboard mouse --seconds 40 >/dev/null &
 sleep 3
 sg input -c "$bin probe --unbounded" > "$tmp/snap.json"
 sudo libinput list-devices > "$tmp/libinput.txt" 2>/dev/null

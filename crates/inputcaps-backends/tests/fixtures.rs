@@ -58,8 +58,70 @@ fn summary(devices: &[Device]) -> String {
                 .map_or("-", |x| x.name.as_str()),
             nodes.join(" ")
         ));
+        out.push_str(&format!("  depth: {}\n", depth(d)));
     }
     out
+}
+
+/// One line of phase 3 depth per device: HID applications, fallback, LEDs, battery, mapping,
+/// link, keyboard and quirks.
+fn depth(d: &Device) -> String {
+    let mut parts = vec![];
+    if let Some(h) = d.hid.as_ref().and_then(|v| v.known()) {
+        parts.push(format!("hid={}", h.applications.join("+")));
+    }
+    if let Some(f) = d
+        .driver
+        .as_ref()
+        .and_then(|v| v.known())
+        .and_then(|x| x.fallback)
+    {
+        parts.push(format!("fallback={f}"));
+    }
+    if let Some(l) = d.leds.as_ref().and_then(|v| v.known()) {
+        let names: Vec<&str> = l.iter().map(|l| l.name.as_str()).collect();
+        parts.push(format!("leds={}", names.join(",")));
+    }
+    if let Some(b) = d.battery.as_ref().and_then(|v| v.known()) {
+        parts.push(format!(
+            "battery={}/{}",
+            b.capacity_percent
+                .map(|p| format!("{p}%"))
+                .or(b.capacity_level.clone())
+                .unwrap_or_default(),
+            b.status
+        ));
+    }
+    if let Some(m) = d.mapping.as_ref().and_then(|v| v.known()) {
+        parts.push(format!(
+            "mapping={:?}{}",
+            m.state,
+            m.name
+                .as_ref()
+                .map(|n| format!("({n}, {:?}, {:?})", m.source.unwrap(), m.matched.unwrap()))
+                .unwrap_or_default()
+        ));
+    }
+    if let Some(l) = d.link.as_ref().and_then(|v| v.known()) {
+        parts.push(format!("poll={:?}us", l.polling_interval_us));
+    }
+    if let Some(k) = &d.keyboard {
+        parts.push(format!(
+            "layout={} analogue={}",
+            k.layout.known().map_or("unknown", |s| s.as_str()),
+            k.analogue_switches
+                .known()
+                .map_or("unknown".into(), |b| b.to_string())
+        ));
+    }
+    if !d.quirks.is_empty() {
+        let ids: Vec<&str> = d.quirks.iter().map(|q| q.id.as_str()).collect();
+        parts.push(format!("quirks={}", ids.join(",")));
+    }
+    if let Some(g) = &d.identity.sdl_guid {
+        parts.push(format!("guid={g}"));
+    }
+    parts.join(" ")
 }
 
 #[test]
@@ -161,11 +223,27 @@ fn scope_limits_what_is_read() {
             .with_class(DeviceClass::Gamepad)
             .with_layer(LayerKind::Device),
     );
-    assert_eq!(s.devices.len(), 3);
+    assert_eq!(s.devices.len(), 5);
+    assert!(s.devices.iter().all(|d| d.nodes.is_empty()
+        && d.driver.is_none()
+        && d.hid.is_none()
+        && d.leds.is_none()
+        && d.battery.is_none()
+        && d.mapping.is_none()
+        && d.quirks.is_empty()));
+    // Depth comes per field group: the battery alone reads no LEDs, descriptor or mapping.
+    let s = probe(
+        &root,
+        &ProbeScope::nothing()
+            .with_class(DeviceClass::Gamepad)
+            .with_layer(LayerKind::Device)
+            .with_field(FieldGroup::Battery),
+    );
+    assert_eq!(s.devices.iter().filter(|d| d.battery.is_some()).count(), 2);
     assert!(
         s.devices
             .iter()
-            .all(|d| d.nodes.is_empty() && d.driver.is_none())
+            .all(|d| d.leds.is_none() && d.hid.is_none() && d.mapping.is_none())
     );
     let s = probe(
         &root,

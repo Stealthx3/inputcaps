@@ -1,12 +1,12 @@
 {
   "format": 1,
   "tool_version": "0.1.0",
-  "captured_at_ms": 1797514099673,
+  "captured_at_ms": 1797542484994,
   "sandbox": {
     "snap": false,
     "flatpak": false
   },
-  "file_count": 329,
+  "file_count": 330,
   "commands": [
     {
       "name": "evdev",

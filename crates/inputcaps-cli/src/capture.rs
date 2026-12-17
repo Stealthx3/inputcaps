@@ -332,6 +332,11 @@ pub fn capture(opts: &Options) -> io::Result<PathBuf> {
         "/.flatpak-info",
         "/proc/bus/input/devices",
         "/proc/bus/input/handlers",
+        // The system's default keyboard layout and system copies of the SDL mapping database.
+        "/etc/X11/xorg.conf.d/00-keyboard.conf",
+        "/etc/default/keyboard",
+        "/usr/share/inputcaps/gamecontrollerdb.txt",
+        "/etc/inputcaps/gamecontrollerdb.txt",
     ] {
         st.copy(Path::new(f));
     }

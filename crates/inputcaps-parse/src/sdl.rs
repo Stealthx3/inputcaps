@@ -214,8 +214,29 @@ pub struct Mapping {
     pub hint: Option<String>,
     /// The `sdk>=:N` / `sdk<=:N` tokens, verbatim, joined with commas.
     pub sdk: Option<String>,
-    /// The mapping as `SDL_GetGamepadMappingForGUID` returns it (see the module notes).
+    /// The mapping body: every field as written except `crc:`, in order.
     pub line: String,
+}
+
+impl Mapping {
+    /// The string `SDL_GetGamepadMappingForGUID` returns for `query` when this mapping matched, as
+    /// SDL 3.2 builds it (checked against SDL 3.2.10 in the lab): the query's GUID, the name, the
+    /// body as written, `crc:` when the mapping carries a CRC, then `platform:Linux` unless the body
+    /// already names a platform.
+    pub fn sdl_string(&self, query: Guid) -> String {
+        let mut s = format!("{query},{},", self.name);
+        if !self.line.is_empty() {
+            s.push_str(&self.line);
+            s.push(',');
+        }
+        if self.guid.crc() != 0 {
+            s.push_str(&format!("crc:{:04x},", self.guid.crc()));
+        }
+        if self.platform.is_none() {
+            s.push_str("platform:Linux,");
+        }
+        s
+    }
 }
 
 /// `xinput` mapping GUID: SDL's XInput marker (byte 14 is `'x'`).
@@ -289,8 +310,7 @@ pub fn parse_line(line: &str) -> Result<Option<Mapping>, SdlError> {
         kept.push(tok);
     }
 
-    let mut text = format!("{guid},{name},");
-    text.push_str(&kept.join(","));
+    let text = kept.join(",");
     Ok(Some(Mapping {
         guid,
         name: name.to_string(),

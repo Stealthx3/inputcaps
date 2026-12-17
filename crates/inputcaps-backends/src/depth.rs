@@ -27,8 +27,10 @@ pub(crate) const SYSTEM_MAPPINGS: [&str; 2] = [
 const SYSTEM_QUIRK_DIRS: [&str; 2] = ["/usr/share/inputcaps/quirks.d", "/etc/inputcaps/quirks.d"];
 
 /// Files that hold the system's default keyboard layout, in the order they are tried.
-pub(crate) const LAYOUT_FILES: [&str; 2] =
-    ["/etc/X11/xorg.conf.d/00-keyboard.conf", "/etc/default/keyboard"];
+pub(crate) const LAYOUT_FILES: [&str; 2] = [
+    "/etc/X11/xorg.conf.d/00-keyboard.conf",
+    "/etc/default/keyboard",
+];
 
 /// What every device's depth is read against: the quirk set, the mapping database and the
 /// layout, each built only when the scope needs it.
@@ -58,6 +60,10 @@ fn last(p: &str) -> &str {
 const SRC_APP: u8 = 0;
 const SRC_ENV: u8 = 1;
 const SRC_SYSTEM: u8 = 2;
+const SRC_BUNDLED: u8 = 3;
+
+/// SDL 3's built-in database (Linux entries), pinned: see the file's header and NOTICE.
+pub(crate) const BUNDLED_MAPPINGS: &str = include_str!("../data/sdl3-builtin-linux.txt");
 
 /// Loads quirk packs: bundled, the system directories, then the application's.
 pub(crate) fn quirks(root: &SystemRoot, opts: &ProbeOptions) -> QuirkSet {
@@ -77,7 +83,10 @@ pub(crate) fn quirks(root: &SystemRoot, opts: &ProbeOptions) -> QuirkSet {
         if let Ok(rd) = std::fs::read_dir(dir) {
             let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
             paths.sort();
-            for p in paths.iter().filter(|p| p.extension().is_some_and(|x| x == "json")) {
+            for p in paths
+                .iter()
+                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            {
                 if let Ok(t) = std::fs::read_to_string(p) {
                     texts.push((p.display().to_string(), t));
                 }
@@ -90,13 +99,14 @@ pub(crate) fn quirks(root: &SystemRoot, opts: &ProbeOptions) -> QuirkSet {
     )
 }
 
-/// Builds the mapping database the way SDL layers its sources: the system copies first (SDL's
-/// built-in database stands in their place), then the environment (`SDL_GAMECONTROLLERCONFIG_FILE`,
+/// Builds the mapping database the way SDL layers its sources: SDL 3's built-in database (bundled)
+/// first, then the system copies, then the environment (`SDL_GAMECONTROLLERCONFIG_FILE`,
 /// `SDL_GAMECONTROLLERCONFIG`, at user priority), then the application's lines (API priority).
 /// Returns the database and the sources that loaded, for the provenance.
 pub(crate) fn mappings(root: &SystemRoot, opts: &ProbeOptions) -> (sdl::Database, Vec<String>) {
     let mut db = sdl::Database::new();
-    let mut loaded = vec![];
+    db.add_text(BUNDLED_MAPPINGS, sdl::Priority::Default, SRC_BUNDLED);
+    let mut loaded = vec!["bundled SDL 3.2.10 database".to_string()];
     for p in SYSTEM_MAPPINGS {
         if let Ok(t) = root.read_string(p) {
             db.add_text(&t, sdl::Priority::Default, SRC_SYSTEM);
@@ -180,13 +190,17 @@ pub(crate) fn mapping(
                     sdl::MatchKind::VersionIgnored => GuidMatch::VersionIgnored,
                 }),
                 name: Some(m.name.clone()),
-                mapping: Some(m.line.clone()),
+                mapping: Some(m.sdl_string(guid)),
             },
-            prov(format!("SDL mapping lookup for {guid} in {}", loaded.join(", "))),
+            prov(format!(
+                "SDL mapping lookup for {guid} in {}",
+                loaded.join(", ")
+            )),
         );
     }
     // SDL builds a mapping of its own for a Linux pad with the standard layout.
-    let has = |b: &Option<inputcaps_parse::evdev::Bitmap>, n: u32| b.as_ref().is_some_and(|b| b.has(n));
+    let has =
+        |b: &Option<inputcaps_parse::evdev::Bitmap>, n: u32| b.as_ref().is_some_and(|b| b.has(n));
     let standard = has(&d.key, 0x130) && has(&d.abs, 0x00) && has(&d.abs, 0x01);
     let state = if standard {
         MappingState::KernelDefault
@@ -203,11 +217,7 @@ pub(crate) fn mapping(
         },
         prov(format!(
             "no entry for {guid} in {}; {}",
-            if loaded.is_empty() {
-                "any mapping source (none found)".to_string()
-            } else {
-                loaded.join(", ")
-            },
+            loaded.join(", "),
             if standard {
                 "BTN_SOUTH and ABS_X/ABS_Y present"
             } else {
@@ -235,14 +245,21 @@ pub(crate) fn applied(ctx: &Context, g: &Group, d: &InputDev) -> Vec<AppliedQuir
 
 /// The specific driver a quirk names, if any.
 pub(crate) fn specific_driver(quirks: &[AppliedQuirk]) -> Option<&str> {
-    quirks.iter().flat_map(|q| &q.effects).find_map(|e| match e {
-        QuirkEffect::SpecificDriver { driver, .. } => Some(driver.as_str()),
-        _ => None,
-    })
+    quirks
+        .iter()
+        .flat_map(|q| &q.effects)
+        .find_map(|e| match e {
+            QuirkEffect::SpecificDriver { driver, .. } => Some(driver.as_str()),
+            _ => None,
+        })
 }
 
 /// The HID report descriptor's summary.
-pub(crate) fn hid_descriptor(root: &SystemRoot, g: &Group, at: u64) -> Option<Value<HidDescriptor>> {
+pub(crate) fn hid_descriptor(
+    root: &SystemRoot,
+    g: &Group,
+    at: u64,
+) -> Option<Value<HidDescriptor>> {
     let h = g.hid.as_ref()?;
     let path = format!("{h}/report_descriptor");
     let Ok(bytes) = root.read(&path) else {
@@ -292,7 +309,10 @@ fn class_members(root: &SystemRoot, class: &str, g: &Group) -> Vec<(String, Stri
         .into_iter()
         .filter_map(|e| {
             let p = resolve_link(root, &format!("/sys/class/{class}/{}", e.name))?;
-            bases.iter().any(|b| p.starts_with(b)).then_some((e.name, p))
+            bases
+                .iter()
+                .any(|b| p.starts_with(b))
+                .then_some((e.name, p))
         })
         .collect()
 }
@@ -302,7 +322,9 @@ fn class_members(root: &SystemRoot, class: &str, g: &Group) -> Vec<(String, Stri
 fn led(name: &str, g: &Group) -> (Option<String>, String, String) {
     let hid_name = g.hid.as_deref().map(last).unwrap_or("");
     let rest = if !hid_name.is_empty() && name.starts_with(hid_name) {
-        name.get(hid_name.len()..).unwrap_or("").trim_start_matches(':')
+        name.get(hid_name.len()..)
+            .unwrap_or("")
+            .trim_start_matches(':')
     } else {
         name.split_once(':').map_or(name, |(_, r)| r)
     };
@@ -354,10 +376,14 @@ pub(crate) fn battery(root: &SystemRoot, g: &Group, at: u64) -> Option<Value<Bat
         })?;
     // The supply's name carries the pad's address on some drivers: report only the directory
     // it hangs under, never the name.
-    let dir = p.rsplit_once('/').map_or(p.as_str(), |(d, _)| d).to_string();
+    let dir = p
+        .rsplit_once('/')
+        .map_or(p.as_str(), |(d, _)| d)
+        .to_string();
     Some(Value::measured(
         Battery {
-            capacity_percent: read_trim(root, &format!("{p}/capacity")).and_then(|s| s.parse().ok()),
+            capacity_percent: read_trim(root, &format!("{p}/capacity"))
+                .and_then(|s| s.parse().ok()),
             capacity_level: read_trim(root, &format!("{p}/capacity_level")),
             status: read_trim(root, &format!("{p}/status")).unwrap_or_else(|| "Unknown".into()),
             present: read_trim(root, &format!("{p}/present")).map(|s| s == "1"),
@@ -381,7 +407,12 @@ pub(crate) fn interval_us(speed_mbps: &str, b_interval: u32) -> Option<u32> {
 }
 
 /// The USB link's polling interval: the fastest interrupt-in endpoint of the device's interfaces.
-pub(crate) fn link(root: &SystemRoot, g: &Group, bustype: Option<u16>, at: u64) -> Option<Value<LinkInfo>> {
+pub(crate) fn link(
+    root: &SystemRoot,
+    g: &Group,
+    bustype: Option<u16>,
+    at: u64,
+) -> Option<Value<LinkInfo>> {
     let Some(usb) = &g.usb else {
         return (bustype == Some(3)).then(|| {
             Value::unknown(
@@ -398,7 +429,9 @@ pub(crate) fn link(root: &SystemRoot, g: &Group, bustype: Option<u16>, at: u64) 
                 let Some(b) = read_trim(root, &format!("{usb}/{}/{ep}/bInterval", i.name)) else {
                     continue;
                 };
-                let us = u32::from_str_radix(&b, 16).ok().and_then(|b| interval_us(s, b));
+                let us = u32::from_str_radix(&b, 16)
+                    .ok()
+                    .and_then(|b| interval_us(s, b));
                 best = match (best, us) {
                     (Some(a), Some(b)) => Some(a.min(b)),
                     (a, b) => a.or(b),

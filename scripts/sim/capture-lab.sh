@@ -16,14 +16,14 @@ fixture() { # label
   "$bin" import "$tarball" "tests/fixtures/$1"
 }
 fixture lab-base
-sudo python3 scripts/sim/simdev.py xbox steam dualsense keyboard mouse --seconds 30 &
+sudo python3 scripts/sim/simdev.py xbox steam dualsense switchpro 8bitdo keyboard mouse --seconds 30 &
 sleep 3
 fixture lab-sim
 sudo pkill -f scripts/sim/simdev.py || true
 wait || true
 # The passivity check, on a capture and on a probe: event nodes are opened read-only for two ioctls
 # and nothing else; no other device node is opened, no event is read, nothing is written.
-sudo python3 scripts/sim/simdev.py xbox steam dualsense keyboard mouse --seconds 20 &
+sudo python3 scripts/sim/simdev.py xbox steam dualsense switchpro 8bitdo keyboard mouse --seconds 20 &
 sleep 3
 trace="openat,ioctl,read,readv,write,writev,close"
 strace -f -qq -e trace="$trace" -o "$tmp/strace-capture" "$bin" capture --out "$tmp" --label strace >/dev/null
