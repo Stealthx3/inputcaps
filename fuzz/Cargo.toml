@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Copied from AudioCaps main (commit 6f0fa63) fuzz/Cargo.toml; InputCaps' parsers and rule packs.
+# Fuzz harness (cargo-fuzz / libFuzzer). A separate workspace: never shipped, never linked into
+# the library. libfuzzer-sys is (MIT OR Apache-2.0) AND NCSA; NCSA is allowed here only
+# (see fuzz/deny.toml).
+[package]
+name = "inputcaps-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "(MIT OR Apache-2.0) AND LGPL-2.1-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+inputcaps-parse = { path = "../crates/inputcaps-parse" }
+inputcaps-rules = { path = "../crates/inputcaps-rules" }
+serde_json = "1"
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "os_release"
+path = "fuzz_targets/os_release.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "uevent"
+path = "fuzz_targets/uevent.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cec"
+path = "fuzz_targets/cec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rule_pack"
+path = "fuzz_targets/rule_pack.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "rules": [
+    {
+      "code": "SANDBOX_NO_INPUT_DEVICES",
+      "severity": "error",
+      "layer": "environment",
+      "scope": "system",
+      "description": "The Flatpak sandbox doesn't expose input device nodes, so the app sees no pads, keyboards or remotes through evdev or SDL.",
+      "when": { "contains": ["g.sandbox.missing", "--device=input"] },
+      "evidence": ["g.sandbox.kind", "g.sandbox.missing"],
+      "hint": {
+        "generic": "Grant input devices: flatpak override --user --device=input <app-id> (Flatpak 1.15.6 or later; older versions need --device=all)."
+      }
+    }
+  ]
+}

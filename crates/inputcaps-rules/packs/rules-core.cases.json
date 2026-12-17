@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "name": "flatpak without input devices",
+      "facts": { "g.sandbox.kind": "flatpak", "g.sandbox.missing": ["--device=input", "--system-talk-name=org.shadowblip.InputPlumber"] },
+      "fires": ["SANDBOX_NO_INPUT_DEVICES"]
+    },
+    {
+      "name": "flatpak with input devices",
+      "facts": { "g.sandbox.kind": "flatpak", "g.sandbox.missing": ["--system-talk-name=org.shadowblip.InputPlumber"] },
+      "silent": ["SANDBOX_NO_INPUT_DEVICES"]
+    }
+  ]
+}

@@ -1,0 +1,2896 @@
+{
+  "$id": "https://stealthx3.github.io/inputcaps/schema/inputcaps-snapshot-v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InputCaps snapshot",
+  "description": "The result of one probe. Contains only what the scope asked for.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "description": "Schema version, e.g. `1.0.0`.",
+      "type": "string"
+    },
+    "generation": {
+      "description": "Generation number; increases with each new snapshot from the same probe context.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "taken_at_ms": {
+      "description": "When the probe ran, in milliseconds since the Unix epoch (capture time for fixtures).",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "source": {
+      "description": "What was probed.",
+      "$ref": "#/$defs/SnapshotSource"
+    },
+    "scope": {
+      "description": "The scope that was asked for.",
+      "$ref": "#/$defs/ProbeScope"
+    },
+    "redaction": {
+      "description": "Whether sensitive values have been redacted, and how.",
+      "$ref": "#/$defs/RedactionPolicy"
+    },
+    "layers": {
+      "description": "System-wide availability of each layer in scope.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SystemLayer"
+      }
+    },
+    "environment": {
+      "description": "Environment layer, when in scope.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EnvironmentInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "remappers": {
+      "description": "Remappers and services seen, when the remapper layer is in scope.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RemapperPresence"
+      }
+    },
+    "devices": {
+      "description": "Devices in scope, sorted by id.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Device"
+      }
+    },
+    "findings": {
+      "description": "Findings, when in scope.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "generation",
+    "taken_at_ms",
+    "source",
+    "scope",
+    "redaction",
+    "layers",
+    "devices"
+  ],
+  "x-inputcaps-schema-version": "1.0.0",
+  "$defs": {
+    "SnapshotSource": {
+      "description": "What a snapshot was taken from.",
+      "oneOf": [
+        {
+          "description": "The running system.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "live"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A captured fixture tree.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "fixture"
+            },
+            "name": {
+              "description": "Fixture name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        }
+      ]
+    },
+    "ProbeScope": {
+      "description": "What a probe may read and report. Build it with [`ProbeScope::nothing`] and the `with_*`\nmethods, or start from [`ProbeScope::everything`].",
+      "type": "object",
+      "properties": {
+        "device_classes": {
+          "description": "Device classes to consider.",
+          "$ref": "#/$defs/Selection"
+        },
+        "devices": {
+          "description": "Specific devices (by id) to consider.",
+          "$ref": "#/$defs/Selection2"
+        },
+        "layers": {
+          "description": "Layers to read.",
+          "$ref": "#/$defs/Selection3"
+        },
+        "fields": {
+          "description": "Field groups to report.",
+          "$ref": "#/$defs/Selection4"
+        },
+        "app_apis": {
+          "description": "App APIs to compute input paths for.",
+          "$ref": "#/$defs/Selection5"
+        }
+      },
+      "required": [
+        "device_classes",
+        "devices",
+        "layers",
+        "fields",
+        "app_apis"
+      ]
+    },
+    "Selection": {
+      "description": "A selection of items: everything, or only the listed ones. An empty `Only` selects nothing.",
+      "oneOf": [
+        {
+          "description": "Every item.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "required": [
+            "select"
+          ]
+        },
+        {
+          "description": "Only these items.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "only"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DeviceClass"
+              }
+            }
+          },
+          "required": [
+            "select",
+            "items"
+          ]
+        }
+      ]
+    },
+    "DeviceClass": {
+      "description": "What kind of input device this is, by the evidence of its capabilities and udev tags.",
+      "oneOf": [
+        {
+          "description": "A gamepad or controller with a standard layout (sticks, face buttons, triggers).",
+          "type": "string",
+          "const": "gamepad"
+        },
+        {
+          "description": "A joystick, wheel, flight stick or other axis device without a gamepad layout.",
+          "type": "string",
+          "const": "joystick"
+        },
+        {
+          "description": "A keyboard.",
+          "type": "string",
+          "const": "keyboard"
+        },
+        {
+          "description": "A mouse or trackball.",
+          "type": "string",
+          "const": "mouse"
+        },
+        {
+          "description": "A touchpad.",
+          "type": "string",
+          "const": "touchpad"
+        },
+        {
+          "description": "A touchscreen.",
+          "type": "string",
+          "const": "touchscreen"
+        },
+        {
+          "description": "A remote control: IR (rc-core, LIRC) or HDMI-CEC.",
+          "type": "string",
+          "const": "remote"
+        },
+        {
+          "description": "A motion sensor or accelerometer node of its own.",
+          "type": "string",
+          "const": "sensor"
+        },
+        {
+          "description": "A pen tablet.",
+          "type": "string",
+          "const": "tablet"
+        },
+        {
+          "description": "Anything else with input nodes (power buttons, lid switches, consumer-control keys).",
+          "type": "string",
+          "const": "other"
+        }
+      ]
+    },
+    "Selection2": {
+      "description": "A selection of items: everything, or only the listed ones. An empty `Only` selects nothing.",
+      "oneOf": [
+        {
+          "description": "Every item.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "required": [
+            "select"
+          ]
+        },
+        {
+          "description": "Only these items.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "only"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DeviceId"
+              }
+            }
+          },
+          "required": [
+            "select",
+            "items"
+          ]
+        }
+      ]
+    },
+    "DeviceId": {
+      "description": "Stable device identifier, e.g. `input:usb-0000:00:14.0-2/054c:0ce6`. Built from the device's\nphysical location and ids, so it stays the same across probes while the device stays plugged\ninto the same port; never from a serial or address.",
+      "type": "string"
+    },
+    "Selection3": {
+      "description": "A selection of items: everything, or only the listed ones. An empty `Only` selects nothing.",
+      "oneOf": [
+        {
+          "description": "Every item.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "required": [
+            "select"
+          ]
+        },
+        {
+          "description": "Only these items.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "only"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LayerKind"
+              }
+            }
+          },
+          "required": [
+            "select",
+            "items"
+          ]
+        }
+      ]
+    },
+    "LayerKind": {
+      "description": "The layers InputCaps reads, from the device to the app's sandbox.",
+      "oneOf": [
+        {
+          "description": "The device itself: identity, HID report descriptor, battery, LEDs.",
+          "type": "string",
+          "const": "device"
+        },
+        {
+          "description": "The link to the host: USB, Bluetooth, a 2.4 GHz dongle, i2c, IR or CEC.",
+          "type": "string",
+          "const": "transport"
+        },
+        {
+          "description": "The kernel driver bound to the device (`hid-playstation`, `xpad`, `hid-generic`, rc-core).",
+          "type": "string",
+          "const": "kernel_driver"
+        },
+        {
+          "description": "evdev, joystick, hidraw, lirc and CEC nodes and what each exposes.",
+          "type": "string",
+          "const": "nodes"
+        },
+        {
+          "description": "Button and axis mapping: the SDL mapping database, the kernel's defaults.",
+          "type": "string",
+          "const": "mapping"
+        },
+        {
+          "description": "Software between device and app: Steam Input, InputPlumber, other uinput devices, grabs.",
+          "type": "string",
+          "const": "remapper"
+        },
+        {
+          "description": "The seat: logind, udev ACLs (`uaccess`), groups and node permissions.",
+          "type": "string",
+          "const": "seat"
+        },
+        {
+          "description": "Environment: sandbox, permissions, distro, kernel.",
+          "type": "string",
+          "const": "environment"
+        }
+      ]
+    },
+    "Selection4": {
+      "description": "A selection of items: everything, or only the listed ones. An empty `Only` selects nothing.",
+      "oneOf": [
+        {
+          "description": "Every item.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "required": [
+            "select"
+          ]
+        },
+        {
+          "description": "Only these items.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "only"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FieldGroup"
+              }
+            }
+          },
+          "required": [
+            "select",
+            "items"
+          ]
+        }
+      ]
+    },
+    "FieldGroup": {
+      "description": "Groups of fields an application can ask for.",
+      "oneOf": [
+        {
+          "description": "Device identity: ids, names, transport, correlation keys.",
+          "type": "string",
+          "const": "identity"
+        },
+        {
+          "description": "The device's nodes (evdev, joystick, hidraw, lirc, CEC).",
+          "type": "string",
+          "const": "nodes"
+        },
+        {
+          "description": "Capabilities: keys, buttons, axes, properties.",
+          "type": "string",
+          "const": "capabilities"
+        },
+        {
+          "description": "Kernel driver in use and whether it is the specific one.",
+          "type": "string",
+          "const": "driver"
+        },
+        {
+          "description": "Controller mapping (SDL database, kernel default).",
+          "type": "string",
+          "const": "mapping"
+        },
+        {
+          "description": "Force feedback (rumble).",
+          "type": "string",
+          "const": "force_feedback"
+        },
+        {
+          "description": "Motion sensors.",
+          "type": "string",
+          "const": "motion"
+        },
+        {
+          "description": "Touchpads and touch surfaces.",
+          "type": "string",
+          "const": "touch"
+        },
+        {
+          "description": "LEDs (player indicators, light bars).",
+          "type": "string",
+          "const": "leds"
+        },
+        {
+          "description": "Battery level and charging state.",
+          "type": "string",
+          "const": "battery"
+        },
+        {
+          "description": "Keyboard layout and key repeat (never key contents).",
+          "type": "string",
+          "const": "keyboard"
+        },
+        {
+          "description": "Link quality: USB polling interval, Bluetooth, dongles.",
+          "type": "string",
+          "const": "link"
+        },
+        {
+          "description": "IR protocols and keymaps; CEC addresses and forwarding.",
+          "type": "string",
+          "const": "remotes"
+        },
+        {
+          "description": "Virtual devices that mirror a physical one (Steam, InputPlumber).",
+          "type": "string",
+          "const": "shadows"
+        },
+        {
+          "description": "Input paths per app API.",
+          "type": "string",
+          "const": "paths"
+        },
+        {
+          "description": "Diagnostic findings.",
+          "type": "string",
+          "const": "findings"
+        }
+      ]
+    },
+    "Selection5": {
+      "description": "A selection of items: everything, or only the listed ones. An empty `Only` selects nothing.",
+      "oneOf": [
+        {
+          "description": "Every item.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "all"
+            }
+          },
+          "required": [
+            "select"
+          ]
+        },
+        {
+          "description": "Only these items.",
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "string",
+              "const": "only"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AppApi"
+              }
+            }
+          },
+          "required": [
+            "select",
+            "items"
+          ]
+        }
+      ]
+    },
+    "AppApi": {
+      "description": "The API an app reads input through.",
+      "oneOf": [
+        {
+          "description": "SDL's gamepad and joystick APIs (evdev underneath, with the mapping database).",
+          "type": "string",
+          "const": "sdl"
+        },
+        {
+          "description": "evdev nodes read directly (or through libevdev).",
+          "type": "string",
+          "const": "evdev"
+        },
+        {
+          "description": "libinput, through the compositor (keyboards, mice, touch).",
+          "type": "string",
+          "const": "compositor"
+        },
+        {
+          "description": "The browser Gamepad API (Chromium, Firefox, embedded web views).",
+          "type": "string",
+          "const": "browser_gamepad"
+        },
+        {
+          "description": "hidraw read directly (vendor features, Steam's own driver).",
+          "type": "string",
+          "const": "hidraw"
+        },
+        {
+          "description": "LIRC's socket or `/dev/lirc*`.",
+          "type": "string",
+          "const": "lirc"
+        },
+        {
+          "description": "The CEC framework (`/dev/cec*`, libcec).",
+          "type": "string",
+          "const": "cec"
+        }
+      ]
+    },
+    "RedactionPolicy": {
+      "description": "Redaction settings for an export. The default redacts everything.",
+      "type": "object",
+      "properties": {
+        "serials": {
+          "description": "Serial numbers.",
+          "$ref": "#/$defs/RedactionMode"
+        },
+        "bluetooth_addresses": {
+          "description": "Bluetooth addresses.",
+          "$ref": "#/$defs/RedactionMode"
+        },
+        "device_names": {
+          "description": "Device names.",
+          "$ref": "#/$defs/RedactionMode"
+        }
+      },
+      "required": [
+        "serials",
+        "bluetooth_addresses",
+        "device_names"
+      ]
+    },
+    "RedactionMode": {
+      "description": "How one kind of sensitive value is exported.",
+      "oneOf": [
+        {
+          "description": "Export in the clear.",
+          "type": "string",
+          "const": "keep"
+        },
+        {
+          "description": "Replace with a stable hash.",
+          "type": "string",
+          "const": "hash"
+        },
+        {
+          "description": "Replace with `redacted`.",
+          "type": "string",
+          "const": "mask"
+        }
+      ]
+    },
+    "SystemLayer": {
+      "description": "Whether a layer could be read on this system at all (independent of endpoints).",
+      "type": "object",
+      "properties": {
+        "layer": {
+          "description": "The layer.",
+          "$ref": "#/$defs/LayerKind"
+        },
+        "availability": {
+          "description": "Whether it could be read.",
+          "$ref": "#/$defs/Availability"
+        }
+      },
+      "required": [
+        "layer",
+        "availability"
+      ]
+    },
+    "Availability": {
+      "description": "Whether a layer could be read.",
+      "oneOf": [
+        {
+          "description": "Fully read.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "read"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "description": "Partly read; see the unknown fields.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "partial"
+            }
+          },
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "description": "Not readable.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Detail, e.g. the missing permission.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "UnknownReason": {
+      "description": "Why a value or layer is unknown.",
+      "oneOf": [
+        {
+          "description": "A sandbox permission or Snap plug is missing.",
+          "type": "string",
+          "const": "not_granted"
+        },
+        {
+          "description": "The device or resource is held by another process.",
+          "type": "string",
+          "const": "busy"
+        },
+        {
+          "description": "A required client library is not installed.",
+          "type": "string",
+          "const": "library_missing"
+        },
+        {
+          "description": "The service is not running (e.g. `lircd`, InputPlumber).",
+          "type": "string",
+          "const": "service_not_running"
+        },
+        {
+          "description": "The driver or service does not expose this information.",
+          "type": "string",
+          "const": "not_exposed"
+        },
+        {
+          "description": "The backend did not answer before its deadline.",
+          "type": "string",
+          "const": "timeout"
+        },
+        {
+          "description": "The source was read but could not be parsed.",
+          "type": "string",
+          "const": "parse_error"
+        },
+        {
+          "description": "Reading the source failed for another reason.",
+          "type": "string",
+          "const": "read_error"
+        },
+        {
+          "description": "The source exists in the plan but this build does not read it yet.",
+          "type": "string",
+          "const": "not_implemented"
+        },
+        {
+          "description": "The value only exists after an opt-in call the application has not made (e.g. CEC).",
+          "type": "string",
+          "const": "not_requested"
+        },
+        {
+          "description": "The device node exists but this process may not open it (no `uaccess` ACL, not in the\n`input` group), outside any sandbox.",
+          "type": "string",
+          "const": "permission_denied"
+        }
+      ]
+    },
+    "EnvironmentInfo": {
+      "description": "The environment the library runs in.",
+      "type": "object",
+      "properties": {
+        "os": {
+          "description": "Operating system release.",
+          "$ref": "#/$defs/Value"
+        },
+        "kernel": {
+          "description": "Kernel version string.",
+          "$ref": "#/$defs/Value2"
+        },
+        "sandbox": {
+          "description": "Sandbox the app runs in.",
+          "$ref": "#/$defs/Value3"
+        },
+        "session": {
+          "description": "The session the process runs in (seat, graphical session type), when known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value4"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "os",
+        "kernel",
+        "sandbox"
+      ]
+    },
+    "Value": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/OsInfo"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "OsInfo": {
+      "description": "Operating system release (from os-release on Linux).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "`ID`, e.g. `debian`.",
+          "type": "string"
+        },
+        "version_id": {
+          "description": "`VERSION_ID`, e.g. `13`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "family": {
+          "description": "Distro family, used to pick remediation hints.",
+          "$ref": "#/$defs/DistroFamily"
+        }
+      },
+      "required": [
+        "id",
+        "family"
+      ]
+    },
+    "DistroFamily": {
+      "description": "Distro families for remediation hints.",
+      "oneOf": [
+        {
+          "description": "Debian, Ubuntu and derivatives.",
+          "type": "string",
+          "const": "debian"
+        },
+        {
+          "description": "Fedora, RHEL and derivatives.",
+          "type": "string",
+          "const": "fedora"
+        },
+        {
+          "description": "Arch and derivatives.",
+          "type": "string",
+          "const": "arch"
+        },
+        {
+          "description": "openSUSE and SUSE.",
+          "type": "string",
+          "const": "suse"
+        },
+        {
+          "description": "Anything else (generic hints).",
+          "type": "string",
+          "const": "other"
+        }
+      ]
+    },
+    "Confidence": {
+      "description": "How a known value was obtained.",
+      "oneOf": [
+        {
+          "description": "Read directly from the system.",
+          "type": "string",
+          "const": "measured"
+        },
+        {
+          "description": "Derived from tables, heuristics, correlation or quirk data.",
+          "type": "string",
+          "const": "inferred"
+        }
+      ]
+    },
+    "Provenance": {
+      "description": "Where and when a value was read.",
+      "type": "object",
+      "properties": {
+        "layer": {
+          "description": "The layer the value belongs to.",
+          "$ref": "#/$defs/LayerKind"
+        },
+        "source": {
+          "description": "The concrete source.",
+          "$ref": "#/$defs/Source"
+        },
+        "read_at_ms": {
+          "description": "When it was read, in milliseconds since the Unix epoch.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "layer",
+        "source",
+        "read_at_ms"
+      ]
+    },
+    "Source": {
+      "description": "The concrete source of a value.",
+      "oneOf": [
+        {
+          "description": "A file, relative to the system root (e.g. `/sys/class/input/event3/device/id/vendor`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "file"
+            },
+            "path": {
+              "description": "Absolute path as seen by the probed system.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        },
+        {
+          "description": "Output of a command-line tool (only in captures and the CLI).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "command"
+            },
+            "name": {
+              "description": "Command name, e.g. `pw-dump`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "A udev property of a device (from the udev database, read as a file).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "udev_property"
+            },
+            "syspath": {
+              "description": "The device's sysfs path.",
+              "type": "string"
+            },
+            "key": {
+              "description": "Property name, e.g. `ID_INPUT_JOYSTICK`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "syspath",
+            "key"
+          ]
+        },
+        {
+          "description": "A D-Bus property.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "dbus_property"
+            },
+            "service": {
+              "description": "Bus name, e.g. `org.shadowblip.InputPlumber`.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Object path.",
+              "type": "string"
+            },
+            "interface": {
+              "description": "Interface name.",
+              "type": "string"
+            },
+            "property": {
+              "description": "Property name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "service",
+            "path",
+            "interface",
+            "property"
+          ]
+        },
+        {
+          "description": "A built-in table (e.g. USB vendor names).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "table"
+            },
+            "name": {
+              "description": "Table name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "A quirk-data entry.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "quirk"
+            },
+            "id": {
+              "description": "Quirk identifier.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        {
+          "description": "A platform API call, e.g. a read-only ioctl.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "api"
+            },
+            "api": {
+              "description": "API, e.g. `evdev`.",
+              "type": "string"
+            },
+            "call": {
+              "description": "Call or object, e.g. `EVIOCGBIT(EV_KEY) /dev/input/event3`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "api",
+            "call"
+          ]
+        },
+        {
+          "description": "Derived from other values.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "derived"
+            },
+            "from": {
+              "description": "What it was derived from.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "from"
+          ]
+        }
+      ]
+    },
+    "Value2": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "type": "string"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Value3": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/Sandbox"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Sandbox": {
+      "description": "Sandbox type and what it grants.",
+      "oneOf": [
+        {
+          "description": "Not sandboxed.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Flatpak.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "flatpak"
+            },
+            "granted": {
+              "description": "Granted permissions relevant to input, as written in `/.flatpak-info`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "missing": {
+              "description": "Permissions the app lacks, with the layers they hide and the fix.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PermissionGap"
+              }
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Snap.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "snap"
+            },
+            "connected": {
+              "description": "Connected plugs relevant to input (inferred from what the snap can reach).",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "missing": {
+              "description": "Plugs the snap lacks, with the layers they hide and the fix.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PermissionGap"
+              }
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "PermissionGap": {
+      "description": "A permission the sandbox lacks, what it hides and how to grant it.",
+      "type": "object",
+      "properties": {
+        "permission": {
+          "description": "The permission or plug, e.g. `--device=input` or `joystick`.",
+          "type": "string"
+        },
+        "layers": {
+          "description": "Layers it hides.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LayerKind"
+          }
+        },
+        "fix": {
+          "description": "How to grant it, e.g. `flatpak override --user --device=input <app-id>`.",
+          "type": "string"
+        },
+        "required": {
+          "description": "Whether input is unusable without it (as opposed to a layer reported as unknown).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "permission",
+        "layers",
+        "fix",
+        "required"
+      ]
+    },
+    "Value4": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/SessionInfo"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "SessionInfo": {
+      "description": "The login session the process runs in.",
+      "type": "object",
+      "properties": {
+        "seat": {
+          "description": "Seat, e.g. `seat0`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_type": {
+          "description": "`wayland`, `x11`, `tty` or another `XDG_SESSION_TYPE`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "active": {
+          "description": "Whether the session is the seat's active one (udev `uaccess` ACLs follow it).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "gamescope": {
+          "description": "Whether the process runs under Steam's Gamescope session.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "RemapperPresence": {
+      "description": "Whether a remapper is present, and what it reports about itself.",
+      "type": "object",
+      "properties": {
+        "remapper": {
+          "description": "The remapper.",
+          "$ref": "#/$defs/Remapper"
+        },
+        "info": {
+          "description": "Whether it runs, and its version when known.",
+          "$ref": "#/$defs/Value5"
+        }
+      },
+      "required": [
+        "remapper",
+        "info"
+      ]
+    },
+    "Remapper": {
+      "description": "Software that can sit between a device and the app.",
+      "oneOf": [
+        {
+          "description": "Steam Input (Steam's virtual pads).",
+          "type": "string",
+          "const": "steam_input"
+        },
+        {
+          "description": "InputPlumber.",
+          "type": "string",
+          "const": "input_plumber"
+        },
+        {
+          "description": "`lircd`, the LIRC daemon.",
+          "type": "string",
+          "const": "lircd"
+        },
+        {
+          "description": "Another program feeding a uinput device.",
+          "type": "string",
+          "const": "uinput"
+        }
+      ]
+    },
+    "Value5": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/RemapperInfo"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "RemapperInfo": {
+      "description": "What a remapper reports about itself.",
+      "type": "object",
+      "properties": {
+        "running": {
+          "description": "Whether it is running.",
+          "type": "boolean"
+        },
+        "version": {
+          "description": "Version, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "running"
+      ]
+    },
+    "Device": {
+      "description": "One device with everything reported about it (within the probe scope).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Stable identifier.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "class": {
+          "description": "Class, with how it was decided.",
+          "$ref": "#/$defs/Value6"
+        },
+        "origin": {
+          "description": "Physical or virtual, and who made it.",
+          "$ref": "#/$defs/Origin"
+        },
+        "identity": {
+          "description": "Identity: ids, name, serial.",
+          "$ref": "#/$defs/DeviceIdentity"
+        },
+        "transport": {
+          "description": "The link to the host.",
+          "$ref": "#/$defs/Value10"
+        },
+        "nodes": {
+          "description": "The device's nodes, when the nodes field group is in scope.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        },
+        "driver": {
+          "description": "The kernel driver, when the driver field group is in scope.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value12"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shadow_of": {
+          "description": "The physical device this virtual one mirrors, when it is a shadow.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShadowLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "correlation": {
+          "description": "Keys that join this device across layers.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CorrelationKey"
+          }
+        },
+        "layers": {
+          "description": "Whether each layer could be read for this device.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LayerState"
+          }
+        },
+        "paths": {
+          "description": "Input paths per app API, when in scope.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InputPath"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "class",
+        "origin",
+        "identity",
+        "transport"
+      ]
+    },
+    "Value6": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/DeviceClass"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Origin": {
+      "description": "Who created a virtual device, when it is one.",
+      "oneOf": [
+        {
+          "description": "A physical device, bound by a kernel driver.",
+          "type": "string",
+          "const": "physical"
+        },
+        {
+          "description": "A device created in software.",
+          "type": "object",
+          "properties": {
+            "virtual": {
+              "type": "object",
+              "properties": {
+                "via": {
+                  "description": "Through which kernel interface.",
+                  "$ref": "#/$defs/VirtualVia"
+                },
+                "creator": {
+                  "description": "The program that created it, when it can be told.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Value7"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "via"
+              ]
+            }
+          },
+          "required": [
+            "virtual"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "VirtualVia": {
+      "description": "Kernel interfaces that create virtual input devices.",
+      "oneOf": [
+        {
+          "description": "`/dev/uinput`: an evdev device with no HID layer.",
+          "type": "string",
+          "const": "uinput"
+        },
+        {
+          "description": "`/dev/uhid`: a HID device that real HID drivers bind to.",
+          "type": "string",
+          "const": "uhid"
+        }
+      ]
+    },
+    "Value7": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/Remapper"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "DeviceIdentity": {
+      "description": "A device's identity.",
+      "type": "object",
+      "properties": {
+        "bustype": {
+          "description": "Bus type as the kernel reports it (`BUS_USB` is 3, `BUS_BLUETOOTH` 5).",
+          "$ref": "#/$defs/Value8"
+        },
+        "vendor": {
+          "description": "Vendor id.",
+          "$ref": "#/$defs/Value8"
+        },
+        "product": {
+          "description": "Product id.",
+          "$ref": "#/$defs/Value8"
+        },
+        "version": {
+          "description": "Version.",
+          "$ref": "#/$defs/Value8"
+        },
+        "name": {
+          "description": "Name the device or driver reports. Redacted only when it is a user-chosen name.",
+          "$ref": "#/$defs/Value9"
+        },
+        "uniq": {
+          "description": "The `uniq` string (often a serial or a Bluetooth address); always sensitive.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sensitive"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sdl_guid": {
+          "description": "The SDL GUID built from the ids, as SDL computes it for its mapping database.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "bustype",
+        "vendor",
+        "product",
+        "version",
+        "name"
+      ]
+    },
+    "Value8": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Value9": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/DeviceName"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "DeviceName": {
+      "description": "A device name: a product or driver name in the clear, or a user-chosen name that is sensitive.",
+      "oneOf": [
+        {
+          "description": "A product or driver name, not personal.",
+          "type": "object",
+          "properties": {
+            "plain": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "plain"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A user-chosen name (e.g. a Bluetooth alias).",
+          "type": "object",
+          "properties": {
+            "personal": {
+              "$ref": "#/$defs/Sensitive"
+            }
+          },
+          "required": [
+            "personal"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Sensitive": {
+      "description": "A sensitive string, redacted on export according to its kind.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What kind of data this is; decides how it is redacted.",
+          "$ref": "#/$defs/SensitiveKind"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "oneOf": [
+        {
+          "description": "The original value (only when the application opted out of redaction).",
+          "type": "object",
+          "properties": {
+            "clear": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "clear"
+          ]
+        },
+        {
+          "description": "A stable hash (`sha256:<16 hex>`) or the literal `redacted`.",
+          "type": "object",
+          "properties": {
+            "redacted": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "redacted"
+          ]
+        }
+      ],
+      "x-inputcaps-redaction": "serial and bluetooth_address: sha256 hash prefix; device_name: masked as 'redacted'; applied unless the application opts out"
+    },
+    "SensitiveKind": {
+      "description": "What kind of sensitive data a [`Sensitive`] holds.",
+      "oneOf": [
+        {
+          "description": "A hardware serial number (USB, HID `uniq`, CEC).",
+          "type": "string",
+          "const": "serial"
+        },
+        {
+          "description": "A Bluetooth device address.",
+          "type": "string",
+          "const": "bluetooth_address"
+        },
+        {
+          "description": "A user-visible device name that may identify a person (e.g. \"Alex's controller\").",
+          "type": "string",
+          "const": "device_name"
+        }
+      ]
+    },
+    "Value10": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/Transport"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Transport": {
+      "description": "The link between the device and the host.",
+      "oneOf": [
+        {
+          "description": "USB, wired.",
+          "type": "string",
+          "const": "usb"
+        },
+        {
+          "description": "Bluetooth (classic or LE).",
+          "type": "string",
+          "const": "bluetooth"
+        },
+        {
+          "description": "A 2.4 GHz wireless dongle (a USB receiver for a wireless device).",
+          "type": "string",
+          "const": "dongle"
+        },
+        {
+          "description": "I2C or SPI (built-in touchpads, the Steam Deck's controls).",
+          "type": "string",
+          "const": "i2c"
+        },
+        {
+          "description": "A legacy or platform bus (PS/2, ACPI buttons, the platform bus).",
+          "type": "string",
+          "const": "platform"
+        },
+        {
+          "description": "Infrared, through an rc-core receiver.",
+          "type": "string",
+          "const": "infrared"
+        },
+        {
+          "description": "HDMI-CEC.",
+          "type": "string",
+          "const": "cec"
+        },
+        {
+          "description": "A virtual device created in software (uinput, uhid).",
+          "type": "string",
+          "const": "virtual"
+        },
+        {
+          "description": "Something else, named.",
+          "type": "object",
+          "properties": {
+            "other": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "other"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Node": {
+      "description": "One device node.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Kind.",
+          "$ref": "#/$defs/NodeKind"
+        },
+        "path": {
+          "description": "Path as seen by the probed system, e.g. `/dev/input/event3`.",
+          "type": "string"
+        },
+        "role": {
+          "description": "Role among the device's nodes.",
+          "$ref": "#/$defs/NodeRole"
+        },
+        "access": {
+          "description": "Whether this process may open it, and if not, why.",
+          "$ref": "#/$defs/Availability"
+        },
+        "capabilities": {
+          "description": "Capabilities, for evdev nodes when the capabilities field group is in scope.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value11"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "path",
+        "role",
+        "access"
+      ]
+    },
+    "NodeKind": {
+      "description": "Kinds of device node.",
+      "oneOf": [
+        {
+          "description": "`/dev/input/eventN`.",
+          "type": "string",
+          "const": "evdev"
+        },
+        {
+          "description": "`/dev/input/jsN` (the legacy joystick interface).",
+          "type": "string",
+          "const": "joystick"
+        },
+        {
+          "description": "`/dev/hidrawN`.",
+          "type": "string",
+          "const": "hidraw"
+        },
+        {
+          "description": "`/dev/lircN`.",
+          "type": "string",
+          "const": "lirc"
+        },
+        {
+          "description": "`/dev/cecN`.",
+          "type": "string",
+          "const": "cec"
+        }
+      ]
+    },
+    "NodeRole": {
+      "description": "What an evdev node is for, among a device's several nodes.",
+      "oneOf": [
+        {
+          "description": "The main buttons and axes.",
+          "type": "string",
+          "const": "primary"
+        },
+        {
+          "description": "Accelerometer and gyroscope (`INPUT_PROP_ACCELEROMETER`).",
+          "type": "string",
+          "const": "motion"
+        },
+        {
+          "description": "A touchpad surface on a controller.",
+          "type": "string",
+          "const": "touchpad"
+        },
+        {
+          "description": "Extra keys (consumer control, system control).",
+          "type": "string",
+          "const": "keys"
+        },
+        {
+          "description": "Not decided.",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "Value11": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/EvdevCapabilities"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "EvdevCapabilities": {
+      "description": "What an evdev node exposes, from read-only ioctls (never from its event stream).",
+      "type": "object",
+      "properties": {
+        "event_types": {
+          "description": "Event types (`EV_KEY`, `EV_ABS`, …) by name.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "keys": {
+          "description": "Number of keys and buttons.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "abs_axes": {
+          "description": "Absolute axes by name (`ABS_X`, …).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rel_axes": {
+          "description": "Relative axes by name (`REL_X`, …).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ff_effects": {
+          "description": "Force-feedback effects by name (`FF_RUMBLE`, …).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "properties": {
+          "description": "Input properties by name (`INPUT_PROP_ACCELEROMETER`, …).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "event_types",
+        "keys"
+      ]
+    },
+    "Value12": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "$ref": "#/$defs/DriverInfo"
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "DriverInfo": {
+      "description": "The kernel driver bound to a device.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Driver name, e.g. `playstation` or `hid-generic`.",
+          "type": "string"
+        },
+        "module": {
+          "description": "Kernel module, when it is one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fallback": {
+          "description": "Whether this is a generic fallback driver (`hid-generic`) for a device that has a specific\none; `None` when not known.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "ShadowLink": {
+      "description": "The link from a virtual device to the physical one it mirrors.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "The physical device.",
+          "$ref": "#/$defs/DeviceId"
+        },
+        "confidence": {
+          "description": "Measured when the remapper says so; inferred when matched by ids, name or timing.",
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "description": "What matched, e.g. `steam virtual pad 28de:11ff; physical pad grabbed by steam`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device",
+        "confidence",
+        "evidence"
+      ]
+    },
+    "CorrelationKey": {
+      "description": "A key that identifies this device in one layer, with how sure the join is.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The key.",
+          "$ref": "#/$defs/CorrelationId"
+        },
+        "confidence": {
+          "description": "Measured when the layer states the key directly; inferred when matched heuristically.",
+          "$ref": "#/$defs/Confidence"
+        }
+      },
+      "required": [
+        "id",
+        "confidence"
+      ]
+    },
+    "CorrelationId": {
+      "description": "Identifiers used to join a device across layers.",
+      "oneOf": [
+        {
+          "description": "The sysfs path of the input device (`/sys/devices/…/input/inputN`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sysfs"
+            },
+            "path": {
+              "description": "The path.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        },
+        {
+          "description": "The HID device (`/sys/bus/hid/devices/0005:054C:0CE6.0003`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "hid"
+            },
+            "name": {
+              "description": "The HID device name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "The USB device (`bus-port` path, e.g. `3-2`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "usb"
+            },
+            "port": {
+              "description": "Bus and port path.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "port"
+          ]
+        },
+        {
+          "description": "A Bluetooth device by address.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "bluetooth"
+            },
+            "address": {
+              "description": "The address (sensitive).",
+              "$ref": "#/$defs/Sensitive"
+            }
+          },
+          "required": [
+            "kind",
+            "address"
+          ]
+        },
+        {
+          "description": "A CEC device by physical address (e.g. `1.0.0.0`).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cec"
+            },
+            "physical_address": {
+              "description": "Physical address.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "physical_address"
+          ]
+        }
+      ]
+    },
+    "LayerState": {
+      "description": "One layer's state for a device.",
+      "type": "object",
+      "properties": {
+        "layer": {
+          "description": "The layer.",
+          "$ref": "#/$defs/LayerKind"
+        },
+        "availability": {
+          "description": "Whether it could be read.",
+          "$ref": "#/$defs/Availability"
+        }
+      },
+      "required": [
+        "layer",
+        "availability"
+      ]
+    },
+    "InputPath": {
+      "description": "One device's path to the app through one API.",
+      "type": "object",
+      "properties": {
+        "app_api": {
+          "description": "The API.",
+          "$ref": "#/$defs/AppApi"
+        },
+        "hops": {
+          "description": "Hops in order, device first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Hop"
+          }
+        },
+        "reaches_app": {
+          "description": "Whether input from this device reaches the app at all through this API.",
+          "$ref": "#/$defs/Availability"
+        },
+        "duplicates": {
+          "description": "Other devices whose input the app would also receive for the same presses (duplicates).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceId"
+          }
+        }
+      },
+      "required": [
+        "app_api",
+        "hops",
+        "reaches_app"
+      ]
+    },
+    "Hop": {
+      "description": "One hop in an input path.",
+      "type": "object",
+      "properties": {
+        "layer": {
+          "description": "The layer.",
+          "$ref": "#/$defs/LayerKind"
+        },
+        "label": {
+          "description": "Short label, e.g. `hid-playstation`, `/dev/input/event5`, `steam virtual pad`.",
+          "type": "string"
+        },
+        "availability": {
+          "description": "Whether this hop could be read.",
+          "$ref": "#/$defs/Availability"
+        },
+        "losses": {
+          "description": "What is lost, duplicated or relabelled here.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Loss"
+          }
+        }
+      },
+      "required": [
+        "layer",
+        "label",
+        "availability"
+      ]
+    },
+    "Loss": {
+      "description": "Something lost at a hop.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Kind of loss.",
+          "$ref": "#/$defs/LossKind"
+        },
+        "detail": {
+          "description": "Detail, e.g. `touchpad node not mapped`.",
+          "type": "string"
+        },
+        "finding": {
+          "description": "The finding that explains it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FindingCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "detail"
+      ]
+    },
+    "LossKind": {
+      "description": "Kinds of loss.",
+      "oneOf": [
+        {
+          "description": "Input doesn't arrive (no access, grabbed, hidden).",
+          "type": "string",
+          "const": "blocked"
+        },
+        {
+          "description": "Input arrives twice (a shadow device and the original).",
+          "type": "string",
+          "const": "duplicated"
+        },
+        {
+          "description": "Buttons or axes arrive under other names (no mapping, a fallback driver).",
+          "type": "string",
+          "const": "relabelled"
+        },
+        {
+          "description": "A feature is missing (motion, touchpad, rumble, LEDs, battery).",
+          "type": "string",
+          "const": "feature_missing"
+        },
+        {
+          "description": "Latency or polling worse than the device can do.",
+          "type": "string",
+          "const": "degraded"
+        }
+      ]
+    },
+    "FindingCode": {
+      "description": "Stable finding code, e.g. `DUPLICATE_INPUT`. Codes come from rule packs, so this is a\nstring rather than a closed enum; codes are never reused for a different meaning.",
+      "type": "string"
+    },
+    "Finding": {
+      "description": "A diagnostic finding.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "Stable code.",
+          "$ref": "#/$defs/FindingCode"
+        },
+        "severity": {
+          "description": "Severity.",
+          "$ref": "#/$defs/Severity"
+        },
+        "device": {
+          "description": "The device it concerns, if any.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "related": {
+          "description": "Other devices involved (e.g. the virtual pad that duplicates `device`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceId"
+          }
+        },
+        "app_api": {
+          "description": "The app API it concerns, if any.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AppApi"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "layer": {
+          "description": "The layer at fault.",
+          "$ref": "#/$defs/LayerKind"
+        },
+        "evidence": {
+          "description": "Evidence values.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          }
+        },
+        "confidence": {
+          "description": "How sure the finding is.",
+          "$ref": "#/$defs/Confidence"
+        },
+        "hint": {
+          "description": "Remediation hint.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Hint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "layer",
+        "evidence",
+        "confidence"
+      ]
+    },
+    "Severity": {
+      "description": "Severity of a finding.",
+      "oneOf": [
+        {
+          "description": "Informational.",
+          "type": "string",
+          "const": "info"
+        },
+        {
+          "description": "Features are lost, duplicated or relabelled.",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "Input doesn't reach the app as it expects.",
+          "type": "string",
+          "const": "error"
+        }
+      ]
+    },
+    "Evidence": {
+      "description": "One evidence value behind a finding.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "description": "What the value is, e.g. `device.driver`.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value as JSON."
+        },
+        "provenance": {
+          "description": "Where it came from.",
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "required": [
+        "label",
+        "value",
+        "provenance"
+      ]
+    },
+    "Hint": {
+      "description": "A remediation hint, keyed by distro family.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "description": "What to do.",
+          "type": "string"
+        },
+        "distro_family": {
+          "description": "The distro family the hint was written for; `None` for the generic fallback.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DistroFamily"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  }
+}

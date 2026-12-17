@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+# InputCaps is MIT OR Apache-2.0. Files copied from AudioCaps keep LGPL-2.1-or-later until the
+# owner decides their licence here (sitting-queue row 42); each says so in its SPDX header.
+license = "(MIT OR Apache-2.0) AND LGPL-2.1-or-later"
+repository = "https://github.com/Stealthx3/inputcaps"
+publish = false
+
+[workspace.dependencies]
+inputcaps-model = { path = "crates/inputcaps-model" }
+inputcaps-parse = { path = "crates/inputcaps-parse" }
+inputcaps-backends = { path = "crates/inputcaps-backends" }
+inputcaps-rules = { path = "crates/inputcaps-rules" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+schemars = "1"
+sha2 = "0.10"
+regex = "1"
+tar = "0.4"
+flate2 = "1"
+expect-test = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
