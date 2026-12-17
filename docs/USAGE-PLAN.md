@@ -54,10 +54,9 @@ Checkpoint (a note in `docs/handoff/`, then stop) if the weekly limit passes 75%
 ## Log
 - 2026-12-17 — plan written at high (planning); phase 1 at medium (coordinating session). No slides.
 - 2026-12-17 — phase 2 at medium. No slides.
+- 2026-12-17 — phase 3 handed to a fresh session (context past half; usage plan pacing).
 
 ## Handoff
-Phase 1 (`feat/phase-1-scaffold`, head c124bcc) is with the coordinating session for its fast-forward;
-phase 2 is on `feat/phase-2-enumeration` (stacked), gate reached (gate-enum 80/80, hotplug under 400 ms).
-Both gates are the owner's. Next: phase 3 (device depth: HID descriptors, SDL mappings, drivers, battery,
-LEDs, the quirk pack; Switch Pro and 8BitDo simulated). Open: rows 41–43. Lab guest down; lab commands need
-`SSH_AUTH_SOCK=`; probes in the guest run under `sg input -c …`.
+Phase 1 merged (main c124bcc); phase 2 approved on `feat/phase-2-enumeration` (0c22f2c), merging after the
+owner's phase 1 gate. Phase 3 starts in a fresh session on `feat/phase-3-device-depth` from
+`docs/handoff/2026-12-17-phase-3.md`. Open: rows 41–43. Lab guest down; lab commands need `SSH_AUTH_SOCK=`.
