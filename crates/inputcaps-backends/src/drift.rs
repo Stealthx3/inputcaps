@@ -53,12 +53,16 @@ fn is_pad(d: &Device) -> bool {
     )
 }
 
+/// A pad to read: its index, event node and stick axes (name, code).
+type Todo = (usize, String, Vec<(String, u32)>);
+
 /// Reads the sticks of every pad (live only) and fills `drift`.
 pub(crate) fn read(devices: &mut [Device], sample: Duration, at: u64) {
-    let mut todo: Vec<(usize, String, Vec<(String, u32)>)> = vec![];
+    let mut todo: Vec<Todo> = vec![];
+    let mut none: Vec<usize> = vec![];
     for (i, d) in devices.iter().enumerate().filter(|(_, d)| is_pad(d)) {
         let node = d.nodes.iter().find_map(|n| {
-            if n.kind != NodeKind::Event {
+            if n.kind != NodeKind::Evdev {
                 return None;
             }
             let caps = n.capabilities.as_ref()?.known()?;
@@ -71,13 +75,14 @@ pub(crate) fn read(devices: &mut [Device], sample: Duration, at: u64) {
         });
         match node {
             Some((path, axes)) => todo.push((i, path, axes)),
-            None => {
-                devices[i].drift = Some(Value::unknown(
-                    UnknownReason::NotExposed,
-                    Some("no event node with stick axes (capabilities not read?)".to_string()),
-                ));
-            }
+            None => none.push(i),
         }
+    }
+    for i in none {
+        devices[i].drift = Some(Value::unknown(
+            UnknownReason::NotExposed,
+            Some("no event node with stick axes (capabilities not read?)".to_string()),
+        ));
     }
     let request: Vec<(String, Vec<u32>)> = todo
         .iter()

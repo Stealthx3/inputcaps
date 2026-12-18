@@ -148,11 +148,12 @@ fn lab_fixtures_replay_the_environment() {
         assert!(env.session.is_none());
         for l in &s.layers {
             match (l.layer, &l.availability) {
-                (
-                    LayerKind::Mapping | LayerKind::Remapper,
-                    Availability::Unknown { reason, .. },
-                ) => {
+                (LayerKind::Mapping, Availability::Unknown { reason, .. }) => {
                     assert_eq!(*reason, UnknownReason::NotImplemented)
+                }
+                // A capture holds no process list, so which remappers run is unknown.
+                (LayerKind::Remapper, Availability::Unknown { reason, .. }) => {
+                    assert_eq!(*reason, UnknownReason::NotExposed)
                 }
                 (_, a) => assert_eq!(*a, Availability::Read, "{:?}", l.layer),
             }

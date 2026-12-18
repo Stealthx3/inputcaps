@@ -236,33 +236,6 @@ fn cmd_watch(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown option {other}")),
         }
     }
-    // Applied last, so --unbounded doesn't drop it.
-    if let Some(d) = drift {
-        opts = opts.with_drift_sample(d);
-    }
-    Ok(ProbeArgs {
-        scope,
-        opts,
-        repeat,
-        quiet,
-    })
-}
-
-fn cmd_explain(args: &[String]) -> Result<(), String> {
-    let a = parse_probe_args(args)?;
-    let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
-    let snap = rt.probe(&a.scope, &a.opts);
-    print!("{}", explain::render(&snap));
-    Ok(())
-}
-
-fn cmd_probe(args: &[String]) -> Result<(), String> {
-    let ProbeArgs {
-        scope,
-        opts,
-        repeat,
-        quiet,
-    } = parse_probe_args(args)?;
     let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
     let (tx, rx) = std::sync::mpsc::channel();
     let _watch = rt

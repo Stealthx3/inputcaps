@@ -2008,6 +2008,17 @@
             }
           ]
         },
+        "drift": {
+          "description": "Stick rest positions against the deadzone (opt-in: `ProbeOptions::drift_sample`), for pads.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value22"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "quirks": {
           "description": "Quirk-pack entries that applied.",
           "type": "array",
@@ -3751,6 +3762,122 @@
         "rc",
         "protocols_available",
         "protocols_enabled"
+      ]
+    },
+    "Value22": {
+      "description": "A reported value: either known, with where it came from and how sure we are, or explicitly\nunknown with the reason. A layer that can't be read is never reported as \"unsupported\".",
+      "oneOf": [
+        {
+          "description": "The value was read or derived.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "known"
+            },
+            "value": {
+              "description": "The value itself.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StickRest"
+              }
+            },
+            "confidence": {
+              "description": "Measured (read directly) or inferred (derived from tables or quirk data).",
+              "$ref": "#/$defs/Confidence"
+            },
+            "provenance": {
+              "description": "Where and when the value was read.",
+              "$ref": "#/$defs/Provenance"
+            }
+          },
+          "required": [
+            "state",
+            "value",
+            "confidence",
+            "provenance"
+          ]
+        },
+        {
+          "description": "The value could not be determined.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "const": "unknown"
+            },
+            "reason": {
+              "description": "Why the value is unknown.",
+              "$ref": "#/$defs/UnknownReason"
+            },
+            "detail": {
+              "description": "Human-readable detail, e.g. the missing permission or the error text.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "StickRest": {
+      "description": "One stick axis at rest, against the deadzone the driver declares (`EVIOCGABS` flat and fuzz).",
+      "type": "object",
+      "properties": {
+        "axis": {
+          "description": "The axis (`ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY`).",
+          "type": "string"
+        },
+        "center": {
+          "description": "The middle of the axis' range.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "rest": {
+          "description": "The position at rest: the kernel's last value (`EVIOCGABS`), or the mean of a sample.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "flat": {
+          "description": "The driver's deadzone (`flat`).",
+          "type": "integer",
+          "format": "int32"
+        },
+        "fuzz": {
+          "description": "The driver's noise filter (`fuzz`).",
+          "type": "integer",
+          "format": "int32"
+        },
+        "offset_percent": {
+          "description": "Distance from the centre in per cent of half the range (rounded).",
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "sampled": {
+          "description": "Whether `rest` comes from a sample of the axis' events rather than the kernel's last value.",
+          "type": "boolean"
+        },
+        "drifting": {
+          "description": "Whether the offset passes the drift threshold (beyond `flat` and twice `fuzz`, and at least\n8 % of half the range).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "axis",
+        "center",
+        "rest",
+        "flat",
+        "fuzz",
+        "offset_percent",
+        "sampled",
+        "drifting"
       ]
     },
     "AppliedQuirk": {

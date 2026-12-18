@@ -5,9 +5,7 @@
 
 use std::fmt::Write as _;
 
-use inputcaps_model::{
-    Availability, Device, DeviceName, Finding, NodeRole, Origin, Snapshot,
-};
+use inputcaps_model::{Availability, Device, DeviceName, Finding, NodeRole, Origin, Snapshot};
 
 fn snake<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_value(v)
@@ -48,7 +46,7 @@ fn node_line(d: &Device) -> String {
             Availability::Partial => " (partial)".into(),
             Availability::Unknown { reason, .. } => format!(" ({})", snake(reason)),
         };
-            parts.push(format!("{role}{base}{access}"));
+        parts.push(format!("{role}{base}{access}"));
     }
     if let Some(b) = d.battery.as_ref().and_then(|b| b.known()) {
         match (b.capacity_percent, &b.capacity_level) {
@@ -106,11 +104,7 @@ pub fn render(s: &Snapshot) -> String {
             .map(|x| format!("   driver {}", x.name))
             .unwrap_or_default();
         let class = d.class.known().map(snake).unwrap_or_default();
-        let _ = writeln!(
-            out,
-            "{}   {class} · {transport}  {ids}{driver}",
-            name(d)
-        );
+        let _ = writeln!(out, "{}   {class} · {transport}  {ids}{driver}", name(d));
         let _ = writeln!(out, "  id      {}", d.id.0);
         let origin = match &d.origin {
             Origin::Physical => "physical".to_string(),
@@ -175,7 +169,11 @@ pub fn render(s: &Snapshot) -> String {
                 hops.join(" → ")
             );
         }
-        for f in s.findings.iter().filter(|f| f.device.as_ref() == Some(&d.id)) {
+        for f in s
+            .findings
+            .iter()
+            .filter(|f| f.device.as_ref() == Some(&d.id))
+        {
             finding(&mut out, f, "  ");
         }
         out.push('\n');
@@ -196,7 +194,10 @@ pub fn render(s: &Snapshot) -> String {
                 "{} ({}{})",
                 snake(&l.layer),
                 snake(reason),
-                detail.as_ref().map(|d| format!(": {d}")).unwrap_or_default()
+                detail
+                    .as_ref()
+                    .map(|d| format!(": {d}"))
+                    .unwrap_or_default()
             )),
             _ => None,
         })
@@ -205,10 +206,6 @@ pub fn render(s: &Snapshot) -> String {
         let _ = writeln!(out, "Not read: {}", unknown.join("; "));
     }
     let n = s.findings.len();
-    let _ = writeln!(
-        out,
-        "{} device(s), {n} finding(s).",
-        s.devices.len()
-    );
+    let _ = writeln!(out, "{} device(s), {n} finding(s).", s.devices.len());
     out
 }

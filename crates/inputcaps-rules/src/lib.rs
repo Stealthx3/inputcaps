@@ -15,9 +15,8 @@ pub mod quirks;
 pub use engine::{RULE_PACK_FORMAT, RuleSet};
 
 use inputcaps_model::{
-    AppApi, Availability, Device, DeviceClass, DeviceId, FieldGroup, Hop, InputPath,
-    LayerKind, Loss, LossKind, NodeKind, Origin, Remapper, Sandbox, Snapshot, UnknownReason,
-    VirtualVia,
+    AppApi, Availability, Device, DeviceClass, DeviceId, FieldGroup, Hop, InputPath, LayerKind,
+    Loss, LossKind, NodeKind, Origin, Remapper, Sandbox, Snapshot, UnknownReason, VirtualVia,
 };
 use serde_json::{Value as J, json};
 
@@ -85,7 +84,7 @@ fn readable(d: &Device) -> Option<bool> {
     let checked: Vec<&Availability> = d
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Event)
+        .filter(|n| n.kind == NodeKind::Evdev)
         .map(|n| &n.access)
         .filter(|a| {
             !matches!(
@@ -109,7 +108,7 @@ fn readable(d: &Device) -> Option<bool> {
 fn blocked(d: &Device) -> Option<&'static str> {
     d.nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Event)
+        .filter(|n| n.kind == NodeKind::Evdev)
         .find_map(|n| match &n.access {
             Availability::Unknown { reason, detail } => match reason {
                 UnknownReason::PermissionDenied => Some("permission_denied"),
@@ -225,7 +224,10 @@ pub fn device_facts(s: &Snapshot, d: &Device) -> Facts {
             b.capacity_percent.map(|p| json!(p)).unwrap_or(J::Null)
         });
         f.set_value("d.battery.level", v, |b| {
-            b.capacity_level.as_ref().map(|l| json!(l)).unwrap_or(J::Null)
+            b.capacity_level
+                .as_ref()
+                .map(|l| json!(l))
+                .unwrap_or(J::Null)
         });
         f.set_value("d.battery.status", v, |b| {
             b.status.as_ref().map(|l| json!(l)).unwrap_or(J::Null)
@@ -376,7 +378,7 @@ pub fn paths(s: &mut Snapshot) {
                 LayerKind::Nodes => d
                     .nodes
                     .iter()
-                    .find(|n| n.kind == NodeKind::Event)
+                    .find(|n| n.kind == NodeKind::Evdev)
                     .map(|n| n.path.clone())
                     .unwrap_or_else(|| "nodes".into()),
                 LayerKind::Mapping => d
@@ -394,7 +396,10 @@ pub fn paths(s: &mut Snapshot) {
                         None,
                     ) => format!(
                         "created by {}",
-                        c.known().map(snake).and_then(|j| j.as_str().map(String::from)).unwrap_or_default()
+                        c.known()
+                            .map(snake)
+                            .and_then(|j| j.as_str().map(String::from))
+                            .unwrap_or_default()
                     ),
                     _ => "remappers".into(),
                 },

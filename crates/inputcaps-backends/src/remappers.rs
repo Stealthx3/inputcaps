@@ -69,19 +69,23 @@ pub(crate) fn presence(
         ));
     }
     let source = Source::derived("process names in /proc/<pid>/comm");
-    Ok([Remapper::SteamInput, Remapper::InputPlumber, Remapper::Lircd]
-        .into_iter()
-        .map(|remapper| RemapperPresence {
-            remapper,
-            info: Value::measured(
-                RemapperInfo {
-                    running: running.contains(&remapper),
-                    version: None,
-                },
-                prov(source.clone(), at),
-            ),
-        })
-        .collect())
+    Ok([
+        Remapper::SteamInput,
+        Remapper::InputPlumber,
+        Remapper::Lircd,
+    ]
+    .into_iter()
+    .map(|remapper| RemapperPresence {
+        remapper,
+        info: Value::measured(
+            RemapperInfo {
+                running: running.contains(&remapper),
+                version: None,
+            },
+            prov(source.clone(), at),
+        ),
+    })
+    .collect())
 }
 
 fn is_pad(d: &Device) -> bool {
@@ -107,7 +111,7 @@ fn name(d: &Device) -> Option<&str> {
 fn order(d: &Device) -> u32 {
     d.nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Event)
+        .filter(|n| n.kind == NodeKind::Evdev)
         .filter_map(|n| n.path.rsplit_once("event")?.1.parse().ok())
         .min()
         .unwrap_or(u32::MAX)
@@ -131,11 +135,7 @@ pub(crate) fn link(
         Err(_) => Availability::Partial,
     };
     for d in devices.iter_mut() {
-        if let Some(l) = d
-            .layers
-            .iter_mut()
-            .find(|l| l.layer == LayerKind::Remapper)
-        {
+        if let Some(l) = d.layers.iter_mut().find(|l| l.layer == LayerKind::Remapper) {
             *l = LayerState {
                 layer: LayerKind::Remapper,
                 availability: layer.clone(),
