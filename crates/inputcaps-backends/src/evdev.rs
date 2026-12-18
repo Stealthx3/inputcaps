@@ -109,6 +109,99 @@ pub fn read_node(path: &str, abs_axes: &[u32], repeat: bool) -> NodeDump {
     out
 }
 
+/// One stick axis read for the drift check: `[value, min, max, fuzz, flat]` from `EVIOCGABS`, and
+/// the mean of the axis' events during the sample with how many there were.
+#[derive(Debug, Clone, Default)]
+pub struct StickRead {
+    /// The kernel's last value and the range: value, min, max, fuzz, flat.
+    pub info: [i32; 5],
+    /// Sum of the sampled values and their count.
+    pub sampled: (i64, u32),
+}
+
+/// `struct input_event` on a 64-bit kernel ABI: a timeval, type, code, value.
+const EVENT_SIZE: usize = 24;
+const EV_ABS: u16 = 0x03;
+
+/// Stick drift (opt-in, pads only; the caller checks the class): the stick axes' `EVIOCGABS`
+/// values of each node and, when `sample` is non-zero, the mean of their `EV_ABS` events over that
+/// time. Every node is opened read-only and non-blocking, read only for `EV_ABS` events of the
+/// axes asked for, and closed again; nothing is grabbed or written.
+pub fn read_sticks(
+    nodes: &[(String, Vec<u32>)],
+    sample: std::time::Duration,
+) -> BTreeMap<String, Result<BTreeMap<u32, StickRead>, String>> {
+    let mut out = BTreeMap::new();
+    let mut open = vec![];
+    for (path, axes) in nodes {
+        if !path.starts_with("/dev/input/event") || path.contains("..") {
+            out.insert(path.clone(), Err("not an event node".to_string()));
+            continue;
+        }
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_CLOEXEC | nix::libc::O_NOCTTY)
+            .open(path)
+        {
+            Ok(f) => f,
+            Err(e) => {
+                out.insert(path.clone(), Err(format!("{}", e.kind())));
+                continue;
+            }
+        };
+        let fd = file.as_raw_fd();
+        let mut axes_read = BTreeMap::new();
+        for &axis in axes.iter().filter(|a| **a < 0x40) {
+            let mut info = InputAbsinfo::default();
+            let req =
+                nix::request_code_read!(b'E', 0x40 + axis, std::mem::size_of::<InputAbsinfo>());
+            // SAFETY: as in `read_node`: EVIOCGABS writes one `struct input_absinfo` into `info`.
+            let rc = unsafe { nix::libc::ioctl(fd, req as _, &mut info as *mut InputAbsinfo) };
+            if rc >= 0 {
+                axes_read.insert(
+                    axis,
+                    StickRead {
+                        info: [info.value, info.minimum, info.maximum, info.fuzz, info.flat],
+                        sampled: (0, 0),
+                    },
+                );
+            }
+        }
+        open.push((path.clone(), file, axes_read));
+    }
+    if !sample.is_zero() && !open.is_empty() {
+        use std::io::Read as _;
+        let end = std::time::Instant::now() + sample;
+        let mut buf = [0u8; EVENT_SIZE * 64];
+        while std::time::Instant::now() < end {
+            for (_, file, axes) in open.iter_mut() {
+                while let Ok(n) = file.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    for ev in buf[..n].chunks_exact(EVENT_SIZE) {
+                        let kind = u16::from_ne_bytes([ev[16], ev[17]]);
+                        let code = u16::from_ne_bytes([ev[18], ev[19]]) as u32;
+                        let value = i32::from_ne_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                        if kind == EV_ABS
+                            && let Some(a) = axes.get_mut(&code)
+                        {
+                            a.sampled.0 += value as i64;
+                            a.sampled.1 += 1;
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    for (path, file, axes) in open {
+        drop(file);
+        out.insert(path, Ok(axes));
+    }
+    out
+}
+
 /// Reads every event and joystick node of the live system (the capture tool's dump), with the same
 /// rules as a probe: event nodes opened read-only for the two ioctls, joystick nodes only checked
 /// with `access(2)`.

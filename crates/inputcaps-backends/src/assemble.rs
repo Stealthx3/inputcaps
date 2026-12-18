@@ -563,9 +563,10 @@ pub(crate) fn devices(
                     reason: UnknownReason::NotExposed,
                     detail: Some("SDL maps joysticks and gamepads only".into()),
                 },
+                // Set by the remapper layer (remappers::link) once every device is assembled.
                 LayerKind::Remapper => Availability::Unknown {
-                    reason: UnknownReason::NotImplemented,
-                    detail: Some("read from phase 5 (diagnostics) on".into()),
+                    reason: UnknownReason::NotRequested,
+                    detail: None,
                 },
                 LayerKind::Environment => continue,
             };
@@ -613,6 +614,7 @@ pub(crate) fn devices(
             ir: (layer(LayerKind::KernelDriver) && field(FieldGroup::Remotes))
                 .then(|| crate::remotes::ir(root, g, at))
                 .flatten(),
+            drift: None,
             quirks: if field(FieldGroup::Identity) {
                 quirks
             } else {

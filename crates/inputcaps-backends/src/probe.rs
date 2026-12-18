@@ -3,9 +3,9 @@
 //!
 //! The environment layer, then enumeration (sysfs and the udev database), then the evdev layer
 //! for the event nodes of the devices in scope only. Device depth (phase 3) follows: HID
-//! descriptors, LEDs, battery, link, keyboard, quirks and the SDL mapping. The remapper layer comes
-//! with phase 5; until then it is reported as not implemented. Nothing outside
-//! the scope is read.
+//! descriptors, LEDs, battery, link, keyboard, quirks and the SDL mapping. Then the remapper layer
+//! (which remappers run, which pads are shadows) and, when the scope asks for findings, the
+//! diagnostics rule pack. Nothing outside the scope is read.
 
 use inputcaps_model::{
     Availability, EnvironmentInfo, FieldGroup, LayerKind, ProbeScope, RedactionPolicy,
@@ -278,7 +278,7 @@ pub(crate) fn probe_inner(
             }
         }
     }
-    let devices = match &enumeration {
+    let mut devices = match &enumeration {
         Some(Ok(en)) => {
             // Depth sources, each loaded only when the scope needs it.
             let ctx = crate::depth::Context {
@@ -300,6 +300,41 @@ pub(crate) fn probe_inner(
             };
             crate::assemble::devices(root, en, scope, &dump, &ctx, now)
         }
+        _ => vec![],
+    };
+
+    // Stick drift: an opt-in, for pads only, on the live system.
+    if let (Some(sample), SystemRoot::Live) = (opts.drift_sample, root)
+        && scope.layers.includes(&LayerKind::Device)
+    {
+        crate::drift::read(&mut devices, sample, now);
+    }
+    // The remapper layer: running remappers from process names, shadows from the devices.
+    let remapper_read = scope
+        .layers
+        .includes(&LayerKind::Remapper)
+        .then(|| crate::remappers::presence(root, now));
+    if let Some(r) = &remapper_read {
+        crate::remappers::link(
+            &mut devices,
+            r,
+            scope.fields.includes(&FieldGroup::Shadows),
+            now,
+        );
+    }
+    let remapper_availability = match &remapper_read {
+        Some(Ok(_)) => Availability::Read,
+        Some(Err((reason, detail))) => Availability::Unknown {
+            reason: *reason,
+            detail: Some(detail.clone()),
+        },
+        None => Availability::Unknown {
+            reason: UnknownReason::NotRequested,
+            detail: None,
+        },
+    };
+    let remappers = match remapper_read {
+        Some(Ok(l)) => l,
         _ => vec![],
     };
 
@@ -337,10 +372,7 @@ pub(crate) fn probe_inner(
             layer,
             availability: match layer {
                 LayerKind::Environment => env_availability.clone(),
-                LayerKind::Remapper => Availability::Unknown {
-                    reason: UnknownReason::NotImplemented,
-                    detail: Some("read from phase 5 (diagnostics) on".into()),
-                },
+                LayerKind::Remapper => remapper_availability.clone(),
                 _ => device_availability.clone(),
             },
         })
@@ -414,11 +446,18 @@ pub(crate) fn probe_inner(
         redaction: RedactionPolicy::keep_all(),
         layers,
         environment,
-        remappers: vec![],
+        remappers,
         remotes,
         devices,
         findings: vec![],
     };
+    // Diagnostics run on the full snapshot, before redaction (rules compare names and ids).
+    if scope.fields.includes(&FieldGroup::Findings) {
+        inputcaps_rules::analyze(&mut snap, &crate::depth::rules(root, opts));
+    }
+    if scope.fields.includes(&FieldGroup::Paths) {
+        inputcaps_rules::paths(&mut snap);
+    }
     snap.redact(&opts.redaction.clone().unwrap_or_default());
     snap
 }

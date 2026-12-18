@@ -50,6 +50,24 @@ impl Facts {
         }
     }
 
+    /// Sets an inferred fact with the reasoning behind it.
+    pub fn set_inferred(&mut self, name: &str, value: J, why: &str, at_ms: u64) {
+        if !value.is_null() {
+            self.map.insert(
+                name.into(),
+                Fact {
+                    value,
+                    provenance: Some(Provenance {
+                        layer: LayerKind::Remapper,
+                        source: Source::derived(why),
+                        read_at_ms: at_ms,
+                    }),
+                    confidence: Confidence::Inferred,
+                },
+            );
+        }
+    }
+
     /// Sets a fact from a model value; an unknown value leaves the fact absent.
     pub fn set_value<T>(&mut self, name: &str, v: &Value<T>, f: impl Fn(&T) -> J) {
         if let Value::Known {

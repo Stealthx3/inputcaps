@@ -6,7 +6,9 @@ against InputCaps' passive rules. Exit 1 with the offending lines on any breach.
 Allowed: listing the /dev/input directory; /dev/input/eventN opened read-only (O_RDONLY, non-blocking) for the EVIOCGABS and EVIOCGREP
 ioctls only, and closed again. Refused: any other /dev node, any write mode, any read from or write to
 an event node's descriptor, EVIOCGRAB or any other ioctl on it.
-Usage: check-passive.py STRACE_LOG
+Drift opt-in: `--allow-reads NODE` (repeatable) also allows read() on those event nodes; the gate
+passes only the pads' nodes, so a read of any keyboard or mouse node still fails.
+Usage: check-passive.py STRACE_LOG [--allow-reads /dev/input/eventN]...
 """
 import re
 import sys
@@ -16,9 +18,17 @@ CALL = re.compile(r'^(\d+)\s+(ioctl|read|readv|write|writev|close)\((\d+)(.*)')
 # EVIOCGABS(axis) is _IOR('E', 0x40 + axis, 24 bytes); EVIOCGREP is _IOR('E', 0x03, 8 bytes).
 ALLOWED_IOCTL = re.compile(r'^, (EVIOCGABS\(\w+\)|EVIOCGREP|_IOC\(_IOC_READ, 0x45, 0x(4[0-9a-f]|7[0-9a-f]|03), 0x(18|8)\))')
 
+args = sys.argv[1:]
+log = args.pop(0)
+readable = set()
+while args:
+    flag = args.pop(0)
+    if flag != "--allow-reads" or not args:
+        sys.exit("usage: check-passive.py STRACE_LOG [--allow-reads NODE]...")
+    readable.add(args.pop(0))
 bad = []
 open_fds = {}  # (pid, fd) -> path
-for line in open(sys.argv[1], errors="replace"):
+for line in open(log, errors="replace"):
     m = OPEN.match(line)
     if m:
         pid, path, flags, fd = m.groups()
@@ -42,10 +52,13 @@ for line in open(sys.argv[1], errors="replace"):
             del open_fds[key]
         elif call == "ioctl" and ALLOWED_IOCTL.match(rest):
             pass
+        elif call == "read" and open_fds[key] in readable:
+            pass
         else:
             bad.append(line.rstrip())
 if bad:
     print("passive check: FAIL")
     print("\n".join(bad[:40]))
     sys.exit(1)
-print("passive check: ok (event nodes opened read-only for EVIOCGABS/EVIOCGREP only)")
+extra = f"; reads allowed on {', '.join(sorted(readable))} only" if readable else ""
+print(f"passive check: ok (event nodes opened read-only for EVIOCGABS/EVIOCGREP only{extra})")

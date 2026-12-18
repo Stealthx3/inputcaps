@@ -50,6 +50,7 @@ class Uinput:
     """An evdev device created through /dev/uinput (legacy uinput_user_dev setup)."""
 
     def __init__(self, name, vendor, product, version, keys=(), rels=(), abs_=None, leds=(), rep=False):
+        self.name = name
         self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         amax, amin, afuzz, aflat = ([0] * ABS_CNT for _ in range(4))
         bits = [(EV_KEY, UI_SET_KEYBIT, keys), (EV_REL, UI_SET_RELBIT, rels), (EV_LED, UI_SET_LEDBIT, leds)]
@@ -70,9 +71,20 @@ class Uinput:
             dev += struct.pack(f"{ABS_CNT}i", *arr)
         os.write(self.fd, dev)
         fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        self.rest = {}  # axis -> value it rests at (a drifting stick), sent now and then
+        self.last = 0.0
+
+    def emit(self, etype, code, value):
+        os.write(self.fd, struct.pack("llHHi", 0, 0, etype, code, value))
 
     def tick(self):
-        pass
+        if self.rest and time.monotonic() - self.last > 0.1:
+            # A worn stick: it rests off centre and jitters by a few counts.
+            jitter = int(time.monotonic() * 10) % 3 - 1
+            for code, value in self.rest.items():
+                self.emit(EV_ABS, code, value + jitter * 40)
+            self.emit(EV_SYN, 0, 0)
+            self.last = time.monotonic()
 
     def close(self):
         if self.fd is not None:
@@ -94,6 +106,13 @@ PAD_ABS = {
 
 def xbox():
     return Uinput("Microsoft Xbox Series S|X Controller", 0x045E, 0x0B12, 0x0509, keys=PAD_KEYS, abs_=PAD_ABS)
+
+
+def stick():
+    """A flight stick with a vendor and product SDL's database doesn't know (pid.codes test ids)."""
+    keys = tuple(range(0x120, 0x128))  # BTN_TRIGGER … BTN_BASE2: joystick buttons, no gamepad ones
+    abs_ = {ABS_X: (0, 1023, 0, 16), ABS_Y: (0, 1023, 0, 16), ABS_Z: (0, 255, 0, 0)}
+    return Uinput("Generic USB Flight Stick", 0x1209, 0x0003, 0x0100, keys=keys, abs_=abs_)
 
 
 def steam():
@@ -220,7 +239,7 @@ class DualSense(Uhid):
         r[0] = 0x01
         r[1:5] = bytes([0x80, 0x80, 0x80, 0x80])  # sticks centred
         r[8] = 0x08  # d-pad released (hat 8)
-        r[53] = 0x08  # status: discharging, level 8 (85 %)
+        r[53] = BATTERY[0]  # status: discharging, level 8 (85 %) unless --battery says otherwise
         return bytes(r)
 
     def opened(self):
@@ -348,24 +367,39 @@ class EightBitDo(Uhid):
             self.last = time.monotonic()
 
 
-KINDS = {"xbox": xbox, "steam": steam, "dualsense": DualSense, "switchpro": SwitchPro, "8bitdo": EightBitDo,
+BATTERY = [0x08]
+
+KINDS = {"xbox": xbox, "stick": stick, "steam": steam, "dualsense": DualSense, "switchpro": SwitchPro, "8bitdo": EightBitDo,
          "keyboard": keyboard, "mouse": mouse}
+
+
+def k_is_pad(d):
+    return d.name.startswith("Microsoft")  # the xbox and steam kinds (range -32768..32767)
 
 
 def main(argv):
     seconds = None
+    drift = False
     kinds = []
     it = iter(argv)
     for a in it:
         if a == "--seconds":
             seconds = float(next(it))
+        elif a == "--drift":
+            drift = True  # uinput pads' left stick rests at 30 % right of centre
+        elif a == "--battery":
+            BATTERY[0] = int(next(it)) & 0x0F  # DualSense battery level 0-10, discharging
         elif a in KINDS:
             kinds.append(a)
         else:
-            sys.exit(f"usage: simdev.py {{{','.join(KINDS)}}}... [--seconds N]")
+            sys.exit(f"usage: simdev.py {{{','.join(KINDS)}}}... [--seconds N] [--drift] [--battery LEVEL]")
     if not kinds:
         sys.exit("simdev.py: name at least one kind")
     devs = [KINDS[k]() for k in kinds]
+    if drift:
+        for d in devs:
+            if isinstance(d, Uinput) and d.__class__ is Uinput and k_is_pad(d):
+                d.rest = {ABS_X: 9830}
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     print("simdev: up: " + " ".join(kinds), flush=True)

@@ -2,13 +2,404 @@
   "cases": [
     {
       "name": "flatpak without input devices",
-      "facts": { "g.sandbox.kind": "flatpak", "g.sandbox.missing": ["--device=input", "--system-talk-name=org.shadowblip.InputPlumber"] },
-      "fires": ["SANDBOX_NO_INPUT_DEVICES"]
+      "facts": {
+        "g.sandbox.kind": "flatpak",
+        "g.sandbox.missing": [
+          "--device=input",
+          "--system-talk-name=org.shadowblip.InputPlumber"
+        ]
+      },
+      "fires": [
+        "SANDBOX_NO_INPUT_DEVICES"
+      ]
     },
     {
       "name": "flatpak with input devices",
-      "facts": { "g.sandbox.kind": "flatpak", "g.sandbox.missing": ["--system-talk-name=org.shadowblip.InputPlumber"] },
-      "silent": ["SANDBOX_NO_INPUT_DEVICES"]
+      "facts": {
+        "g.sandbox.kind": "flatpak",
+        "g.sandbox.missing": [
+          "--system-talk-name=org.shadowblip.InputPlumber"
+        ]
+      },
+      "silent": [
+        "SANDBOX_NO_INPUT_DEVICES"
+      ]
+    },
+    {
+      "name": "pad and readable Steam shadow",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.readable": true,
+        "d.shadows": [
+          "s"
+        ],
+        "d.shadows.readable": [
+          "s"
+        ],
+        "d.shadows.creators": [
+          "steam_input"
+        ]
+      },
+      "fires": [
+        "DUPLICATE_INPUT"
+      ],
+      "silent": [
+        "GRABBED_DEVICE",
+        "HIDDEN_BY_REMAPPER"
+      ]
+    },
+    {
+      "name": "shadow not readable",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.readable": true,
+        "d.shadows": [
+          "s"
+        ],
+        "d.shadows.readable": []
+      },
+      "silent": [
+        "DUPLICATE_INPUT"
+      ]
+    },
+    {
+      "name": "unmapped pad",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.mapping.state": "unmapped"
+      },
+      "fires": [
+        "UNMAPPED_CONTROLLER"
+      ]
+    },
+    {
+      "name": "mapped pad, unmapped shadow",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": true,
+        "d.mapping.state": "unmapped"
+      },
+      "silent": [
+        "UNMAPPED_CONTROLLER"
+      ]
+    },
+    {
+      "name": "kernel default mapping",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.mapping.state": "kernel_default"
+      },
+      "silent": [
+        "UNMAPPED_CONTROLLER"
+      ]
+    },
+    {
+      "name": "fallback driver",
+      "facts": {
+        "d.driver": "hid-generic",
+        "d.driver.fallback": true
+      },
+      "fires": [
+        "FALLBACK_DRIVER"
+      ]
+    },
+    {
+      "name": "generic but not a fallback",
+      "facts": {
+        "d.driver": "hid-generic",
+        "d.driver.fallback": false
+      },
+      "silent": [
+        "FALLBACK_DRIVER"
+      ]
+    },
+    {
+      "name": "InputPlumber mirrors a readable pad",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.readable": true,
+        "d.shadows": [
+          "s"
+        ],
+        "d.shadows.readable": [],
+        "d.shadows.creators": [
+          "input_plumber"
+        ]
+      },
+      "fires": [
+        "GRABBED_DEVICE"
+      ],
+      "silent": [
+        "DUPLICATE_INPUT"
+      ]
+    },
+    {
+      "name": "Steam mirrors a readable pad",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.readable": true,
+        "d.shadows": [
+          "s"
+        ],
+        "d.shadows.creators": [
+          "steam_input"
+        ]
+      },
+      "silent": [
+        "GRABBED_DEVICE"
+      ]
+    },
+    {
+      "name": "pad hidden while InputPlumber runs",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.node.blocked": "not_found",
+        "g.remapper.input_plumber": true,
+        "d.shadows": []
+      },
+      "fires": [
+        "HIDDEN_BY_REMAPPER"
+      ],
+      "silent": [
+        "NODE_NO_ACCESS"
+      ]
+    },
+    {
+      "name": "pad closed while Steam mirrors it",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.node.blocked": "permission_denied",
+        "d.shadows": [
+          "s"
+        ]
+      },
+      "fires": [
+        "HIDDEN_BY_REMAPPER"
+      ],
+      "silent": [
+        "NODE_NO_ACCESS"
+      ]
+    },
+    {
+      "name": "pad closed, no remapper",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.node.blocked": "permission_denied",
+        "d.shadows": [],
+        "g.remapper.input_plumber": false,
+        "g.remapper.steam_input": false
+      },
+      "fires": [
+        "NODE_NO_ACCESS"
+      ],
+      "silent": [
+        "HIDDEN_BY_REMAPPER"
+      ]
+    },
+    {
+      "name": "keyboard closed while InputPlumber runs",
+      "facts": {
+        "d.pad": false,
+        "d.is_shadow": false,
+        "d.node.blocked": "permission_denied",
+        "g.remapper.input_plumber": true
+      },
+      "fires": [
+        "NODE_NO_ACCESS"
+      ],
+      "silent": [
+        "HIDDEN_BY_REMAPPER"
+      ]
+    },
+    {
+      "name": "sandbox hides the node",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.node.blocked": "not_granted",
+        "g.remapper.steam_input": true
+      },
+      "silent": [
+        "NODE_NO_ACCESS",
+        "HIDDEN_BY_REMAPPER"
+      ]
+    },
+    {
+      "name": "mouse at 100 Hz",
+      "facts": {
+        "d.class": "mouse",
+        "d.link.polling_interval_us": 10000
+      },
+      "fires": [
+        "SLOW_LINK"
+      ]
+    },
+    {
+      "name": "pad at 125 Hz",
+      "facts": {
+        "d.class": "gamepad",
+        "d.link.polling_interval_us": 8000
+      },
+      "silent": [
+        "SLOW_LINK"
+      ]
+    },
+    {
+      "name": "keyboard at 100 Hz",
+      "facts": {
+        "d.class": "keyboard",
+        "d.link.polling_interval_us": 10000
+      },
+      "silent": [
+        "SLOW_LINK"
+      ]
+    },
+    {
+      "name": "battery 15 % discharging",
+      "facts": {
+        "d.battery.percent": 15,
+        "d.battery.status": "Discharging"
+      },
+      "fires": [
+        "LOW_BATTERY"
+      ]
+    },
+    {
+      "name": "battery level Low",
+      "facts": {
+        "d.battery.level": "Low"
+      },
+      "fires": [
+        "LOW_BATTERY"
+      ]
+    },
+    {
+      "name": "battery 15 % charging",
+      "facts": {
+        "d.battery.percent": 15,
+        "d.battery.status": "Charging"
+      },
+      "silent": [
+        "LOW_BATTERY"
+      ]
+    },
+    {
+      "name": "battery 25 %",
+      "facts": {
+        "d.battery.percent": 25,
+        "d.battery.status": "Discharging"
+      },
+      "silent": [
+        "LOW_BATTERY"
+      ]
+    },
+    {
+      "name": "IR receiver with only lirc",
+      "facts": {
+        "d.ir.rc": "rc0",
+        "d.ir.enabled": [
+          "lirc"
+        ],
+        "d.ir.decoders_enabled": [],
+        "d.ir.available": [
+          "lirc",
+          "nec",
+          "rc-5"
+        ],
+        "g.lircd.running": false
+      },
+      "fires": [
+        "IR_PROTOCOL_OFF"
+      ]
+    },
+    {
+      "name": "IR receiver with only lirc, lircd running",
+      "facts": {
+        "d.ir.rc": "rc0",
+        "d.ir.enabled": [
+          "lirc"
+        ],
+        "d.ir.decoders_enabled": [],
+        "d.ir.available": [
+          "lirc",
+          "nec"
+        ],
+        "g.lircd.running": true
+      },
+      "silent": [
+        "IR_PROTOCOL_OFF"
+      ]
+    },
+    {
+      "name": "IR receiver with nec",
+      "facts": {
+        "d.ir.rc": "rc0",
+        "d.ir.enabled": [
+          "lirc",
+          "nec"
+        ],
+        "d.ir.decoders_enabled": [
+          "nec"
+        ],
+        "d.ir.available": [
+          "lirc",
+          "nec"
+        ]
+      },
+      "silent": [
+        "IR_PROTOCOL_OFF"
+      ]
+    },
+    {
+      "name": "CEC pass-through off",
+      "facts": {
+        "g.cec.not_forwarded": [
+          "/dev/cec1"
+        ]
+      },
+      "fires": [
+        "CEC_KEYS_NOT_FORWARDED"
+      ]
+    },
+    {
+      "name": "CEC keys forwarded",
+      "facts": {
+        "g.cec.not_forwarded": []
+      },
+      "silent": [
+        "CEC_KEYS_NOT_FORWARDED"
+      ]
+    },
+    {
+      "name": "left stick drifts",
+      "facts": {
+        "d.drift.axes": [
+          "ABS_X"
+        ],
+        "d.drift.offset_percent": 30
+      },
+      "fires": [
+        "STICK_DRIFT"
+      ]
+    },
+    {
+      "name": "sticks centred",
+      "facts": {
+        "d.drift.axes": [],
+        "d.drift.offset_percent": 1
+      },
+      "silent": [
+        "STICK_DRIFT"
+      ]
     }
   ]
 }

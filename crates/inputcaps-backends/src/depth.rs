@@ -10,6 +10,7 @@ use inputcaps_model::{
     UnknownReason, Value,
 };
 use inputcaps_parse::{hid, sdl};
+use inputcaps_rules::RuleSet;
 use inputcaps_rules::quirks::{DeviceKey, QuirkSet};
 
 use crate::enumerate::{Group, InputDev, resolve_link};
@@ -25,6 +26,8 @@ pub(crate) const SYSTEM_MAPPINGS: [&str; 2] = [
 
 /// Quirk-pack directories on the system, after the bundled pack and before the app's.
 const SYSTEM_QUIRK_DIRS: [&str; 2] = ["/usr/share/inputcaps/quirks.d", "/etc/inputcaps/quirks.d"];
+/// System directories of diagnostics rule packs.
+const SYSTEM_RULE_DIRS: [&str; 2] = ["/usr/share/inputcaps/rules.d", "/etc/inputcaps/rules.d"];
 
 /// Files that hold the system's default keyboard layout, in the order they are tried.
 pub(crate) const LAYOUT_FILES: [&str; 2] = [
@@ -67,8 +70,31 @@ pub(crate) const BUNDLED_MAPPINGS: &str = include_str!("../data/sdl3-builtin-lin
 
 /// Loads quirk packs: bundled, the system directories, then the application's.
 pub(crate) fn quirks(root: &SystemRoot, opts: &ProbeOptions) -> QuirkSet {
+    let texts = pack_texts(root, &SYSTEM_QUIRK_DIRS, &opts.quirk_dirs);
+    QuirkSet::load(
+        std::iter::once(("bundled".to_string(), inputcaps_rules::quirks::BUNDLED))
+            .chain(texts.iter().map(|(o, t)| (o.clone(), t.as_str()))),
+    )
+}
+
+/// The diagnostics rule packs: bundled, then the system directories, then the application's.
+pub(crate) fn rules(root: &SystemRoot, opts: &ProbeOptions) -> RuleSet {
+    let texts = pack_texts(root, &SYSTEM_RULE_DIRS, &opts.rule_dirs);
+    RuleSet::load(
+        std::iter::once(("bundled".to_string(), inputcaps_rules::engine::BUNDLED))
+            .chain(texts.iter().map(|(o, t)| (o.clone(), t.as_str()))),
+    )
+}
+
+/// The `.json` files of the system directories (through the root) and then of the application's
+/// directories, each directory in name order.
+fn pack_texts(
+    root: &SystemRoot,
+    system: &[&str],
+    app: &[std::path::PathBuf],
+) -> Vec<(String, String)> {
     let mut texts: Vec<(String, String)> = vec![];
-    for dir in SYSTEM_QUIRK_DIRS {
+    for dir in system {
         if let Ok(mut entries) = root.read_dir(dir) {
             entries.sort_by(|a, b| a.name.cmp(&b.name));
             for e in entries.iter().filter(|e| e.name.ends_with(".json")) {
@@ -79,7 +105,7 @@ pub(crate) fn quirks(root: &SystemRoot, opts: &ProbeOptions) -> QuirkSet {
             }
         }
     }
-    for dir in &opts.quirk_dirs {
+    for dir in app {
         if let Ok(rd) = std::fs::read_dir(dir) {
             let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -93,10 +119,7 @@ pub(crate) fn quirks(root: &SystemRoot, opts: &ProbeOptions) -> QuirkSet {
             }
         }
     }
-    QuirkSet::load(
-        std::iter::once(("bundled".to_string(), inputcaps_rules::quirks::BUNDLED))
-            .chain(texts.iter().map(|(o, t)| (o.clone(), t.as_str()))),
-    )
+    texts
 }
 
 /// Builds the mapping database the way SDL layers its sources: SDL 3's built-in database (bundled)

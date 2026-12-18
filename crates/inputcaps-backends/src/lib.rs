@@ -13,11 +13,13 @@
 mod assemble;
 pub mod cec;
 mod depth;
+mod drift;
 pub mod enumerate;
 mod environment;
 pub mod evdev;
 pub mod manifest;
 pub mod probe;
+mod remappers;
 mod remotes;
 pub mod root;
 pub mod runtime;

@@ -5,6 +5,7 @@
 
 mod archive;
 mod capture;
+mod explain;
 mod redact;
 mod timefmt;
 
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use inputcaps_backends::{ProbeOptions, Runtime, SystemRoot, probe};
-use inputcaps_model::{DeviceId, ProbeScope};
+use inputcaps_model::{DeviceClass, DeviceId, ProbeScope, Selection};
 
 const USAGE: &str = "\
 inputcaps — InputCaps command-line tool
@@ -31,13 +32,19 @@ USAGE:
       Re-apply the redaction rules to an extracted fixture (after a rule change).
   inputcaps replay <fixture-dir>
       Probe a fixture with the full scope and print the snapshot as JSON.
-  inputcaps probe [--device ID]... [--unbounded] [--repeat N] [--quiet] [--cec]
-                  [--rule-dir DIR]... [--quirk-dir DIR]... [--mappings FILE]...
+  inputcaps probe [--device ID]... [--class CLASS]... [--unbounded] [--repeat N] [--quiet]
+                  [--cec] [--drift MS] [--rule-dir DIR]... [--quirk-dir DIR]... [--mappings FILE]...
       Probe the live system through the runtime (per-backend deadlines, 150 ms default) and
       print the last snapshot as JSON. --device limits the scope to those devices; --repeat
       probes N times and prints each probe's time to stderr; --quiet skips the JSON. --cec opts
       in to CEC queries (sends query messages on HDMI-CEC); --rule-dir, --quirk-dir and
-      --mappings add the application's packs and SDL mappings.
+      --mappings add the application's packs and SDL mappings. --class limits the scope to a
+      device class (gamepad, joystick, keyboard, mouse, remote, …). --drift opts in to the
+      stick-drift check: pads' stick axes at rest (EVIOCGABS), plus a sample of their axis
+      events for MS milliseconds when MS > 0 (pads only, never keyboards or mice).
+  inputcaps explain [the probe options]
+      Probe like probe and print a report: each device with its input paths layer by layer,
+      and the findings, each naming the layer at fault.
   inputcaps watch [--device ID]... [--count N]
       Watch the live system and print one line per update: what appeared, went or changed, and
       the time from the first hotplug event to the new snapshot. Stops after N updates.
@@ -66,6 +73,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("probe") => cmd_probe(&args[1..]),
+        Some("explain") => cmd_explain(&args[1..]),
         Some("watch") => cmd_watch(&args[1..]),
         Some("schema") => {
             print!("{}", inputcaps_model::schema::snapshot_schema());
@@ -93,17 +101,43 @@ fn print_snapshot(root: &SystemRoot) {
     );
 }
 
-fn cmd_probe(args: &[String]) -> Result<(), String> {
+/// Options shared by `probe` and `explain`.
+struct ProbeArgs {
+    scope: ProbeScope,
+    opts: ProbeOptions,
+    repeat: u32,
+    quiet: bool,
+}
+
+fn parse_probe_args(args: &[String]) -> Result<ProbeArgs, String> {
     let mut scope = ProbeScope::everything();
     let mut opts = ProbeOptions::default();
     let mut repeat = 1u32;
     let mut quiet = false;
+    let mut drift: Option<std::time::Duration> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--device" => {
                 let id = it.next().ok_or("--device needs an id")?;
                 scope = scope.with_device(DeviceId(id.clone()));
+            }
+            "--class" => {
+                let c = it.next().ok_or("--class needs a device class")?;
+                let class: DeviceClass = serde_json::from_value(serde_json::json!(c))
+                    .map_err(|_| format!("unknown device class {c}"))?;
+                if !matches!(scope.device_classes, Selection::Only(_)) {
+                    scope.device_classes = Selection::Only(vec![]);
+                }
+                scope = scope.with_class(class);
+            }
+            "--drift" => {
+                let ms: u64 = it
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .filter(|n| *n <= 10_000)
+                    .ok_or("--drift needs a sample length in ms (0 to 10000)")?;
+                drift = Some(std::time::Duration::from_millis(ms));
             }
             "--unbounded" => opts = ProbeOptions::unbounded(),
             "--repeat" => {
@@ -130,6 +164,33 @@ fn cmd_probe(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown option {other}")),
         }
     }
+    // Applied last, so --unbounded doesn't drop it.
+    if let Some(d) = drift {
+        opts = opts.with_drift_sample(d);
+    }
+    Ok(ProbeArgs {
+        scope,
+        opts,
+        repeat,
+        quiet,
+    })
+}
+
+fn cmd_explain(args: &[String]) -> Result<(), String> {
+    let a = parse_probe_args(args)?;
+    let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
+    let snap = rt.probe(&a.scope, &a.opts);
+    print!("{}", explain::render(&snap));
+    Ok(())
+}
+
+fn cmd_probe(args: &[String]) -> Result<(), String> {
+    let ProbeArgs {
+        scope,
+        opts,
+        repeat,
+        quiet,
+    } = parse_probe_args(args)?;
     let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
     let mut last = None;
     for i in 0..repeat {
@@ -175,6 +236,33 @@ fn cmd_watch(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown option {other}")),
         }
     }
+    // Applied last, so --unbounded doesn't drop it.
+    if let Some(d) = drift {
+        opts = opts.with_drift_sample(d);
+    }
+    Ok(ProbeArgs {
+        scope,
+        opts,
+        repeat,
+        quiet,
+    })
+}
+
+fn cmd_explain(args: &[String]) -> Result<(), String> {
+    let a = parse_probe_args(args)?;
+    let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
+    let snap = rt.probe(&a.scope, &a.opts);
+    print!("{}", explain::render(&snap));
+    Ok(())
+}
+
+fn cmd_probe(args: &[String]) -> Result<(), String> {
+    let ProbeArgs {
+        scope,
+        opts,
+        repeat,
+        quiet,
+    } = parse_probe_args(args)?;
     let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
     let (tx, rx) = std::sync::mpsc::channel();
     let _watch = rt

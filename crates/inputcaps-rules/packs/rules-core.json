@@ -7,10 +7,434 @@
       "layer": "environment",
       "scope": "system",
       "description": "The Flatpak sandbox doesn't expose input device nodes, so the app sees no pads, keyboards or remotes through evdev or SDL.",
-      "when": { "contains": ["g.sandbox.missing", "--device=input"] },
-      "evidence": ["g.sandbox.kind", "g.sandbox.missing"],
+      "when": {
+        "contains": [
+          "g.sandbox.missing",
+          "--device=input"
+        ]
+      },
+      "evidence": [
+        "g.sandbox.kind",
+        "g.sandbox.missing"
+      ],
       "hint": {
         "generic": "Grant input devices: flatpak override --user --device=input <app-id> (Flatpak 1.15.6 or later; older versions need --device=all)."
+      }
+    },
+    {
+      "code": "DUPLICATE_INPUT",
+      "severity": "warning",
+      "layer": "remapper",
+      "confidence": "inferred",
+      "description": "A shadow pad (Steam's virtual pad, InputPlumber's or another uinput pad) and the pad it mirrors can both be read, so an app that opens every pad sees each press twice. (InputPlumber grabs what it mirrors: that is GRABBED_DEVICE instead.)",
+      "when": {
+        "all": [
+          {
+            "eq": [
+              "d.readable",
+              true
+            ]
+          },
+          {
+            "nonempty": "d.shadows.readable"
+          },
+          {
+            "not": {
+              "contains": [
+                "d.shadows.creators",
+                "input_plumber"
+              ]
+            }
+          }
+        ]
+      },
+      "evidence": [
+        "d.shadows.readable",
+        "d.shadows.creators",
+        "d.readable"
+      ],
+      "hint": {
+        "generic": "Open only one of them: this pad or its shadow {d.shadows.readable}. SDL apps can ignore the physical pad while Steam Input runs (SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES), or turn Steam Input off for the game."
+      }
+    },
+    {
+      "code": "UNMAPPED_CONTROLLER",
+      "severity": "warning",
+      "layer": "mapping",
+      "description": "SDL's mapping database has no entry for this controller, so an SDL app gets a raw joystick with numbered buttons instead of a gamepad.",
+      "when": {
+        "all": [
+          {
+            "eq": [
+              "d.mapping.state",
+              "unmapped"
+            ]
+          },
+          {
+            "eq": [
+              "d.is_shadow",
+              false
+            ]
+          }
+        ]
+      },
+      "evidence": [
+        "d.mapping.state",
+        "d.class"
+      ],
+      "hint": {
+        "generic": "Add a mapping line for this controller's GUID (SDL_GAMECONTROLLERCONFIG, or a gamecontrollerdb.txt the app loads)."
+      }
+    },
+    {
+      "code": "FALLBACK_DRIVER",
+      "severity": "warning",
+      "layer": "kernel_driver",
+      "description": "A generic driver (hid-generic) holds a device that has a specific kernel driver, so rumble, motion, LEDs, battery or the right button layout are missing.",
+      "when": {
+        "eq": [
+          "d.driver.fallback",
+          true
+        ]
+      },
+      "evidence": [
+        "d.driver",
+        "d.driver.fallback"
+      ],
+      "hint": {
+        "generic": "{d.driver} is a fallback here. Make sure the specific driver module is available and not blacklisted, and that hid.ignore_special_drivers isn't set; a newer kernel may be needed."
+      }
+    },
+    {
+      "code": "GRABBED_DEVICE",
+      "severity": "warning",
+      "layer": "remapper",
+      "confidence": "inferred",
+      "description": "The kernel doesn't report grabs (EVIOCGRAB), so this is inferred: InputPlumber grabs the pads it mirrors, so the node opens but delivers no events to the app.",
+      "when": {
+        "all": [
+          {
+            "eq": [
+              "d.readable",
+              true
+            ]
+          },
+          {
+            "contains": [
+              "d.shadows.creators",
+              "input_plumber"
+            ]
+          }
+        ]
+      },
+      "evidence": [
+        "d.shadows",
+        "d.shadows.creators",
+        "d.readable"
+      ],
+      "hint": {
+        "generic": "Read the pad InputPlumber offers ({d.shadows}) instead, or release this pad from InputPlumber's profile."
+      }
+    },
+    {
+      "code": "HIDDEN_BY_REMAPPER",
+      "severity": "error",
+      "layer": "remapper",
+      "confidence": "inferred",
+      "description": "A pad's event node is missing or closed to the app while a remapper (InputPlumber or Steam) runs or mirrors it: the remapper hides the original.",
+      "when": {
+        "all": [
+          {
+            "all": [
+              {
+                "eq": [
+                  "d.pad",
+                  true
+                ]
+              },
+              {
+                "eq": [
+                  "d.is_shadow",
+                  false
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "nonempty": "d.shadows"
+                  },
+                  {
+                    "eq": [
+                      "g.remapper.input_plumber",
+                      true
+                    ]
+                  },
+                  {
+                    "eq": [
+                      "g.remapper.steam_input",
+                      true
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "any": [
+              {
+                "eq": [
+                  "d.node.blocked",
+                  "permission_denied"
+                ]
+              },
+              {
+                "eq": [
+                  "d.node.blocked",
+                  "not_found"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "evidence": [
+        "d.node.blocked",
+        "d.shadows",
+        "g.remapper.input_plumber",
+        "g.remapper.steam_input"
+      ],
+      "hint": {
+        "generic": "Use the remapper's own device ({d.shadows}), or tell the remapper to stop managing this pad."
+      }
+    },
+    {
+      "code": "NODE_NO_ACCESS",
+      "severity": "error",
+      "layer": "seat",
+      "description": "The device's event node exists but the user can't open it: no uaccess ACL from the seat and not in the input group.",
+      "when": {
+        "all": [
+          {
+            "eq": [
+              "d.node.blocked",
+              "permission_denied"
+            ]
+          },
+          {
+            "not": {
+              "all": [
+                {
+                  "eq": [
+                    "d.pad",
+                    true
+                  ]
+                },
+                {
+                  "eq": [
+                    "d.is_shadow",
+                    false
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "nonempty": "d.shadows"
+                    },
+                    {
+                      "eq": [
+                        "g.remapper.input_plumber",
+                        true
+                      ]
+                    },
+                    {
+                      "eq": [
+                        "g.remapper.steam_input",
+                        true
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "evidence": [
+        "d.node.blocked",
+        "d.class"
+      ],
+      "hint": {
+        "generic": "Log in on a local seat (systemd-logind grants uaccess) or add a udev rule with TAG+=\"uaccess\" for this device.",
+        "debian": "Log in on a local seat, or add a udev rule in /etc/udev/rules.d with TAG+=\"uaccess\" for this device; adding the user to the input group also works but opens every input device."
+      }
+    },
+    {
+      "code": "SLOW_LINK",
+      "severity": "info",
+      "layer": "transport",
+      "description": "The device's USB polling interval is longer than 8 ms (under 125 Hz), which adds input latency for pads and pointers.",
+      "when": {
+        "all": [
+          {
+            "gt": [
+              "d.link.polling_interval_us",
+              8000
+            ]
+          },
+          {
+            "any": [
+              {
+                "eq": [
+                  "d.class",
+                  "gamepad"
+                ]
+              },
+              {
+                "eq": [
+                  "d.class",
+                  "joystick"
+                ]
+              },
+              {
+                "eq": [
+                  "d.class",
+                  "mouse"
+                ]
+              },
+              {
+                "eq": [
+                  "d.class",
+                  "tablet"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "evidence": [
+        "d.link.polling_interval_us",
+        "d.class"
+      ],
+      "hint": {
+        "generic": "The device polls every {d.link.polling_interval_us} µs. A different port (not behind a slow hub) or the driver's poll parameter (usbhid.jspoll, usbhid.mousepoll) can shorten it."
+      }
+    },
+    {
+      "code": "LOW_BATTERY",
+      "severity": "warning",
+      "layer": "device",
+      "description": "The device's own battery is at 15 % or less (or the driver says Low or Critical) and it isn't charging; wireless pads drop out or stop rumbling.",
+      "when": {
+        "all": [
+          {
+            "any": [
+              {
+                "le": [
+                  "d.battery.percent",
+                  15
+                ]
+              },
+              {
+                "eq": [
+                  "d.battery.level",
+                  "Low"
+                ]
+              },
+              {
+                "eq": [
+                  "d.battery.level",
+                  "Critical"
+                ]
+              }
+            ]
+          },
+          {
+            "not": {
+              "eq": [
+                "d.battery.status",
+                "Charging"
+              ]
+            }
+          }
+        ]
+      },
+      "evidence": [
+        "d.battery.percent",
+        "d.battery.level",
+        "d.battery.status"
+      ],
+      "hint": {
+        "generic": "Charge the device or connect it by cable."
+      }
+    },
+    {
+      "code": "IR_PROTOCOL_OFF",
+      "severity": "warning",
+      "layer": "kernel_driver",
+      "description": "An IR receiver has no key decoder enabled (only lirc, or nothing) and lircd isn't running, so remote presses reach no app.",
+      "when": {
+        "all": [
+          {
+            "known": "d.ir.decoders_enabled"
+          },
+          {
+            "not": {
+              "nonempty": "d.ir.decoders_enabled"
+            }
+          },
+          {
+            "nonempty": "d.ir.available"
+          },
+          {
+            "not": {
+              "eq": [
+                "g.lircd.running",
+                true
+              ]
+            }
+          }
+        ]
+      },
+      "evidence": [
+        "d.ir.rc",
+        "d.ir.enabled",
+        "d.ir.available",
+        "g.lircd.running"
+      ],
+      "hint": {
+        "generic": "Enable the remote's protocol with ir-keytable -s {d.ir.rc} -p <protocol> (persist it in /etc/rc_maps.cfg), or start lircd."
+      }
+    },
+    {
+      "code": "CEC_KEYS_NOT_FORWARDED",
+      "severity": "warning",
+      "layer": "transport",
+      "scope": "system",
+      "description": "A CEC adapter can take the TV remote's keys but doesn't hand them to the input layer: remote-control pass-through is off, or it has no rc device.",
+      "when": {
+        "nonempty": "g.cec.not_forwarded"
+      },
+      "evidence": [
+        "g.cec.not_forwarded"
+      ],
+      "hint": {
+        "generic": "Configure the adapter with pass-through allowed (cec-ctl --playback --allow-rc-passthrough, or the app's CEC setting) so TV remote keys arrive as key events."
+      }
+    },
+    {
+      "code": "STICK_DRIFT",
+      "severity": "warning",
+      "layer": "device",
+      "description": "A stick rests outside the driver's deadzone (beyond flat and twice fuzz, and at least 8 % off centre): the app sees motion with the stick untouched.",
+      "when": {
+        "nonempty": "d.drift.axes"
+      },
+      "evidence": [
+        "d.drift.axes",
+        "d.drift.offset_percent"
+      ],
+      "hint": {
+        "generic": "Raise the app's deadzone for {d.drift.axes} to more than {d.drift.offset_percent} % or recalibrate the pad; persistent drift is wear."
       }
     }
   ]

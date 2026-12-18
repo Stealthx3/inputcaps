@@ -76,6 +76,28 @@ pub struct Battery {
     pub present: Option<bool>,
 }
 
+/// One stick axis at rest, against the deadzone the driver declares (`EVIOCGABS` flat and fuzz).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StickRest {
+    /// The axis (`ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY`).
+    pub axis: String,
+    /// The middle of the axis' range.
+    pub center: i32,
+    /// The position at rest: the kernel's last value (`EVIOCGABS`), or the mean of a sample.
+    pub rest: i32,
+    /// The driver's deadzone (`flat`).
+    pub flat: i32,
+    /// The driver's noise filter (`fuzz`).
+    pub fuzz: i32,
+    /// Distance from the centre in per cent of half the range (rounded).
+    pub offset_percent: u8,
+    /// Whether `rest` comes from a sample of the axis' events rather than the kernel's last value.
+    pub sampled: bool,
+    /// Whether the offset passes the drift threshold (beyond `flat` and twice `fuzz`, and at least
+    /// 8 % of half the range).
+    pub drifting: bool,
+}
+
 /// How a controller's buttons and axes reach an app that uses SDL's mapping database.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ControllerMapping {

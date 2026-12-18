@@ -143,6 +143,9 @@ pub struct Device {
     /// The IR receiver (rc-core), for remotes when the remotes field group is in scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ir: Option<Value<IrReceiver>>,
+    /// Stick rest positions against the deadzone (opt-in: `ProbeOptions::drift_sample`), for pads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drift: Option<Value<Vec<crate::depth::StickRest>>>,
     /// Quirk-pack entries that applied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quirks: Vec<AppliedQuirk>,
