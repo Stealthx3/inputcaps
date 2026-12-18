@@ -93,9 +93,12 @@ fn sandbox(root: &SystemRoot, now: u64) -> Value<Sandbox> {
         SystemRoot::Fixture(f) => f.manifest().sandbox.snap,
     };
     if snap {
-        let (connected, missing) = crate::sandbox::snap(root);
+        // Plugs are filled in by sandbox::finish once the evdev layer has run.
         return Value::inferred(
-            Sandbox::Snap { connected, missing },
+            Sandbox::Snap {
+                connected: vec![],
+                missing: vec![],
+            },
             prov(
                 LayerKind::Environment,
                 Source::derived("SNAP_NAME and the sockets, devices and files the snap can reach"),

@@ -1332,6 +1332,13 @@
         "required": {
           "description": "Whether input is unusable without it (as opposed to a layer reported as unknown).",
           "type": "boolean"
+        },
+        "hides": {
+          "description": "Devices whose nodes it hides from the app (found in sysfs, refused or absent in\n`/dev/input`).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeviceId"
+          }
         }
       },
       "required": [

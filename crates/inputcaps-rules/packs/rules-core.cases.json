@@ -26,6 +26,50 @@
       ]
     },
     {
+      "name": "old flatpak without devices",
+      "facts": {
+        "g.sandbox.kind": "flatpak",
+        "g.sandbox.missing": [
+          "--device=all"
+        ]
+      },
+      "fires": [
+        "SANDBOX_NO_INPUT_DEVICES"
+      ],
+      "silent": [
+        "SANDBOX_NO_GAMEPADS"
+      ]
+    },
+    {
+      "name": "snap without joystick",
+      "facts": {
+        "g.sandbox.kind": "snap",
+        "g.sandbox.missing": [
+          "joystick",
+          "raw-input"
+        ]
+      },
+      "fires": [
+        "SANDBOX_NO_GAMEPADS"
+      ],
+      "silent": [
+        "SANDBOX_NO_INPUT_DEVICES"
+      ]
+    },
+    {
+      "name": "snap with joystick, without raw-input",
+      "facts": {
+        "g.sandbox.kind": "snap",
+        "g.sandbox.missing": [
+          "raw-input"
+        ]
+      },
+      "silent": [
+        "SANDBOX_NO_GAMEPADS",
+        "SANDBOX_NO_INPUT_DEVICES"
+      ]
+    },
+    {
       "name": "pad and readable Steam shadow",
       "facts": {
         "d.pad": true,

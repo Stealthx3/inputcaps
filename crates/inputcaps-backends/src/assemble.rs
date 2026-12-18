@@ -238,6 +238,13 @@ fn access(dump: Option<&NodeDump>) -> Availability {
             reason: UnknownReason::Timeout,
             detail: Some("the evdev layer's deadline passed before this node".into()),
         },
+        Some("sandbox_denied") => Availability::Unknown {
+            reason: UnknownReason::NotGranted,
+            detail: Some(
+                "file permissions allow reading but the sandbox refuses the open (a Snap plug is missing)"
+                    .into(),
+            ),
+        },
         Some("not_visible") => Availability::Unknown {
             reason: UnknownReason::NotGranted,
             detail: Some("the sandbox hides /dev/input".into()),

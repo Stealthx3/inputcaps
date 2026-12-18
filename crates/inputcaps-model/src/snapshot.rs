@@ -249,6 +249,10 @@ pub struct PermissionGap {
     pub fix: String,
     /// Whether input is unusable without it (as opposed to a layer reported as unknown).
     pub required: bool,
+    /// Devices whose nodes it hides from the app (found in sysfs, refused or absent in
+    /// `/dev/input`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hides: Vec<crate::device::DeviceId>,
 }
 
 /// Software that can sit between a device and the app.

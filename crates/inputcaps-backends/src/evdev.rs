@@ -69,6 +69,13 @@ pub fn read_node(path: &str, abs_axes: &[u32], repeat: bool) -> NodeDump {
         Ok(f) => f,
         Err(e) => {
             out.open = match e.kind() {
+                // File permissions allow the read but the open is refused: a security module
+                // (a strict Snap's AppArmor profile) stands in the way, not the seat.
+                std::io::ErrorKind::PermissionDenied
+                    if nix::unistd::access(path, nix::unistd::AccessFlags::R_OK).is_ok() =>
+                {
+                    "sandbox_denied".into()
+                }
                 std::io::ErrorKind::PermissionDenied => "permission_denied".into(),
                 std::io::ErrorKind::NotFound => "not_found".into(),
                 k => format!("error: {k}"),

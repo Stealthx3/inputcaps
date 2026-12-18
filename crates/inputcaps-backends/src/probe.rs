@@ -456,6 +456,15 @@ pub(crate) fn probe_inner(
         devices,
         findings: vec![],
     };
+    // A snap's plugs and what each sandbox gap hides need the assembled devices.
+    let snap_name = match root {
+        SystemRoot::Live => std::env::var("SNAP_INSTANCE_NAME")
+            .or_else(|_| std::env::var("SNAP_NAME"))
+            .ok(),
+        SystemRoot::Fixture(_) => None,
+    };
+    crate::sandbox::finish(&mut snap, snap_name.as_deref());
+
     // Diagnostics run on the full snapshot, before redaction (rules compare names and ids).
     if scope.fields.includes(&FieldGroup::Findings) {
         inputcaps_rules::analyze(&mut snap, &crate::depth::rules(root, opts));

@@ -8,9 +8,19 @@
       "scope": "system",
       "description": "The Flatpak sandbox doesn't expose input device nodes, so the app sees no pads, keyboards or remotes through evdev or SDL.",
       "when": {
-        "contains": [
-          "g.sandbox.missing",
-          "--device=input"
+        "any": [
+          {
+            "contains": [
+              "g.sandbox.missing",
+              "--device=input"
+            ]
+          },
+          {
+            "contains": [
+              "g.sandbox.missing",
+              "--device=all"
+            ]
+          }
         ]
       },
       "evidence": [
@@ -18,7 +28,27 @@
         "g.sandbox.missing"
       ],
       "hint": {
-        "generic": "Grant input devices: flatpak override --user --device=input <app-id> (Flatpak 1.15.6 or later; older versions need --device=all)."
+        "generic": "Grant input devices: flatpak override --user --device=input <app-id> (Flatpak 1.15.6 or later; older versions need --device=all). The sandbox's missing list names the app and the exact flag."
+      }
+    },
+    {
+      "code": "SANDBOX_NO_GAMEPADS",
+      "severity": "error",
+      "layer": "environment",
+      "scope": "system",
+      "description": "The snap's joystick plug isn't connected, so its AppArmor profile refuses the pads' event nodes even though the seat grants them: the app sees no pads through evdev or SDL.",
+      "when": {
+        "contains": [
+          "g.sandbox.missing",
+          "joystick"
+        ]
+      },
+      "evidence": [
+        "g.sandbox.kind",
+        "g.sandbox.missing"
+      ],
+      "hint": {
+        "generic": "Connect the plug: snap connect <snap>:joystick (packagers: plugs: [joystick] in snapcraft.yaml; it auto-connects in most stores). The sandbox's missing list names the snap."
       }
     },
     {

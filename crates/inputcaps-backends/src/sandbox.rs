@@ -7,18 +7,36 @@
 //!
 //! - Flatpak: read from `/.flatpak-info` (`[Context]` devices and the `[System Bus Policy]`).
 //!   Input nodes need `--device=input` (Flatpak 1.15.6 and later) or `--device=all`.
-//! - Snap: a library can't run `snapctl`, so connected plugs (`joystick`, `raw-input`,
-//!   `hardware-observe`) are inferred from what the snap can reach; that inference is phase 6's
-//!   permission reporting. Until then a snap reports no plugs either way.
+//!   Flatpak before 1.15.6 has no `input` device class, so the fix there is `--device=all`
+//!   (the version comes from `[Instance] flatpak-version`).
+//! - Snap: a library can't run `snapctl`, so plugs are inferred from what the snap can reach,
+//!   after the evdev layer ran ([`finish`]). A node whose file permissions allow reading but
+//!   whose open is refused was refused by the snap's AppArmor profile: `joystick` for a pad's
+//!   node, `raw-input` for any other. A node that opens shows the plug is connected.
+//! - Either way, each gap that hides nodes lists the devices it hides.
 
-use inputcaps_model::{LayerKind, PermissionGap};
+use inputcaps_model::{
+    Availability, DeviceClass, DeviceId, LayerKind, NodeKind, NodeRole, PermissionGap, Sandbox,
+    Snapshot, UnknownReason,
+};
 
-use crate::root::SystemRoot;
+/// The first Flatpak with `--device=input`.
+const FLATPAK_DEVICE_INPUT: (u32, u32, u32) = (1, 15, 6);
+
+fn version(v: &str) -> Option<(u32, u32, u32)> {
+    let mut it = v.trim().split('.').map(|x| x.parse::<u32>().ok());
+    Some((
+        it.next()??,
+        it.next().flatten().unwrap_or(0),
+        it.next().flatten().unwrap_or(0),
+    ))
+}
 
 /// Granted permission lines and missing permissions of a Flatpak app.
 pub(crate) fn flatpak(info: &str) -> (Vec<String>, Vec<PermissionGap>) {
     let mut section = "";
     let mut app = "<app-id>".to_string();
+    let mut flatpak_version = None;
     let mut devices: Vec<String> = vec![];
     let mut system_bus: Vec<String> = vec![];
     let mut granted = vec![];
@@ -28,6 +46,7 @@ pub(crate) fn flatpak(info: &str) -> (Vec<String>, Vec<PermissionGap>) {
             section = match s {
                 "Application" => "app",
                 "Context" => "context",
+                "Instance" => "instance",
                 "System Bus Policy" => "system-bus",
                 _ => "",
             };
@@ -45,6 +64,7 @@ pub(crate) fn flatpak(info: &str) -> (Vec<String>, Vec<PermissionGap>) {
         };
         match (section, k.trim()) {
             ("app", "name") => app = v.trim().to_string(),
+            ("instance", "flatpak-version") => flatpak_version = version(v),
             ("context", "devices") => {
                 devices = list();
                 granted.push(t.to_string());
@@ -61,11 +81,23 @@ pub(crate) fn flatpak(info: &str) -> (Vec<String>, Vec<PermissionGap>) {
         |arg: &str| format!("flatpak override --user {arg} {app} (packagers: finish-args {arg})");
     let mut missing = vec![];
     if !has(&devices, "input") && !has(&devices, "all") {
+        // Unknown version: assume a current Flatpak.
+        let old = flatpak_version.is_some_and(|v| v < FLATPAK_DEVICE_INPUT);
+        let arg = if old {
+            "--device=all"
+        } else {
+            "--device=input"
+        };
+        let mut f = fix(arg);
+        if !old {
+            f.push_str("; Flatpak before 1.15.6 needs --device=all");
+        }
         missing.push(PermissionGap {
-            permission: "--device=input".into(),
+            permission: arg.into(),
             layers: vec![LayerKind::Nodes, LayerKind::Seat],
-            fix: fix("--device=input"),
+            fix: f,
             required: true,
+            hides: vec![],
         });
     }
     if !system_bus
@@ -77,14 +109,108 @@ pub(crate) fn flatpak(info: &str) -> (Vec<String>, Vec<PermissionGap>) {
             layers: vec![LayerKind::Remapper],
             fix: fix("--system-talk-name=org.shadowblip.InputPlumber"),
             required: false,
+            hides: vec![],
         });
     }
     (granted, missing)
 }
 
-/// Inferred connected plugs and missing plugs of a Snap app (phase 6; nothing yet).
-pub(crate) fn snap(_root: &SystemRoot) -> (Vec<String>, Vec<PermissionGap>) {
-    (vec![], vec![])
+fn is_pad(c: Option<&DeviceClass>) -> bool {
+    matches!(c, Some(DeviceClass::Gamepad | DeviceClass::Joystick))
+}
+
+/// A device's primary event node access, when the evdev layer checked it.
+fn primary_access(d: &inputcaps_model::Device) -> Option<&Availability> {
+    d.nodes
+        .iter()
+        .find(|n| n.kind == NodeKind::Evdev && n.role == NodeRole::Primary)
+        .map(|n| &n.access)
+}
+
+fn not_granted(a: Option<&Availability>) -> bool {
+    matches!(
+        a,
+        Some(Availability::Unknown {
+            reason: UnknownReason::NotGranted,
+            ..
+        })
+    )
+}
+
+/// Completes the sandbox after the devices are assembled: a snap's plugs (inferred from which
+/// nodes opened and which the profile refused) and, for every gap that hides nodes, the devices
+/// it hides. `snap_name` names the snap in the fix (`SNAP_INSTANCE_NAME`), when known.
+pub(crate) fn finish(snap: &mut Snapshot, snap_name: Option<&str>) {
+    let devices: Vec<(DeviceId, bool, Option<Availability>)> = snap
+        .devices
+        .iter()
+        .map(|d| {
+            (
+                d.id.clone(),
+                is_pad(d.class.known()),
+                primary_access(d).cloned(),
+            )
+        })
+        .collect();
+    let Some(env) = snap.environment.as_mut() else {
+        return;
+    };
+    let Some(sb) = env.sandbox.known_mut() else {
+        return;
+    };
+    match sb {
+        Sandbox::None => {}
+        Sandbox::Flatpak { missing, .. } => {
+            for g in missing
+                .iter_mut()
+                .filter(|g| g.layers.contains(&LayerKind::Nodes))
+            {
+                g.hides = devices
+                    .iter()
+                    .filter(|(_, _, a)| not_granted(a.as_ref()))
+                    .map(|(id, ..)| id.clone())
+                    .collect();
+            }
+        }
+        Sandbox::Snap { connected, missing } => {
+            let name = snap_name.unwrap_or("<snap>");
+            let opened = |pad: bool| {
+                devices
+                    .iter()
+                    .any(|(_, p, a)| *p == pad && matches!(a, Some(Availability::Read)))
+            };
+            let refused = |pad: bool| -> Vec<DeviceId> {
+                devices
+                    .iter()
+                    .filter(|(_, p, a)| *p == pad && not_granted(a.as_ref()))
+                    .map(|(id, ..)| id.clone())
+                    .collect()
+            };
+            // raw-input reaches every event node; joystick only the pads'.
+            if opened(false) {
+                connected.push("raw-input".into());
+            } else if opened(true) {
+                connected.push("joystick".into());
+            }
+            let gap = |plug: &str, required: bool, hides: Vec<DeviceId>| PermissionGap {
+                permission: plug.into(),
+                layers: vec![LayerKind::Nodes],
+                fix: format!(
+                    "snap connect {name}:{plug} (packagers: plugs: [{plug}] in snapcraft.yaml)"
+                ),
+                required,
+                hides,
+            };
+            let pads = refused(true);
+            if !pads.is_empty() {
+                missing.push(gap("joystick", true, pads));
+            }
+            let others = refused(false);
+            if !others.is_empty() {
+                missing.push(gap("raw-input", false, others));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -106,10 +232,74 @@ mod tests {
         );
         assert!(m[0].required && !m[1].required);
         assert!(m[0].fix.contains("org.example.Launcher"));
+        assert!(m[0].fix.contains("before 1.15.6 needs --device=all"));
         assert!(m[0].layers.contains(&LayerKind::Nodes));
         let input = "[Application]\nname=a.b\n[Context]\ndevices=dri;input;\n[System Bus Policy]\norg.shadowblip.InputPlumber=talk\n";
         assert!(flatpak(input).1.is_empty());
         let all = "[Application]\nname=a.b\n[Context]\ndevices=all;\n";
         assert_eq!(flatpak(all).1.len(), 1);
+    }
+
+    #[test]
+    fn old_flatpak_needs_device_all() {
+        let old = "[Application]\nname=a.b\n[Instance]\nflatpak-version=1.14.10\n[Context]\ndevices=dri;\n";
+        let m = flatpak(old).1;
+        assert_eq!(m[0].permission, "--device=all");
+        assert!(!m[0].fix.contains("before 1.15.6"));
+        let new = "[Application]\nname=a.b\n[Instance]\nflatpak-version=1.16.1\n[Context]\ndevices=dri;\n";
+        assert_eq!(flatpak(new).1[0].permission, "--device=input");
+        assert_eq!(version("1.15.6"), Some((1, 15, 6)));
+        assert_eq!(version("2"), Some((2, 0, 0)));
+        assert_eq!(version("x"), None);
+    }
+
+    #[test]
+    fn snap_plugs_from_refused_nodes() {
+        use inputcaps_model::{ProbeScope, Value};
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/lab-sim");
+        let root = crate::SystemRoot::fixture(dir).unwrap();
+        let mut s = crate::probe(&root, &ProbeScope::everything());
+        let refuse = |s: &mut Snapshot, pad: bool| {
+            for d in s
+                .devices
+                .iter_mut()
+                .filter(|d| is_pad(d.class.known()) == pad)
+            {
+                for n in d.nodes.iter_mut().filter(|n| n.role == NodeRole::Primary) {
+                    n.access = Availability::Unknown {
+                        reason: UnknownReason::NotGranted,
+                        detail: None,
+                    };
+                }
+            }
+        };
+        s.environment.as_mut().unwrap().sandbox = Value::inferred(
+            Sandbox::Snap {
+                connected: vec![],
+                missing: vec![],
+            },
+            inputcaps_model::Provenance {
+                layer: LayerKind::Environment,
+                source: inputcaps_model::Source::derived("test"),
+                read_at_ms: 0,
+            },
+        );
+        refuse(&mut s, true);
+        finish(&mut s, Some("probe-app"));
+        let Some(Sandbox::Snap { connected, missing }) =
+            s.environment.as_ref().unwrap().sandbox.known()
+        else {
+            panic!("not a snap")
+        };
+        assert_eq!(connected, &["raw-input"]);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].permission, "joystick");
+        assert!(missing[0].required && !missing[0].hides.is_empty());
+        assert!(
+            missing[0]
+                .fix
+                .starts_with("snap connect probe-app:joystick")
+        );
     }
 }
