@@ -13,9 +13,9 @@ IceCaps, the combined library. Linux 1.0 first; Windows as 1.1.
 
 ## Settled (do not reopen without the owner)
 
-- Rust core with a cbindgen C header; MIT OR Apache-2.0. Copied AudioCaps files keep their
-  LGPL-2.1-or-later SPDX header plus a provenance line until the owner decides their licence here
-  (sitting-queue row 42); new files are `MIT OR Apache-2.0`. Never mislabel either.
+- Rust core with a cbindgen C header; MIT OR Apache-2.0 throughout. Files copied from AudioCaps
+  were relicensed `MIT OR Apache-2.0` by their copyright holder (owner, 18 Dec, sitting-queue row
+  42) and keep their provenance line plus the relicensing note; `gate.sh` checks both.
 - Its own thin evdev layer plus an SDL mapping-database parser. No libevdev or SDL linked.
 - Distinct names so the three libraries load in one process: C prefix `inc_`, `libinputcaps.so.1`,
   `inputcaps.h`, schema `inputcaps-snapshot-v1`, data paths `/usr/share/inputcaps/`, `/etc/inputcaps/`.
