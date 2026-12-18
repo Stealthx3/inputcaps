@@ -368,6 +368,26 @@ impl Runtime {
             scope.clone(),
             opts.clone(),
             self.shared.clone(),
+            false,
+            Box::new(deliver),
+        )
+    }
+
+    /// Like [`Runtime::watch`], but the first delivery is the starting snapshot, with every
+    /// device in `added` and `from_generation` 0. An app that starts from the watch's own
+    /// first probe can't miss a change between a separate probe and the watch.
+    pub fn watch_with_initial(
+        &self,
+        scope: &ProbeScope,
+        opts: &ProbeOptions,
+        deliver: impl FnMut(crate::watch::Update) + Send + 'static,
+    ) -> std::io::Result<crate::watch::Watch> {
+        crate::watch::Watch::start(
+            self.root.clone(),
+            scope.clone(),
+            opts.clone(),
+            self.shared.clone(),
+            true,
             Box::new(deliver),
         )
     }

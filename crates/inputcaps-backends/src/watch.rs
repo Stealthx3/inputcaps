@@ -53,6 +53,7 @@ impl Watch {
         scope: ProbeScope,
         opts: ProbeOptions,
         shared: Arc<Shared>,
+        initial: bool,
         mut deliver: Box<dyn FnMut(Update) + Send>,
     ) -> std::io::Result<Self> {
         if !matches!(root, SystemRoot::Live) {
@@ -76,6 +77,21 @@ impl Watch {
                     s.generation = shared.next_generation();
                     shared.publish(s)
                 };
+                if initial {
+                    // The first delivery is the starting state: every device added.
+                    let diff = SnapshotDiff {
+                        from_generation: 0,
+                        to_generation: last.generation,
+                        added: last.devices.iter().map(|d| d.id.clone()).collect(),
+                        system_changed: true,
+                        ..SnapshotDiff::default()
+                    };
+                    deliver(Update {
+                        snapshot: last.clone(),
+                        diff,
+                        latency: Duration::ZERO,
+                    });
+                }
                 let mut first: Option<Instant> = None;
                 let mut quiet_since = Instant::now();
                 while !thread_stop.load(Ordering::SeqCst) {
