@@ -126,8 +126,9 @@ cmd_flatpak() {
 }
 
 cmd_setup-snap() {
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq snapd python3 >/dev/null
-  # simdev.py needs uinput and uhid; Ubuntu's generic kernel has both as modules.
+  # simdev.py needs uinput and uhid; Ubuntu keeps uhid in linux-modules-extra.
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq snapd python3 \
+    "linux-modules-extra-$(uname -r)" >/dev/null
   sudo modprobe uinput; sudo modprobe uhid
   sudo usermod -aG input "$(id -un)"
   sudo systemctl enable --now snapd.socket snapd.apparmor >/dev/null 2>&1 || true
@@ -175,11 +176,12 @@ PY
   sleep 1; denials "$t0" > "$W/snap-full.denials"
   unsims
   expect snaphost 's["sandbox"] == "none" and s["pads_read"] >= 1 and s["others_read"] >= 1' "baseline: pad and keyboard readable"
-  expect snap-none 's["sandbox"] == "snap" and s["missing"].get("joystick", 0) >= 1' "joystick missing, hiding the pad"
+  expect snap-none 's["sandbox"] == "snap" and s["missing"].get("joystick", 0) == s["devices"] >= 2' "joystick missing, hiding every device (sysfs refused too)"
   expect snap-none '"SANDBOX_NO_GAMEPADS" in s["findings"] and s["pads_read"] == 0' "SANDBOX_NO_GAMEPADS; the pad unreadable"
-  expect snap-none 's["missing"].get("raw-input", 0) >= 1' "raw-input missing, hiding the keyboard"
-  expect snap-joystick '"joystick" not in s["missing"] and s["pads_read"] >= 1' "joystick shows the pad"
-  expect snap-joystick '"SANDBOX_NO_GAMEPADS" not in s["findings"] and "raw-input" in s["missing"]' "no pad finding; raw-input still missing"
+  expect snap-none '"NODE_NO_ACCESS" not in s["findings"] and s["nodes"] == ["unknown:not_granted"]' "refused nodes are not_granted, not blamed on the seat"
+  expect snap-joystick '"joystick" not in s["missing"] and s["pads_read"] >= 1 and "joystick" in s["granted"]' "joystick shows the pad"
+  expect snap-joystick '"SANDBOX_NO_GAMEPADS" not in s["findings"] and s["missing"].get("raw-input", 0) >= 1' "no pad finding; raw-input missing, hiding the keyboard"
+  expect snap-joystick '"NODE_NO_ACCESS" not in s["findings"]' "no seat finding for the keyboard"
   expect snap-full 'not s["missing"] and s["others_read"] >= 1 and "raw-input" in s["granted"]' "every plug: nothing missing, raw-input inferred"
   expect snap-full 's["devices"] == json.load(open(sys.argv[1].replace("snap-full", "snaphost")))["devices"]' "every plug: the same devices as the host"
   echo "== snap-none denials"; cat "$W/snap-none.denials"

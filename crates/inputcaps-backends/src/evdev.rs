@@ -71,9 +71,7 @@ pub fn read_node(path: &str, abs_axes: &[u32], repeat: bool) -> NodeDump {
             out.open = match e.kind() {
                 // File permissions allow the read but the open is refused: a security module
                 // (a strict Snap's AppArmor profile) stands in the way, not the seat.
-                std::io::ErrorKind::PermissionDenied
-                    if nix::unistd::access(path, nix::unistd::AccessFlags::R_OK).is_ok() =>
-                {
+                std::io::ErrorKind::PermissionDenied if dac_allows_read(path) => {
                     "sandbox_denied".into()
                 }
                 std::io::ErrorKind::PermissionDenied => "permission_denied".into(),
@@ -232,11 +230,133 @@ pub fn dump_all() -> EvdevDump {
     out
 }
 
+/// Whether the file permissions (mode bits and POSIX ACL, the way the kernel checks them) let
+/// this process read `path`. A strict Snap's AppArmor profile refuses `open` and `access(2)` on a
+/// node the seat grants, but not `stat` or reading the ACL, so this tells the two apart.
+pub fn dac_allows_read(path: &str) -> bool {
+    use nix::unistd::{getegid, geteuid, getgroups};
+    let Ok(st) = nix::sys::stat::stat(path) else {
+        return false;
+    };
+    let uid = geteuid().as_raw();
+    let mut groups: Vec<u32> = getgroups()
+        .unwrap_or_default()
+        .iter()
+        .map(|g| g.as_raw())
+        .collect();
+    groups.push(getegid().as_raw());
+    let acl = read_acl(path);
+    dac_read(
+        st.st_mode,
+        st.st_uid,
+        st.st_gid,
+        uid,
+        &groups,
+        acl.as_deref(),
+    )
+}
+
+/// `system.posix_acl_access` as (tag, perm, id) entries, when the node has one.
+fn read_acl(path: &str) -> Option<Vec<(u16, u16, u32)>> {
+    let c = std::ffi::CString::new(path).ok()?;
+    let name = c"system.posix_acl_access";
+    let mut buf = [0u8; 512];
+    // SAFETY: `c` and `name` are NUL-terminated; `buf` is writable for its full length.
+    let n = unsafe {
+        nix::libc::getxattr(
+            c.as_ptr(),
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    let n = usize::try_from(n).ok()?;
+    parse_acl(buf.get(..n)?)
+}
+
+fn parse_acl(b: &[u8]) -> Option<Vec<(u16, u16, u32)>> {
+    // Version 2 header, then 8-byte entries: tag u16, perm u16, id u32 (little-endian).
+    let (head, rest) = b.split_first_chunk::<4>()?;
+    if u32::from_le_bytes(*head) != 2 {
+        return None;
+    }
+    let (entries, _) = rest.as_chunks::<8>();
+    Some(
+        entries
+            .iter()
+            .map(|e| {
+                (
+                    u16::from_le_bytes([e[0], e[1]]),
+                    u16::from_le_bytes([e[2], e[3]]),
+                    u32::from_le_bytes([e[4], e[5], e[6], e[7]]),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The kernel's read-permission check (owner, named users, groups, other; the ACL mask limits
+/// named users and every group).
+fn dac_read(
+    mode: u32,
+    owner: u32,
+    group: u32,
+    uid: u32,
+    groups: &[u32],
+    acl: Option<&[(u16, u16, u32)]>,
+) -> bool {
+    const USER: u16 = 0x02;
+    const GROUP: u16 = 0x08;
+    const MASK: u16 = 0x10;
+    const R: u16 = 4;
+    if uid == 0 {
+        return true;
+    }
+    if uid == owner {
+        return mode & 0o400 != 0;
+    }
+    let Some(acl) = acl else {
+        if groups.contains(&group) {
+            return mode & 0o040 != 0;
+        }
+        return mode & 0o004 != 0;
+    };
+    let mask = acl.iter().find(|e| e.0 == MASK).map_or(0o7, |e| e.1);
+    if let Some(e) = acl.iter().find(|e| e.0 == USER && e.2 == uid) {
+        return e.1 & mask & R != 0;
+    }
+    // The owning group's bits sit in the mode's group bits only when there is no mask; with an
+    // ACL the group class is the GROUP_OBJ entry, masked.
+    let group_obj = acl
+        .iter()
+        .find(|e| e.0 == 0x04)
+        .map_or((mode >> 3) as u16 & 0o7, |e| e.1);
+    let mut matched = false;
+    if groups.contains(&group) {
+        matched = true;
+        if group_obj & mask & R != 0 {
+            return true;
+        }
+    }
+    for e in acl.iter().filter(|e| e.0 == GROUP && groups.contains(&e.2)) {
+        matched = true;
+        if e.1 & mask & R != 0 {
+            return true;
+        }
+    }
+    if matched {
+        return false;
+    }
+    mode & 0o004 != 0
+}
+
 /// Whether this process may open `path` for reading, without opening it (`access(2)`).
 pub fn check_access(path: &str) -> NodeDump {
     use nix::unistd::{AccessFlags, access};
     let open = match access(path, AccessFlags::R_OK) {
         Ok(()) => "ok".into(),
+        // AppArmor refuses access(2) too, so the file permissions are evaluated by hand.
+        Err(nix::errno::Errno::EACCES) if dac_allows_read(path) => "sandbox_denied".into(),
         Err(nix::errno::Errno::EACCES) | Err(nix::errno::Errno::EPERM) => {
             "permission_denied".into()
         }
@@ -252,6 +372,40 @@ pub fn check_access(path: &str) -> NodeDump {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dac_read_follows_the_kernel() {
+        // crw-rw---- root:input, user 1000 in input (999).
+        assert!(dac_read(0o20660, 0, 999, 1000, &[1000, 999], None));
+        assert!(!dac_read(0o20660, 0, 999, 1000, &[1000], None));
+        // uaccess: user:1000:rw- with mask rw-.
+        let acl = [
+            (0x01, 6, u32::MAX),
+            (0x02, 6, 1000),
+            (0x04, 6, u32::MAX),
+            (0x10, 6, u32::MAX),
+            (0x20, 0, u32::MAX),
+        ];
+        assert!(dac_read(0o20660, 0, 999, 1000, &[1000], Some(&acl)));
+        assert!(!dac_read(0o20660, 0, 999, 1001, &[1001], Some(&acl)));
+        // A mask without read hides the named user's read.
+        let masked = [
+            (0x01, 6, u32::MAX),
+            (0x02, 6, 1000),
+            (0x04, 6, u32::MAX),
+            (0x10, 2, u32::MAX),
+            (0x20, 0, u32::MAX),
+        ];
+        assert!(!dac_read(0o20660, 0, 999, 1000, &[1000], Some(&masked)));
+        let mut raw = 2u32.to_le_bytes().to_vec();
+        for (t, p, i) in acl {
+            raw.extend_from_slice(&u16::to_le_bytes(t));
+            raw.extend_from_slice(&u16::to_le_bytes(p));
+            raw.extend_from_slice(&u32::to_le_bytes(i));
+        }
+        assert_eq!(parse_acl(&raw).unwrap(), acl);
+        assert!(parse_acl(&[1, 0, 0, 0]).is_none());
+    }
 
     #[test]
     fn refuses_anything_but_event_nodes() {

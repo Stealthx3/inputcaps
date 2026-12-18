@@ -10,14 +10,18 @@
 //!   Flatpak before 1.15.6 has no `input` device class, so the fix there is `--device=all`
 //!   (the version comes from `[Instance] flatpak-version`).
 //! - Snap: a library can't run `snapctl`, so plugs are inferred from what the snap can reach,
-//!   after the evdev layer ran ([`finish`]). A node whose file permissions allow reading but
-//!   whose open is refused was refused by the snap's AppArmor profile: `joystick` for a pad's
-//!   node, `raw-input` for any other. A node that opens shows the plug is connected.
+//!   after the evdev layer ran ([`finish`]). A node whose file permissions (mode and ACL) allow
+//!   reading but whose open is refused was refused by the snap's AppArmor profile: `joystick` for
+//!   a pad's node, `raw-input` for any other. Without `joystick` the profile also refuses the input
+//!   devices' udev data and sysfs attributes; when no device's class can be read, every refused
+//!   device is counted under `joystick` (connecting it shows which devices are pads). An open pad
+//!   node shows `joystick`; every node opening shows `raw-input` (joystick alone opens some
+//!   non-pad nodes as well).
 //! - Either way, each gap that hides nodes lists the devices it hides.
 
 use inputcaps_model::{
-    Availability, DeviceClass, DeviceId, LayerKind, NodeKind, NodeRole, PermissionGap, Sandbox,
-    Snapshot, UnknownReason,
+    Availability, Confidence, DeviceClass, DeviceId, LayerKind, NodeKind, NodeRole, PermissionGap,
+    Sandbox, Snapshot, UnknownReason, Value,
 };
 
 /// The first Flatpak with `--device=input`.
@@ -141,15 +145,27 @@ fn not_granted(a: Option<&Availability>) -> bool {
 /// nodes opened and which the profile refused) and, for every gap that hides nodes, the devices
 /// it hides. `snap_name` names the snap in the fix (`SNAP_INSTANCE_NAME`), when known.
 pub(crate) fn finish(snap: &mut Snapshot, snap_name: Option<&str>) {
-    let devices: Vec<(DeviceId, bool, Option<Availability>)> = snap
+    // Without `joystick` a snap can read no input device's udev data or sysfs attributes, so no
+    // class is known beyond `other` from bits; then every device counts as unread.
+    let classes_read = snap.devices.iter().any(|d| {
+        matches!(
+            &d.class,
+            Value::Known { value, confidence, .. }
+                if *confidence == Confidence::Measured || *value != DeviceClass::Other
+        )
+    });
+    let devices: Vec<(DeviceId, Kind, Option<Availability>)> = snap
         .devices
         .iter()
         .map(|d| {
-            (
-                d.id.clone(),
-                is_pad(d.class.known()),
-                primary_access(d).cloned(),
-            )
+            let kind = if !classes_read {
+                Kind::Unread
+            } else if is_pad(d.class.known()) {
+                Kind::Pad
+            } else {
+                Kind::Other
+            };
+            (d.id.clone(), kind, primary_access(d).cloned())
         })
         .collect();
     let Some(env) = snap.environment.as_mut() else {
@@ -158,6 +174,13 @@ pub(crate) fn finish(snap: &mut Snapshot, snap_name: Option<&str>) {
     let Some(sb) = env.sandbox.known_mut() else {
         return;
     };
+    let refused = |kinds: &[Kind]| -> Vec<DeviceId> {
+        devices
+            .iter()
+            .filter(|(_, k, a)| kinds.contains(k) && not_granted(a.as_ref()))
+            .map(|(id, ..)| id.clone())
+            .collect()
+    };
     match sb {
         Sandbox::None => {}
         Sandbox::Flatpak { missing, .. } => {
@@ -165,52 +188,53 @@ pub(crate) fn finish(snap: &mut Snapshot, snap_name: Option<&str>) {
                 .iter_mut()
                 .filter(|g| g.layers.contains(&LayerKind::Nodes))
             {
-                g.hides = devices
-                    .iter()
-                    .filter(|(_, _, a)| not_granted(a.as_ref()))
-                    .map(|(id, ..)| id.clone())
-                    .collect();
+                g.hides = refused(&[Kind::Pad, Kind::Other, Kind::Unread]);
             }
         }
         Sandbox::Snap { connected, missing } => {
             let name = snap_name.unwrap_or("<snap>");
-            let opened = |pad: bool| {
+            let opened = |kind: Kind| {
                 devices
                     .iter()
-                    .any(|(_, p, a)| *p == pad && matches!(a, Some(Availability::Read)))
+                    .any(|(_, k, a)| *k == kind && matches!(a, Some(Availability::Read)))
             };
-            let refused = |pad: bool| -> Vec<DeviceId> {
-                devices
-                    .iter()
-                    .filter(|(_, p, a)| *p == pad && not_granted(a.as_ref()))
-                    .map(|(id, ..)| id.clone())
-                    .collect()
-            };
-            // raw-input reaches every event node; joystick only the pads'.
-            if opened(false) {
+            // raw-input reaches every event node. joystick reaches the pads' and, as the lab
+            // showed, some others too, so raw-input is inferred only when none is refused.
+            if opened(Kind::Other) && refused(&[Kind::Other]).is_empty() {
                 connected.push("raw-input".into());
-            } else if opened(true) {
+            } else if opened(Kind::Pad) {
                 connected.push("joystick".into());
             }
             let gap = |plug: &str, required: bool, hides: Vec<DeviceId>| PermissionGap {
                 permission: plug.into(),
-                layers: vec![LayerKind::Nodes],
+                layers: vec![LayerKind::Device, LayerKind::Nodes],
                 fix: format!(
                     "snap connect {name}:{plug} (packagers: plugs: [{plug}] in snapcraft.yaml)"
                 ),
                 required,
                 hides,
             };
-            let pads = refused(true);
+            let pads = refused(&[Kind::Pad, Kind::Unread]);
             if !pads.is_empty() {
                 missing.push(gap("joystick", true, pads));
             }
-            let others = refused(false);
+            let others = refused(&[Kind::Other]);
             if !others.is_empty() {
                 missing.push(gap("raw-input", false, others));
             }
         }
     }
+}
+
+/// What the snap inference knows about a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// A gamepad or joystick.
+    Pad,
+    /// Anything else.
+    Other,
+    /// No device's class could be read (udev data and sysfs refused).
+    Unread,
 }
 
 #[cfg(test)]
@@ -255,7 +279,7 @@ mod tests {
 
     #[test]
     fn snap_plugs_from_refused_nodes() {
-        use inputcaps_model::{ProbeScope, Value};
+        use inputcaps_model::ProbeScope;
         let dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/lab-sim");
         let root = crate::SystemRoot::fixture(dir).unwrap();
