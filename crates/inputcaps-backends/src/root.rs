@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
 // Copied from AudioCaps main (commit 6f0fa63) crates/audiocaps-backends/src/root.rs;
 // /dev/input visibility instead of /dev/snd.
 //! [`SystemRoot`]: every reader takes paths relative to a root, either the live system (`/`) or a

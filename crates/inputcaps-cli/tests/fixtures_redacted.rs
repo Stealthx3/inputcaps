@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
 // Copied from AudioCaps main (commit 6f0fa63) crates/audiocaps-cli/tests/fixtures_redacted.rs;
 // renamed for InputCaps.
 //! Every committed fixture passes the redaction scan (no MAC or IP addresses, no serials).

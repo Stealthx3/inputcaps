@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
 // Copied from AudioCaps main (commit 6f0fa63) crates/audiocaps-backends/src/runtime.rs;
 // input backends and options; watches arrive with hotplug in phase 2.
 //! The runtime: one probe thread that owns every backend, runs the backends of a probe

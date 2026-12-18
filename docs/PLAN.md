@@ -95,8 +95,7 @@ from the network.
 
 **Licence.** MIT OR Apache-2.0. The copied AudioCaps files (LGPL-2.1-or-later upstream) are
 relicensed by their sole copyright holder; each keeps a provenance header naming its source.
-*[assumption]* The owner's confirmation of that relicensing is parked in the sitting queue; nothing
-is distributed before it.
+The owner confirmed this on 18 Dec (sitting-queue row 42, route b).
 
 ## 4. Lab
 
@@ -250,7 +249,7 @@ desktop guests.
 | Simulated hardware passes where real hardware fails | Testers report what the lab called fixed | Profiles from real public descriptors; limits documented; each beta finding becomes a profile or scenario |
 | Gates wait on sittings | Phases finish but don't merge | Section 7's batching and stacked branches |
 | Kernel driver behaviour differs by kernel version | A check fires on one kernel only | Quirks keyed by kernel version; the lab guest's kernel recorded in every capture |
-| Licence of the copied LGPL code | — | Relicensing by the sole holder, confirmed by the owner before anything is distributed |
+| Licence of the copied LGPL code | 18 Dec | Relicensed MIT OR Apache-2.0 by the sole holder (owner, route b); done |
 
 ## 9. What needs the owner
 

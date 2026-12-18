@@ -8,9 +8,9 @@ exclude = ["fuzz"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-# InputCaps is MIT OR Apache-2.0. Files copied from AudioCaps keep LGPL-2.1-or-later until the
-# owner decides their licence here (sitting-queue row 42); each says so in its SPDX header.
-license = "(MIT OR Apache-2.0) AND LGPL-2.1-or-later"
+# InputCaps is MIT OR Apache-2.0, the files copied from AudioCaps included: AudioCaps' copyright
+# holder relicensed them here (owner, 18 Dec; sitting-queue row 42). Each names its AudioCaps source.
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/Stealthx3/inputcaps"
 publish = false
 
