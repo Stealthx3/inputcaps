@@ -89,7 +89,12 @@ fn bits_class(d: &InputDev, gamepad_buttons: bool) -> DeviceClass {
         DeviceClass::Touchpad
     } else if props(1) && abs(0) {
         DeviceClass::Touchscreen
-    } else if key(0x110) && rel(0) {
+    } else if key(0x140) && abs(0) {
+        // BTN_TOOL_PEN with absolute X: a drawing tablet
+        DeviceClass::Tablet
+    } else if key(0x110) && (rel(0) || (abs(0) && abs(1) && !key(0x14a))) {
+        // BTN_LEFT with relative motion, or with absolute X/Y and no BTN_TOUCH: udev's
+        // input_id calls the absolute kind (virtual machines' tablets) a mouse too.
         DeviceClass::Mouse
     } else if (1..=88).filter(|k| key(*k)).count() >= 30 {
         DeviceClass::Keyboard

@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Test app for the sandbox release gate: the `inputcaps` CLI, libinputcaps.so.1 and the Python
+# example in the freedesktop runtime, with the minimum finish-args (none). The gate adds the
+# others per run with `flatpak run --device=...` and checks what each one shows.
+#
+# The gate builds without flatpak-builder (prebuilt binaries, `flatpak build-init/finish/export`);
+# this manifest is the equivalent for flatpak-builder users.
+app-id: io.github.stealthx3.InputCapsProbe
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: inputcaps
+finish-args: []
+modules:
+  - name: inputcaps
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 inputcaps /app/bin/inputcaps
+      - install -Dm755 libinputcaps.so /app/lib/libinputcaps.so.1
+      - install -Dm644 inputcaps.h /app/include/inputcaps.h
+      - install -Dm644 probe.py /app/share/inputcaps/probe.py
+    sources:
+      - type: file
+        path: ../../target/release/inputcaps
+      - type: file
+        path: ../../target/release/libinputcaps.so
+      - type: file
+        path: ../../include/inputcaps.h
+      - type: file
+        path: ../../examples/python/probe.py

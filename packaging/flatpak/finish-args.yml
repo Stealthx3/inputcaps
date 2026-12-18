@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# InputCaps permission template for Flatpak apps. Copy the finish-args your app needs into its
+# manifest. InputCaps never fails without one: it reports what the sandbox hides as `unknown`
+# (reason `not_granted`), lists the hidden devices, and names the missing permission with its fix
+# (environment.sandbox.missing; finding SANDBOX_NO_INPUT_DEVICES).
+#
+# Verified by scripts/gate-sandbox.sh (results in packaging/README.md).
+finish-args:
+  # Input device nodes (/dev/input): evdev, SDL and InputCaps' capability and access checks.
+  # Flatpak 1.15.6 or later. Without it the app sees no pads, keyboards or remotes through evdev.
+  - --device=input
+  # Older Flatpak has no `input` class: --device=all grants every device node instead. It is also
+  # what the CEC opt-in needs (/dev/cec*), so add it only if the app supports old Flatpak or CEC.
+  # - --device=all
+  # InputPlumber's D-Bus service (read only): which pads it manages. Optional; without it the
+  # Remapper layer still sees InputPlumber's virtual pads by name.
+  # - --system-talk-name=org.shadowblip.InputPlumber

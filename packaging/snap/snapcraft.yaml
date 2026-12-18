@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# InputCaps permission template for strict snaps. Copy the plugs your app needs. InputCaps never
+# fails without one: it reports what the confinement hides as `unknown` (reason `not_granted`),
+# lists the hidden devices, and names the missing plug with its `snap connect` fix
+# (environment.sandbox.missing; finding SANDBOX_NO_GAMEPADS).
+#
+# Verified by scripts/gate-sandbox.sh (results in packaging/README.md).
+name: inputcaps-probe
+base: core24
+version: '0.1'
+summary: InputCaps sandbox test
+description: The inputcaps CLI in a strict snap, for the InputCaps sandbox release gate.
+grade: devel
+confinement: strict
+
+apps:
+  inputcaps-probe:
+    command: bin/inputcaps
+    environment:
+      LD_LIBRARY_PATH: $SNAP/lib
+    plugs:
+      # Pads and joysticks: their event and js nodes, and their udev data. Required for pads.
+      - joystick
+      # Every other input node (keyboards, mice, remotes, touch). Optional: apps usually take
+      # keyboard and mouse input from the display server.
+      - raw-input
+      # sysfs device attributes beyond the input class (USB link speed, power_supply batteries).
+      - hardware-observe
+      # Other processes' names in /proc (Steam, InputPlumber, lircd: the Remapper layer).
+      - system-observe
+
+parts:
+  inputcaps:
+    plugin: rust
+    source: ../..
+    rust-cargo-parameters: [--package, inputcaps-cli]
