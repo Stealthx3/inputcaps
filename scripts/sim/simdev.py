@@ -108,11 +108,17 @@ def xbox():
     return Uinput("Microsoft Xbox Series S|X Controller", 0x045E, 0x0B12, 0x0509, keys=PAD_KEYS, abs_=PAD_ABS)
 
 
-def stick():
-    """A flight stick with a vendor and product SDL's database doesn't know (pid.codes test ids)."""
-    keys = tuple(range(0x120, 0x128))  # BTN_TRIGGER … BTN_BASE2: joystick buttons, no gamepad ones
-    abs_ = {ABS_X: (0, 1023, 0, 16), ABS_Y: (0, 1023, 0, 16), ABS_Z: (0, 255, 0, 0)}
-    return Uinput("Generic USB Flight Stick", 0x1209, 0x0003, 0x0100, keys=keys, abs_=abs_)
+def dpad():
+    """A d-pad-only gamepad (no sticks) with ids SDL's database doesn't know (pid.codes test ids): SDL
+    has no mapping and no standard layout to fall back on."""
+    abs_ = {ABS_HAT0X: (-1, 1, 0, 0), ABS_HAT0Y: (-1, 1, 0, 0)}
+    return Uinput("Generic USB D-pad Controller", 0x1209, 0x0003, 0x0100, keys=PAD_KEYS, abs_=abs_)
+
+
+def dsshadow():
+    """A uinput pad with the DualSense's vendor and product, as a remapper's mirror of it."""
+    return Uinput("Sony Interactive Entertainment DualSense Wireless Controller", 0x054C, 0x0CE6, 0x0100,
+                  keys=PAD_KEYS, abs_=PAD_ABS)
 
 
 def steam():
@@ -369,7 +375,7 @@ class EightBitDo(Uhid):
 
 BATTERY = [0x08]
 
-KINDS = {"xbox": xbox, "stick": stick, "steam": steam, "dualsense": DualSense, "switchpro": SwitchPro, "8bitdo": EightBitDo,
+KINDS = {"xbox": xbox, "dpad": dpad, "dsshadow": dsshadow, "steam": steam, "dualsense": DualSense, "switchpro": SwitchPro, "8bitdo": EightBitDo,
          "keyboard": keyboard, "mouse": mouse}
 
 

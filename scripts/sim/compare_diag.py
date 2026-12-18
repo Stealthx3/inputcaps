@@ -8,6 +8,10 @@ Devices are named by vendor:product (lowercase hex), so the check doesn't depend
   --clean VID:PID[,…]      no finding at all on those devices
   --shadow VID:PID=VID:PID the first device is linked as a shadow of the second
   --related CODE@VID:PID=VID:PID  the finding on the first device names the second as related
+  --shadow-each VID:PID=VID:PID   every device with the first ids is a shadow, each of a distinct
+                           device with the second ids
+  --none -                 no finding at all (device or system)
+  --reaches VID:PID        every input path of that device reaches the app (no blocking loss)
 Prints one line per check; exit 1 if any fails.
 Usage: compare_diag.py SNAPSHOT.json LABEL [checks…]
 """
@@ -72,6 +76,19 @@ def main(argv):
             linked = [d for d in by_ids.get(a, []) if (d.get("shadow_of") or {}).get("device") in src]
             check(bool(linked), f"{a} is a shadow of {b}"
                   + (f" ({linked[0]['shadow_of']['evidence']})" if linked else ""))
+        elif flag == "--shadow-each":
+            a, _, b = arg.partition("=")
+            src = {d["id"] for d in by_ids.get(b, [])}
+            targets = [(d.get("shadow_of") or {}).get("device") for d in by_ids.get(a, [])]
+            ok = len(targets) > 0 and all(t in src for t in targets) and len(set(targets)) == len(targets)
+            check(ok, f"each {a} is a shadow of a distinct {b} ({targets})")
+        elif flag == "--none":
+            codes = [(f["code"], f.get("device")) for f in findings]
+            check(not codes, "no finding at all" + (f" (got {codes})" if codes else ""))
+        elif flag == "--reaches":
+            ds = by_ids.get(arg, [])
+            states = [p["reaches_app"]["state"] for d in ds for p in d.get("paths", [])]
+            check(bool(states) and all(s == "read" for s in states), f"every path of {arg} reaches the app ({states})")
         elif flag == "--related":
             spec, _, b = arg.partition("=")
             code, _, vp = spec.partition("@")

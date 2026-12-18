@@ -52,9 +52,11 @@ IR (rc-loopback) and CEC (vivid) scenarios.
 
 ## Gate
 - `scripts/lab.sh run 'bash scripts/gate-diag.sh'` (phase 5): one scenario per check plus a clean one,
-  each compared by `scripts/sim/compare_diag.py` (devices named by vendor:product): Steam's virtual pad
-  beside the DualSense (duplicate), a flight stick SDL doesn't know, the Switch Pro on hid-generic, a
-  stand-in `inputplumber` process (grabbed, then the pad's nodes closed: hidden), a closed node with no
+  each compared by `scripts/sim/compare_diag.py` (devices named by vendor:product): a clean run with no
+  finding at all, Steam's virtual pad beside the DualSense (duplicate), two xbox pads with two Steam pads
+  (one-to-one links), a d-pad-only gamepad SDL doesn't know, the Switch Pro on hid-generic, a
+  stand-in `inputplumber` process with a uinput mirror of the DualSense (grabbed, then the DualSense's
+  nodes closed: hidden), a closed node with no
   remapper (seat), the DualSense at battery level 1, a full-speed USB HID mouse gadget on `dummy_hcd`
   (slow link; high speed is silent), rc-loopback with only `lirc` and lircd stopped, vivid's playback
   adapter with `--no-rc-passthrough`, a temporary `/.flatpak-info`, and `--drift` on a drifting xbox pad

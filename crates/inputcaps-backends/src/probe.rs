@@ -310,10 +310,15 @@ pub(crate) fn probe_inner(
         crate::drift::read(&mut devices, sample, now);
     }
     // The remapper layer: running remappers from process names, shadows from the devices.
-    let remapper_read = scope
-        .layers
-        .includes(&LayerKind::Remapper)
-        .then(|| crate::remappers::presence(root, now));
+    let remapper_read = scope.layers.includes(&LayerKind::Remapper).then(|| {
+        let sandboxed = read
+            .environment
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|e| e.sandbox.known())
+            .is_some_and(|sb| !matches!(sb, inputcaps_model::Sandbox::None));
+        crate::remappers::presence(root, sandboxed, now)
+    });
     if let Some(r) = &remapper_read {
         crate::remappers::link(
             &mut devices,

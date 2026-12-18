@@ -16,7 +16,8 @@ All notable changes to this project are documented here. The format follows
   stick drift; input paths per app API with their losses; `inputcaps explain`.
 - Stick drift as an opt-in (`ProbeOptions::drift_sample`, `inputcaps probe --drift MS`): pads only.
 - `inputcaps probe --class`; diagnostics rule packs load from `rules.d` directories and `--rule-dir`.
-- `scripts/gate-diag.sh`, `scripts/sim/compare_diag.py`; simulator kinds and options for the scenarios.
+- `scripts/gate-diag.sh`, `scripts/sim/compare_diag.py`; simulator kinds (`dpad`, `dsshadow`) and options
+  (`--drift`, `--battery`) for the scenarios.
 
 - Remotes (phase 4): rc-core receivers (driver, keymap, available and enabled protocols, lirc node), the
   LIRC daemon (running, options, remotes from its configuration), and HDMI-CEC as an opt-in in

@@ -119,8 +119,8 @@ pub struct StickRead {
     pub sampled: (i64, u32),
 }
 
-/// `struct input_event` on a 64-bit kernel ABI: a timeval, type, code, value.
-const EVENT_SIZE: usize = 24;
+/// `struct input_event`: a timeval, then type, code and value (the last 8 bytes).
+const EVENT_SIZE: usize = std::mem::size_of::<nix::libc::input_event>();
 const EV_ABS: u16 = 0x03;
 
 /// Stick drift (opt-in, pads only; the caller checks the class): the stick axes' `EVIOCGABS`
@@ -175,14 +175,14 @@ pub fn read_sticks(
         let mut buf = [0u8; EVENT_SIZE * 64];
         while std::time::Instant::now() < end {
             for (_, file, axes) in open.iter_mut() {
-                while let Ok(n) = file.read(&mut buf) {
-                    if n == 0 {
-                        break;
-                    }
+                // One buffer per node per pass, so a node that never stops can't overrun the sample.
+                if let Ok(n) = file.read(&mut buf) {
                     for ev in buf[..n].as_chunks::<EVENT_SIZE>().0 {
-                        let kind = u16::from_ne_bytes([ev[16], ev[17]]);
-                        let code = u16::from_ne_bytes([ev[18], ev[19]]) as u32;
-                        let value = i32::from_ne_bytes([ev[20], ev[21], ev[22], ev[23]]);
+                        let t = EVENT_SIZE - 8;
+                        let kind = u16::from_ne_bytes([ev[t], ev[t + 1]]);
+                        let code = u16::from_ne_bytes([ev[t + 2], ev[t + 3]]) as u32;
+                        let value =
+                            i32::from_ne_bytes([ev[t + 4], ev[t + 5], ev[t + 6], ev[t + 7]]);
                         if kind == EV_ABS
                             && let Some(a) = axes.get_mut(&code)
                         {

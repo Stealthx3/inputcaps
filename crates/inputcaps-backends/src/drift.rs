@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 use inputcaps_model::{
-    Device, DeviceClass, LayerKind, NodeKind, Provenance, Source, StickRest, UnknownReason, Value,
+    Device, DeviceClass, LayerKind, NodeKind, NodeRole, Provenance, Source, StickRest,
+    UnknownReason, Value,
 };
 
 use crate::evdev::StickRead;
@@ -62,7 +63,9 @@ pub(crate) fn read(devices: &mut [Device], sample: Duration, at: u64) {
     let mut none: Vec<usize> = vec![];
     for (i, d) in devices.iter().enumerate().filter(|(_, d)| is_pad(d)) {
         let node = d.nodes.iter().find_map(|n| {
-            if n.kind != NodeKind::Evdev {
+            // The pad's own node: a touchpad or motion node of the same pad has X/Y axes too, and
+            // is neither a stick nor to be read.
+            if n.kind != NodeKind::Evdev || n.role != NodeRole::Primary {
                 return None;
             }
             let caps = n.capabilities.as_ref()?.known()?;

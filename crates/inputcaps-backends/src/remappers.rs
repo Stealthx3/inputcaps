@@ -6,8 +6,9 @@
 //! environment). Shadows are uinput pads: Steam's virtual pad (Valve's vendor, product 11ff),
 //! InputPlumber's devices (named `InputPlumber …`, or any uinput pad while InputPlumber runs) and
 //! other uinput pads with the vendor and product of a source pad. A shadow links to the source it
-//! mirrors: the source with the same vendor and product, else the only source pad, else the source
-//! that appeared last before it. Every link is inferred and says why.
+//! mirrors: by vendor and product when that pairs them one to one, else to the remaining source
+//! pads when there are exactly as many, in the order they appeared. An ambiguous shadow gets no
+//! link (unknown, not a guess). Every link is inferred and says why.
 
 use inputcaps_model::{
     Availability, Confidence, Device, DeviceClass, DeviceName, LayerKind, LayerState, NodeKind,
@@ -33,12 +34,26 @@ fn prov(source: Source, at: u64) -> Provenance {
     }
 }
 
-/// Which remappers run. `Err` when the process list can't be read (a sandbox's own `/proc`, a
-/// fixture without one).
+/// Which remappers run. `Err` when the process list can't be read or isn't the system's: inside a
+/// sandbox (its own process namespace), when init's name can't be read (`hidepid`), or in a
+/// fixture without one.
 pub(crate) fn presence(
     root: &SystemRoot,
+    sandboxed: bool,
     at: u64,
 ) -> Result<Vec<RemapperPresence>, (UnknownReason, String)> {
+    if sandboxed {
+        return Err((
+            UnknownReason::NotExposed,
+            "inside a sandbox, /proc shows only the sandbox's own processes".into(),
+        ));
+    }
+    if root.read_string("/proc/1/comm").is_err() {
+        return Err((
+            UnknownReason::NotExposed,
+            "other users' processes are hidden (no /proc/1/comm; hidepid?)".into(),
+        ));
+    }
     let entries = root.read_dir("/proc").map_err(|e| {
         (
             UnknownReason::NotExposed,
@@ -156,20 +171,26 @@ fn link_shadows(
         })
     };
     let plumber = runs(Remapper::InputPlumber);
-    // Creators of uinput pads not tagged yet.
+    let source_ids: Vec<(u16, u16)> = devices
+        .iter()
+        .filter(|d| is_pad(d) && !is_uinput(d))
+        .filter_map(ids)
+        .collect();
+    // InputPlumber's pads: named so, or (while it runs) a uinput pad with a source pad's ids.
     for d in devices.iter_mut().filter(|d| is_pad(d)) {
         let named = name(d).is_some_and(|n| n.starts_with("InputPlumber"));
+        let mirrors = ids(d).is_some_and(|i| source_ids.contains(&i));
         if let Origin::Virtual {
             via: VirtualVia::Uinput,
             creator,
         } = &mut d.origin
             && creator.is_none()
-            && (named || plumber)
+            && (named || (plumber && mirrors))
         {
             let why = if named {
                 "a uinput pad named InputPlumber …"
             } else {
-                "a uinput pad while InputPlumber runs"
+                "a uinput pad with a source pad's vendor and product while InputPlumber runs"
             };
             *creator = Some(Value::inferred(
                 Remapper::InputPlumber,
@@ -177,11 +198,6 @@ fn link_shadows(
             ));
         }
     }
-    let source_ids: Vec<(u16, u16)> = devices
-        .iter()
-        .filter(|d| is_pad(d) && !is_uinput(d))
-        .filter_map(ids)
-        .collect();
     let shadow = |d: &Device| -> bool {
         is_pad(d)
             && match &d.origin {
@@ -193,48 +209,89 @@ fn link_shadows(
             }
     };
     let shadows: Vec<bool> = devices.iter().map(shadow).collect();
-    let sources: Vec<usize> = (0..devices.len())
+    let mut sources: Vec<usize> = (0..devices.len())
         .filter(|&i| is_pad(&devices[i]) && !shadows[i])
         .collect();
-    for i in (0..devices.len()).filter(|&i| shadows[i]) {
-        let me = &devices[i];
-        let same: Vec<usize> = sources
+    sources.sort_by_key(|&s| order(&devices[s]));
+    let mut mine: Vec<usize> = (0..devices.len()).filter(|&i| shadows[i]).collect();
+    mine.sort_by_key(|&i| order(&devices[i]));
+    let mut links: Vec<(usize, usize, String)> = vec![];
+    // 1. Same vendor and product: one-to-one, and only when it isn't ambiguous (as many shadows of
+    //    those ids as sources with them, paired in the order they appeared).
+    let mut taken_src = vec![];
+    let mut taken_sh = vec![];
+    let mut by_ids: Vec<(u16, u16)> = mine.iter().filter_map(|&i| ids(&devices[i])).collect();
+    by_ids.dedup();
+    for key in by_ids {
+        let sh: Vec<usize> = mine
             .iter()
             .copied()
-            .filter(|&s| ids(&devices[s]).is_some() && ids(&devices[s]) == ids(me))
+            .filter(|&i| ids(&devices[i]) == Some(key))
             .collect();
-        let (pick, why) = if same.len() == 1 {
-            let (v, p) = ids(me).unwrap_or_default();
-            (
-                Some(same[0]),
-                format!("the only source pad with vendor {v:04x}, product {p:04x}"),
-            )
-        } else if sources.len() == 1 {
-            (Some(sources[0]), "the only source pad".to_string())
-        } else {
-            let pool = if same.is_empty() { &sources } else { &same };
-            let mine = order(me);
-            let before = pool
-                .iter()
-                .copied()
-                .filter(|&s| order(&devices[s]) < mine)
-                .max_by_key(|&s| order(&devices[s]));
-            (
-                before,
+        let src: Vec<usize> = sources
+            .iter()
+            .copied()
+            .filter(|&s| ids(&devices[s]) == Some(key))
+            .collect();
+        if src.is_empty() {
+            continue;
+        }
+        if sh.len() == src.len() {
+            let why = if src.len() == 1 {
                 format!(
-                    "{} candidate source pads; the one that appeared last before it",
-                    pool.len()
-                ),
+                    "the only source pad with vendor {:04x}, product {:04x}",
+                    key.0, key.1
+                )
+            } else {
+                format!(
+                    "{} shadows and {} source pads with vendor {:04x}, product {:04x}, paired in the order they appeared",
+                    sh.len(),
+                    src.len(),
+                    key.0,
+                    key.1
+                )
+            };
+            for (a, b) in sh.iter().zip(&src) {
+                links.push((*a, *b, why.clone()));
+            }
+            taken_src.extend(src);
+        }
+        // Mismatched counts: ambiguous, so no link for those ids.
+        taken_sh.extend(sh);
+    }
+    // 2. Shadows with other ids (Steam's 28de:11ff, InputPlumber's own): paired with the remaining
+    //    source pads in the order they appeared when there are exactly as many; else no link.
+    let rest_sh: Vec<usize> = mine
+        .iter()
+        .copied()
+        .filter(|i| !taken_sh.contains(i))
+        .collect();
+    let rest_src: Vec<usize> = sources
+        .iter()
+        .copied()
+        .filter(|s| !taken_src.contains(s))
+        .collect();
+    if !rest_sh.is_empty() && rest_sh.len() == rest_src.len() {
+        let why = if rest_src.len() == 1 {
+            "the only source pad".to_string()
+        } else {
+            format!(
+                "{} shadows and {} source pads, paired in the order they appeared",
+                rest_sh.len(),
+                rest_src.len()
             )
         };
-        if let Some(s) = pick {
-            let target = devices[s].id.clone();
-            devices[i].shadow_of = Some(ShadowLink {
-                device: target,
-                confidence: Confidence::Inferred,
-                evidence: why,
-            });
+        for (a, b) in rest_sh.iter().zip(&rest_src) {
+            links.push((*a, *b, why.clone()));
         }
+    }
+    for (i, s, why) in links {
+        let target = devices[s].id.clone();
+        devices[i].shadow_of = Some(ShadowLink {
+            device: target,
+            confidence: Confidence::Inferred,
+            evidence: why,
+        });
     }
 }
 

@@ -177,6 +177,9 @@ fn parse_probe_args(args: &[String]) -> Result<ProbeArgs, String> {
 }
 
 fn cmd_explain(args: &[String]) -> Result<(), String> {
+    if let Some(x) = args.iter().find(|a| *a == "--repeat" || *a == "--quiet") {
+        return Err(format!("explain doesn't take {x}"));
+    }
     let a = parse_probe_args(args)?;
     let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
     let snap = rt.probe(&a.scope, &a.opts);

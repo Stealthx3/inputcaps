@@ -5,9 +5,10 @@
 # Each check fires in its lab scenario and stays silent in the clean one:
 #   clean          xbox, dualsense, switchpro, keyboard, mouse: no finding on any of them
 #   duplicate      dualsense + Steam's virtual pad (IceBreaker's headline scenario)
-#   unmapped       a flight stick SDL's database doesn't know
+#   unmapped       a d-pad-only gamepad SDL's database doesn't know
+#   two and two    two identical pads and two Steam pads: each Steam pad linked to its own pad
 #   fallback       the Switch Pro on hid-generic (special drivers ignored)
-#   InputPlumber   a process named inputplumber + a uinput pad: grabbed; then the pad's nodes
+#   InputPlumber   a process named inputplumber + a uinput mirror of the DualSense: grabbed; then its nodes
 #                  closed: hidden by the remapper
 #   seat           a pad's nodes closed with no remapper running: no access
 #   low battery    the DualSense at level 1 (15 %)
@@ -16,7 +17,8 @@
 #   CEC            vivid's playback adapter without and with remote-control pass-through
 #   sandbox        a /.flatpak-info without --device=input
 #   drift          (opt-in) the xbox pad's left stick resting off centre: EVIOCGABS alone, then a
-#                  500 ms sample under strace (reads on the pad's node only, never the keyboard's)
+#                  500 ms sample under strace with a DualSense (touchpad and motion nodes), a mouse
+#                  and a keyboard: reads on the pads' primary nodes only
 # Plus: the explain report names each finding's layer; no probe without --drift reads drift.
 set -euo pipefail
 . "$HOME/.cargo/env"
@@ -40,7 +42,7 @@ cmp() { python3 scripts/sim/compare_diag.py "$@" || fail=1; }
 sim() { sudo python3 scripts/sim/simdev.py "$@" --seconds 30 >/dev/null & sleep 3; }
 unsim() { sudo pkill -f scripts/sim/simdev.py || true; wait 2>/dev/null || true; sleep 1; }
 probe() { "$bin" probe --unbounded "$@"; }
-XBOX=045e:0b12 DS=054c:0ce6 SW=057e:2009 STEAM=28de:11ff STICK=1209:0003 KBD=1209:0001 MOUSE=1209:0002
+XBOX=045e:0b12 DS=054c:0ce6 SW=057e:2009 STEAM=28de:11ff DPAD=1209:0003 KBD=1209:0001 MOUSE=1209:0002
 node_of() { # vid:pid -> its event nodes
   local v="${1%%:*}" p="${1##*:}"
   for d in /sys/class/input/event*; do
@@ -48,12 +50,12 @@ node_of() { # vid:pid -> its event nodes
   done
 }
 
-# Clean.
+# Clean: every simulated device, rc0 with a decoder on: no finding at all.
+sudo ir-keytable -s rc0 -p nec,lirc >/dev/null
 sim xbox dualsense switchpro keyboard mouse
 probe > "$tmp/clean.json"
-cmp "$tmp/clean.json" clean --clean "$XBOX,$DS,$SW,$KBD,$MOUSE" \
-  --silent DUPLICATE_INPUT --silent HIDDEN_BY_REMAPPER --silent GRABBED_DEVICE --silent NODE_NO_ACCESS \
-  --silent STICK_DRIFT --silent SANDBOX_NO_INPUT_DEVICES
+cmp "$tmp/clean.json" clean --clean "$XBOX,$DS,$SW,$KBD,$MOUSE" --none - \
+  --reaches "$XBOX" --reaches "$DS" --reaches "$KBD" --reaches "$MOUSE"
 # No drift field without the opt-in.
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(any("drift" in d for d in s["devices"]))' "$tmp/clean.json" \
   && echo "ok   clean: no drift read without --drift" || { echo "FAIL clean: drift read without --drift"; fail=1; }
@@ -71,9 +73,18 @@ else echo "FAIL explain report"; cat "$tmp/explain.txt"; fail=1; fi
 unsim
 
 # Unmapped controller.
-sim stick
+sim dpad
 probe > "$tmp/unmapped.json"
-cmp "$tmp/unmapped.json" unmapped --fires "UNMAPPED_CONTROLLER@$STICK"
+cmp "$tmp/unmapped.json" unmapped --fires "UNMAPPED_CONTROLLER@$DPAD"
+unsim
+
+# Two identical pads and two Steam pads: one-to-one links, a duplicate on each pad. (hid-playstation
+# refuses a second DualSense with the same address, so the pads are xbox pads, created first.)
+sim xbox xbox steam steam
+probe > "$tmp/two.json"
+cmp "$tmp/two.json" two-and-two --shadow-each "$STEAM=$XBOX" --fires "DUPLICATE_INPUT@$XBOX"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); ds=[d["id"] for d in s["devices"] if d["id"].endswith("045e:0b12")]; hit={f["device"] for f in s["findings"] if f["code"]=="DUPLICATE_INPUT"}; sys.exit(not (len(ds)==2 and set(ds)<=hit))' "$tmp/two.json" \
+  && echo "ok   two-and-two: DUPLICATE_INPUT on both xbox pads" || { echo "FAIL two-and-two: DUPLICATE_INPUT not on both pads"; fail=1; }
 unsim
 
 # Fallback driver.
@@ -87,10 +98,15 @@ echo 0 | sudo tee "$special" >/dev/null
 # InputPlumber: a stand-in process (only its name is read) and a uinput pad it would have made.
 cp /bin/sleep "$tmp/inputplumber"
 "$tmp/inputplumber" 120 &
-sim dualsense xbox
+sim dualsense dsshadow xbox
 probe > "$tmp/ip.json"
-cmp "$tmp/ip.json" inputplumber --shadow "$XBOX=$DS" --fires "GRABBED_DEVICE@$DS" --silent "DUPLICATE_INPUT@$DS"
-for n in $(node_of "$DS"); do sudo chmod 000 "$n"; done
+cmp "$tmp/ip.json" inputplumber --fires "GRABBED_DEVICE@$DS" --silent "DUPLICATE_INPUT@$DS" --clean "$XBOX"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); d=[d for d in s["devices"] if d["id"].endswith("054c:0ce6") and d["origin"].get("virtual",{}).get("via")=="uinput"]; sys.exit(not (d and d[0].get("shadow_of") and d[0]["origin"]["virtual"]["creator"]["value"]=="input_plumber"))' "$tmp/ip.json" \
+  && echo "ok   inputplumber: the uinput mirror is InputPlumber's shadow of the DualSense; the xbox pad isn't tagged" || { echo "FAIL inputplumber: mirror not linked or tagged"; fail=1; }
+# Close the DualSense's own (uhid) nodes, not its mirror's.
+for d in /sys/class/input/event*; do
+  [ "$(cat "$d/device/id/vendor")" = 054c ] && readlink -f "$d" | grep -q /uhid/ && sudo chmod 000 "/dev/input/${d##*/}"
+done
 probe > "$tmp/hidden.json"
 cmp "$tmp/hidden.json" hidden --fires "HIDDEN_BY_REMAPPER@$DS" --silent "NODE_NO_ACCESS@$DS"
 unsim
@@ -164,8 +180,10 @@ v4l2-ctl -d0 --set-ctrl hdmi_000_0_is_connected_to=2
 sudo cec-ctl -d0 --tv >/dev/null
 sudo cec-ctl -d1 --playback --no-rc-passthrough >/dev/null
 sleep 2
+sim keyboard
 sudo "$bin" probe --unbounded --cec > "$tmp/cec-off.json"
-cmp "$tmp/cec-off.json" cec-off --fires CEC_KEYS_NOT_FORWARDED
+cmp "$tmp/cec-off.json" cec-off --fires CEC_KEYS_NOT_FORWARDED --reaches "$KBD"
+unsim
 sudo cec-ctl -d1 --playback >/dev/null   # cec-ctl allows pass-through unless told otherwise
 sleep 2
 sudo "$bin" probe --unbounded --cec > "$tmp/cec-on.json"
@@ -181,11 +199,23 @@ sudo rm -f /.flatpak-info
 sim xbox keyboard --drift
 probe --drift 0 > "$tmp/drift0.json"
 cmp "$tmp/drift0.json" drift-rest --fires "STICK_DRIFT@$XBOX" --silent "STICK_DRIFT@$KBD"
+unsim
+sim xbox dualsense keyboard mouse --drift
 strace -f -qq -e trace=openat,ioctl,read,readv,write,writev,close -o "$tmp/strace" \
   "$bin" probe --unbounded --drift 500 > "$tmp/drift.json"
-cmp "$tmp/drift.json" drift-sample --fires "STICK_DRIFT@$XBOX"
+cmp "$tmp/drift.json" drift-sample --fires "STICK_DRIFT@$XBOX" --silent "STICK_DRIFT@$DS"
+# Reads allowed on the pads' primary event nodes only (from the snapshot's node roles).
 allow=()
-for n in $(node_of "$XBOX"); do allow+=(--allow-reads "$n"); done
+for n in $(python3 -c 'import json,sys
+s=json.load(open(sys.argv[1]))
+for d in s["devices"]:
+    if "drift" in d:
+        for n in d["nodes"]:
+            if n["kind"]=="evdev" and n["role"]=="primary": print(n["path"])' "$tmp/drift.json"); do
+  allow+=(--allow-reads "$n")
+done
+echo "drift reads allowed on: ${allow[*]}"
+[ "${#allow[@]}" -eq 4 ] || { echo "FAIL drift: expected two pads' primary nodes, got ${allow[*]}"; fail=1; }
 python3 scripts/sim/check-passive.py "$tmp/strace" "${allow[@]}" || fail=1
 unsim
 sim dualsense

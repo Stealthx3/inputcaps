@@ -176,7 +176,8 @@ fn parse_options(s: Option<&str>) -> Result<ProbeOptions, String> {
     if j.cec {
         o = o.with_cec();
     }
-    if let Some(ms) = j.drift_sample_ms.filter(|ms| *ms > 0) {
+    // 0 opts in to the rest position alone (EVIOCGABS); more also samples the pads' axes.
+    if let Some(ms) = j.drift_sample_ms {
         o = o.with_drift_sample(Duration::from_millis(ms));
     }
     for m in j.mappings {

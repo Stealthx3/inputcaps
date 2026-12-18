@@ -51,3 +51,6 @@ docs/LAB.local.md
 
 # Local VM disk copies (lab guests live in the libvirt pool, never in the repo)
 .lab/
+
+# Python bytecode (lab scripts)
+__pycache__/

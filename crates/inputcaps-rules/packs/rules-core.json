@@ -61,13 +61,19 @@
       "code": "UNMAPPED_CONTROLLER",
       "severity": "warning",
       "layer": "mapping",
-      "description": "SDL's mapping database has no entry for this controller, so an SDL app gets a raw joystick with numbered buttons instead of a gamepad.",
+      "description": "SDL's mapping database has no entry for this gamepad and it lacks the standard layout SDL maps on its own, so an SDL app gets a raw joystick with numbered buttons instead of a gamepad (joysticks and wheels need no mapping).",
       "when": {
         "all": [
           {
             "eq": [
               "d.mapping.state",
               "unmapped"
+            ]
+          },
+          {
+            "eq": [
+              "d.class",
+              "gamepad"
             ]
           },
           {
@@ -141,56 +147,73 @@
       "severity": "error",
       "layer": "remapper",
       "confidence": "inferred",
-      "description": "A pad's event node is missing or closed to the app while a remapper (InputPlumber or Steam) runs or mirrors it: the remapper hides the original.",
+      "description": "A pad's event node is missing while a remapper runs or mirrors it, or closed to the app while the pad has a shadow or InputPlumber runs (Steam doesn't hide pads through permissions): the remapper hides the original.",
       "when": {
         "all": [
           {
-            "all": [
-              {
-                "eq": [
-                  "d.pad",
-                  true
-                ]
-              },
-              {
-                "eq": [
-                  "d.is_shadow",
-                  false
-                ]
-              },
-              {
-                "any": [
-                  {
-                    "nonempty": "d.shadows"
-                  },
-                  {
-                    "eq": [
-                      "g.remapper.input_plumber",
-                      true
-                    ]
-                  },
-                  {
-                    "eq": [
-                      "g.remapper.steam_input",
-                      true
-                    ]
-                  }
-                ]
-              }
+            "eq": [
+              "d.pad",
+              true
+            ]
+          },
+          {
+            "eq": [
+              "d.is_shadow",
+              false
             ]
           },
           {
             "any": [
               {
-                "eq": [
-                  "d.node.blocked",
-                  "permission_denied"
+                "all": [
+                  {
+                    "eq": [
+                      "d.node.blocked",
+                      "not_found"
+                    ]
+                  },
+                  {
+                    "any": [
+                      {
+                        "nonempty": "d.shadows"
+                      },
+                      {
+                        "eq": [
+                          "g.remapper.input_plumber",
+                          true
+                        ]
+                      },
+                      {
+                        "eq": [
+                          "g.remapper.steam_input",
+                          true
+                        ]
+                      }
+                    ]
+                  }
                 ]
               },
               {
-                "eq": [
-                  "d.node.blocked",
-                  "not_found"
+                "all": [
+                  {
+                    "eq": [
+                      "d.node.blocked",
+                      "permission_denied"
+                    ]
+                  },
+                  {
+                    "any": [
+                      {
+                        "nonempty": "d.shadows"
+                      },
+                      {
+                        "eq": [
+                          "g.remapper.input_plumber",
+                          true
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
             ]
@@ -243,12 +266,6 @@
                     {
                       "eq": [
                         "g.remapper.input_plumber",
-                        true
-                      ]
-                    },
-                    {
-                      "eq": [
-                        "g.remapper.steam_input",
                         true
                       ]
                     }
@@ -383,7 +400,7 @@
             }
           },
           {
-            "nonempty": "d.ir.available"
+            "nonempty": "d.ir.decoders_available"
           },
           {
             "not": {
@@ -398,7 +415,7 @@
       "evidence": [
         "d.ir.rc",
         "d.ir.enabled",
-        "d.ir.available",
+        "d.ir.decoders_available",
         "g.lircd.running"
       ],
       "hint": {

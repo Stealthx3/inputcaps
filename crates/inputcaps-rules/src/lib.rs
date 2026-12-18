@@ -241,6 +241,14 @@ pub fn device_facts(s: &Snapshot, d: &Device) -> Facts {
     if let Some(v) = &d.ir {
         f.set_value("d.ir.rc", v, |i| json!(i.rc));
         f.set_value("d.ir.available", v, |i| json!(i.protocols_available));
+        f.set_value("d.ir.decoders_available", v, |i| {
+            json!(
+                i.protocols_available
+                    .iter()
+                    .filter(|p| *p != "lirc")
+                    .collect::<Vec<_>>()
+            )
+        });
         f.set_value("d.ir.enabled", v, |i| json!(i.protocols_enabled));
         // Decoders that turn IR into key events; `lirc` only passes raw pulses to /dev/lirc*.
         f.set_value("d.ir.decoders_enabled", v, |i| {
@@ -357,9 +365,17 @@ pub fn paths(s: &mut Snapshot) {
             Some(_) => &[AppApi::Compositor, AppApi::Evdev],
             None => &[AppApi::Evdev],
         };
+        // A device's own findings, and the system findings that concern it: the environment's
+        // for every device, CEC's (transport) for remotes only.
+        let remote = matches!(d.class.known(), Some(DeviceClass::Remote));
         let mine: Vec<_> = findings
             .iter()
-            .filter(|f| f.device.as_ref() == Some(&d.id) || f.device.is_none())
+            .filter(|f| match &f.device {
+                Some(id) => id == &d.id,
+                None => {
+                    f.layer == LayerKind::Environment || (remote && f.layer == LayerKind::Transport)
+                }
+            })
             .collect();
         let label = |l: LayerKind, d: &Device| -> String {
             match l {

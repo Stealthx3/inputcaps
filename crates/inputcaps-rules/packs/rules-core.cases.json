@@ -69,7 +69,8 @@
       "facts": {
         "d.pad": true,
         "d.is_shadow": false,
-        "d.mapping.state": "unmapped"
+        "d.mapping.state": "unmapped",
+        "d.class": "gamepad"
       },
       "fires": [
         "UNMAPPED_CONTROLLER"
@@ -315,7 +316,11 @@
           "nec",
           "rc-5"
         ],
-        "g.lircd.running": false
+        "g.lircd.running": false,
+        "d.ir.decoders_available": [
+          "nec",
+          "rc-5"
+        ]
       },
       "fires": [
         "IR_PROTOCOL_OFF"
@@ -333,7 +338,10 @@
           "lirc",
           "nec"
         ],
-        "g.lircd.running": true
+        "g.lircd.running": true,
+        "d.ir.decoders_available": [
+          "nec"
+        ]
       },
       "silent": [
         "IR_PROTOCOL_OFF"
@@ -352,6 +360,9 @@
         ],
         "d.ir.available": [
           "lirc",
+          "nec"
+        ],
+        "d.ir.decoders_available": [
           "nec"
         ]
       },
@@ -399,6 +410,64 @@
       },
       "silent": [
         "STICK_DRIFT"
+      ]
+    },
+    {
+      "name": "unmapped joystick",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.class": "joystick",
+        "d.mapping.state": "unmapped"
+      },
+      "silent": [
+        "UNMAPPED_CONTROLLER"
+      ]
+    },
+    {
+      "name": "receiver with only lirc available",
+      "facts": {
+        "d.ir.rc": "rc0",
+        "d.ir.enabled": [
+          "lirc"
+        ],
+        "d.ir.decoders_enabled": [],
+        "d.ir.available": [
+          "lirc"
+        ],
+        "d.ir.decoders_available": []
+      },
+      "silent": [
+        "IR_PROTOCOL_OFF"
+      ]
+    },
+    {
+      "name": "pad closed while only Steam runs",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.node.blocked": "permission_denied",
+        "d.shadows": [],
+        "g.remapper.steam_input": true
+      },
+      "fires": [
+        "NODE_NO_ACCESS"
+      ],
+      "silent": [
+        "HIDDEN_BY_REMAPPER"
+      ]
+    },
+    {
+      "name": "pad node gone while Steam runs",
+      "facts": {
+        "d.pad": true,
+        "d.is_shadow": false,
+        "d.node.blocked": "not_found",
+        "d.shadows": [],
+        "g.remapper.steam_input": true
+      },
+      "fires": [
+        "HIDDEN_BY_REMAPPER"
       ]
     }
   ]
