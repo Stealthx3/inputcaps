@@ -184,11 +184,11 @@ Goal: IR and CEC remotes found, with what they can deliver.
 
 Goal: every Chapter 3 Linux check, each naming its layer.
 
-- [ ] **5.1** Shadows: Steam's virtual pad, InputPlumber's devices and other uinput pads linked to the physical device they mirror
-- [ ] **5.2** Checks: duplicate input, unmapped controller, fallback driver, grabbed device (from the kernel's view, without grabbing), hidden by InputPlumber or Steam, slow link, low battery, IR protocol off, CEC keys not forwarded, no access through the sandbox
-- [ ] **5.3** Stick drift (opt-in): rest position against flat and fuzz from `EVIOCGABS`, and an optional short sample of a pad's axes only
-- [ ] **5.4** Explain output: `inputcaps explain` and a report section per path
-- [ ] **5.5** Gate: each check fires in its lab scenario and stays silent in the clean one (the IceBreaker duplicate-input scenario among them)
+- [x] **5.1** Shadows: Steam's virtual pad, InputPlumber's devices and other uinput pads linked to the physical device they mirror
+- [x] **5.2** Checks: duplicate input, unmapped controller, fallback driver, grabbed device (from the kernel's view, without grabbing), hidden by InputPlumber or Steam, slow link, low battery, IR protocol off, CEC keys not forwarded, no access through the sandbox
+- [x] **5.3** Stick drift (opt-in): rest position against flat and fuzz from `EVIOCGABS`, and an optional short sample of a pad's axes only
+- [x] **5.4** Explain output: `inputcaps explain` and a report section per path
+- [x] **5.5** Gate: each check fires in its lab scenario and stays silent in the clean one (the IceBreaker duplicate-input scenario among them)
 
 ### Phase 6 — C ABI, Flatpak permission reporting, packaging and consumers
 

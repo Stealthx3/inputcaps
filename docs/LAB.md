@@ -51,6 +51,15 @@ IR (rc-loopback) and CEC (vivid) scenarios.
   (a `run` pushes the working tree, so pull before the next `run`).
 
 ## Gate
+- `scripts/lab.sh run 'bash scripts/gate-diag.sh'` (phase 5): one scenario per check plus a clean one,
+  each compared by `scripts/sim/compare_diag.py` (devices named by vendor:product): Steam's virtual pad
+  beside the DualSense (duplicate), a flight stick SDL doesn't know, the Switch Pro on hid-generic, a
+  stand-in `inputplumber` process (grabbed, then the pad's nodes closed: hidden), a closed node with no
+  remapper (seat), the DualSense at battery level 1, a full-speed USB HID mouse gadget on `dummy_hcd`
+  (slow link; high speed is silent), rc-loopback with only `lirc` and lircd stopped, vivid's playback
+  adapter with `--no-rc-passthrough`, a temporary `/.flatpak-info`, and `--drift` on a drifting xbox pad
+  (the sampled run under strace, reads allowed on the pad's node only). Needs `dummy_hcd`,
+  `libcomposite` and `usb_f_hid` (Debian's generic kernel has them).
 - `scripts/lab.sh run 'bash scripts/gate-remotes.sh'` (phase 4): rc receivers (rc-loopback, vivid's CEC rc
   devices) against `ir-keytable` before and after switching rc0's protocols; LIRC remotes against the
   running lircd (`irsend LIST`); a probe without `--cec` reports CEC not requested and opens no CEC node
@@ -71,7 +80,8 @@ IR (rc-loopback) and CEC (vivid) scenarios.
   timed with `inputcaps watch` (must arrive within one second).
 - Passive check: `capture-lab.sh` runs a capture and a probe under strace through
   `scripts/sim/check-passive.py`. Event nodes may be opened read-only for `EVIOCGABS`/`EVIOCGREP`; any
-  other node, read, write or ioctl fails it.
+  other node, read, write or ioctl fails it. With `--allow-reads NODE` (the drift opt-in) reads on the
+  named pad nodes are allowed too, and nothing else.
 - The lab user is in the `input` group (standing in for `uaccess` in an active seat); probes run under
   `sg input -c …` until the user's next login picks the group up.
 

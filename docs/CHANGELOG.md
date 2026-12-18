@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Diagnostics (phase 5), each naming its layer: the remapper layer (Steam Input, InputPlumber and lircd
+  from process names) and shadows (Steam's virtual pad, InputPlumber's and other uinput pads linked to
+  the pad they mirror, inferred with the reason); checks for duplicate input, an unmapped controller, a
+  fallback driver, a grabbed device (inferred), a pad hidden by a remapper, a node without access, a
+  slow link, low battery, an IR protocol off, CEC keys not forwarded, no input devices in the sandbox and
+  stick drift; input paths per app API with their losses; `inputcaps explain`.
+- Stick drift as an opt-in (`ProbeOptions::drift_sample`, `inputcaps probe --drift MS`): pads only.
+- `inputcaps probe --class`; diagnostics rule packs load from `rules.d` directories and `--rule-dir`.
+- `scripts/gate-diag.sh`, `scripts/sim/compare_diag.py`; simulator kinds and options for the scenarios.
+
 - Remotes (phase 4): rc-core receivers (driver, keymap, available and enabled protocols, lirc node), the
   LIRC daemon (running, options, remotes from its configuration), and HDMI-CEC as an opt-in in
   AudioCaps' manner (configured adapters only, query messages only): addresses, devices on the bus,
