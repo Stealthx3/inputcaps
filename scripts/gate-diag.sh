@@ -11,7 +11,7 @@
 #                  closed: hidden by the remapper
 #   seat           a pad's nodes closed with no remapper running: no access
 #   low battery    the DualSense at level 1 (15 %)
-#   slow link      any USB pointer or pad polling slower than 8 ms (QEMU's tablet), when present
+#   slow link      a USB HID mouse gadget (dummy_hcd) at full speed, 10 ms; silent at high speed
 #   IR off         rc-loopback with only lirc enabled and lircd stopped; silent with nec on
 #   CEC            vivid's playback adapter without and with remote-control pass-through
 #   sandbox        a /.flatpak-info without --device=input
@@ -29,6 +29,7 @@ cleanup() {
   sudo pkill -x inputplumber || true
   echo 0 | sudo tee "$special" >/dev/null
   sudo rm -f /.flatpak-info
+  ungadget 2>/dev/null || true
   sudo ir-keytable -s rc0 -p lirc >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
@@ -108,11 +109,42 @@ probe > "$tmp/battery.json"
 cmp "$tmp/battery.json" battery --fires "LOW_BATTERY@$DS"
 unsim
 
-# Slow link: QEMU's USB tablet (10 ms) when the guest has one.
-probe > "$tmp/link.json"
-if python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(not any((d.get("link") or {}).get("value",{}).get("polling_interval_us",0)>8000 for d in s["devices"]))' "$tmp/link.json"; then
-  cmp "$tmp/link.json" slow-link --fires SLOW_LINK
-else echo "skip slow-link: no USB device slower than 8 ms in this guest"; fi
+# Slow link: a USB HID mouse gadget on dummy_hcd, full speed (f_hid's default 10 ms interval);
+# then at high speed (1 ms), silent.
+SLOW=1209:0004
+gadget() { # full|high
+  local g=/sys/kernel/config/usb_gadget/inputcapslab
+  ungadget
+  sudo modprobe -r dummy_hcd 2>/dev/null || true
+  if [ "$1" = full ]; then sudo modprobe dummy_hcd is_high_speed=0; else sudo modprobe dummy_hcd; fi
+  sudo modprobe libcomposite; sudo modprobe usb_f_hid
+  # A boot mouse: three buttons, X, Y and wheel.
+  printf '\x05\x01\x09\x02\xa1\x01\x09\x01\xa1\x00\x05\x09\x19\x01\x29\x03\x15\x00\x25\x01\x95\x03\x75\x01\x81\x02\x95\x01\x75\x05\x81\x03\x05\x01\x09\x30\x09\x31\x09\x38\x15\x81\x25\x7f\x75\x08\x95\x03\x81\x06\xc0\xc0' > "$tmp/rdesc"
+  sudo sh -c "
+    mkdir -p $g/strings/0x409 $g/functions/hid.usb0 $g/configs/c.1
+    echo 0x1209 > $g/idVendor; echo 0x0004 > $g/idProduct
+    echo 'InputCaps Lab' > $g/strings/0x409/manufacturer
+    echo 'InputCaps Lab USB Mouse' > $g/strings/0x409/product
+    echo 2 > $g/functions/hid.usb0/protocol; echo 1 > $g/functions/hid.usb0/subclass
+    echo 4 > $g/functions/hid.usb0/report_length
+    cat $tmp/rdesc > $g/functions/hid.usb0/report_desc
+    ln -s $g/functions/hid.usb0 $g/configs/c.1/
+    ls /sys/class/udc | head -n1 > $g/UDC"
+  sleep 3
+}
+ungadget() {
+  local g=/sys/kernel/config/usb_gadget/inputcapslab
+  [ -d "$g" ] || return 0
+  sudo sh -c "echo '' > $g/UDC 2>/dev/null; rm -f $g/configs/c.1/hid.usb0; rmdir $g/configs/c.1 $g/functions/hid.usb0 $g/strings/0x409 $g 2>/dev/null" || true
+}
+gadget full
+probe > "$tmp/link-slow.json"
+cmp "$tmp/link-slow.json" slow-link --fires "SLOW_LINK@$SLOW"
+gadget high
+probe > "$tmp/link-fast.json"
+cmp "$tmp/link-fast.json" fast-link --silent "SLOW_LINK@$SLOW"
+ungadget
+sudo modprobe -r dummy_hcd 2>/dev/null || true
 
 # IR protocol off: only lirc, lircd stopped; then nec on.
 sudo systemctl stop lircd.socket lircd 2>/dev/null || true
@@ -130,11 +162,11 @@ sudo modprobe vivid
 sleep 1
 v4l2-ctl -d0 --set-ctrl hdmi_000_0_is_connected_to=2
 sudo cec-ctl -d0 --tv >/dev/null
-sudo cec-ctl -d1 --playback >/dev/null
+sudo cec-ctl -d1 --playback --no-rc-passthrough >/dev/null
 sleep 2
 sudo "$bin" probe --unbounded --cec > "$tmp/cec-off.json"
 cmp "$tmp/cec-off.json" cec-off --fires CEC_KEYS_NOT_FORWARDED
-sudo cec-ctl -d1 --playback --allow-rc-passthrough >/dev/null
+sudo cec-ctl -d1 --playback >/dev/null   # cec-ctl allows pass-through unless told otherwise
 sleep 2
 sudo "$bin" probe --unbounded --cec > "$tmp/cec-on.json"
 cmp "$tmp/cec-on.json" cec-on --silent CEC_KEYS_NOT_FORWARDED

@@ -418,7 +418,7 @@
         "g.cec.not_forwarded"
       ],
       "hint": {
-        "generic": "Configure the adapter with pass-through allowed (cec-ctl --playback --allow-rc-passthrough, or the app's CEC setting) so TV remote keys arrive as key events."
+        "generic": "Configure the adapter with remote-control pass-through allowed (cec-ctl allows it unless given --no-rc-passthrough; libcec and apps have a setting) so TV remote keys arrive as key events."
       }
     },
     {
