@@ -1,6 +1,6 @@
-# InputCaps 1.0 — release notes (draft)
+# InputCaps 1.0.0 — release notes
 
-*Draft for the owner. The version, date and tag are the owner's; nothing is tagged.*
+*Released 2026-12-18 · tag `v1.0.0` · Linux.*
 
 InputCaps reports which input devices are present, what each can really do, and where input is lost,
 duplicated or relabelled on its way to the app. It observes and explains: it never remaps, grabs or
@@ -37,9 +37,9 @@ grab, no write, no event read outside the drift opt-in on pads).
 
 - Every device is simulated (uinput, uhid, rc-loopback, vivid, a dummy_hcd USB gadget); no physical
   hardware has been through the gates.
-- The sandbox gate ran headless; GNOME, Plasma and Sway sessions (udev `uaccess` instead of the
-  `input` group) are not yet covered.
-- The icereport attachment format (`inputcaps-report-v1`) is provisional until icereport agrees it.
+- The sandbox gate ran headless. Flatpak runs in GNOME, Plasma and Sway sessions (udev `uaccess`
+  instead of the `input` group) are a 1.0.x follow-up.
+- The icereport attachment format (`inputcaps-report-v1`) is provisional until icereport agrees it; it may change in a 1.0.x release.
 - Windows arrives in 1.1.
 
 ## Licence

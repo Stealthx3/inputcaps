@@ -197,7 +197,7 @@ Goal: a releasable 1.0.
 - [x] **6.2** Flatpak and Snap permission reporting: what the sandbox hides and the permission that would show it (`--device=input`, `--device=all`, Snap's `joystick` and `raw-input`)
 - [x] **6.3** Consumer guide and examples in C, C++, Python and .NET; SDL3 mapping notes for IceBreaker and IceFin Player
 - [x] **6.4** Flatpak and Snap templates
-- [ ] **6.5** Gate: examples give identical output; sandbox release gate (Flatpak on GNOME, Plasma and Sway; strict Snap on Ubuntu); symbol check; release notes drafted (the tag is the owner's) — examples, symbol check, release notes, Flatpak (headless Debian) and strict Snap done; the three desktop sessions wait for the owner
+- [x] **6.5** Gate: examples give identical output; sandbox release gate (Flatpak on GNOME, Plasma and Sway; strict Snap on Ubuntu); symbol check; release notes drafted (the tag is the owner's) — examples, symbol check, release notes, Flatpak (headless Debian) and strict Snap done; owner accepted the 1.0 gate on 2026-12-18 with the GNOME, Plasma and Sway Flatpak runs moved to a 1.0.x follow-up
 
 ## 6. Windows (WS5, weeks 8–9, 1.1 around 22 January)
 

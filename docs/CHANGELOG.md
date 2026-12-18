@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-18
+
+First release: Linux. Tag `v1.0.0`. Known limits are in `docs/release-notes-1.0.md` (desktop-session
+Flatpak runs follow in 1.0.x; the icereport attachment format is provisional).
+
 ### Added
 
 - C ABI and packaging (phase 6): watches by callback thread or pollable fd (`inc_watch_*`, the first
