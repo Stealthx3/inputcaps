@@ -193,11 +193,11 @@ Goal: every Chapter 3 Linux check, each naming its layer.
 
 Goal: a releasable 1.0.
 
-- [ ] **6.1** C ABI with cbindgen header (`inc_`), events by callback or pollable fd, the icereport attachment (a redacted report an app can attach to an icereport bug report)
-- [ ] **6.2** Flatpak and Snap permission reporting: what the sandbox hides and the permission that would show it (`--device=input`, `--device=all`, Snap's `joystick` and `raw-input`)
-- [ ] **6.3** Consumer guide and examples in C, C++, Python and .NET; SDL3 mapping notes for IceBreaker and IceFin Player
-- [ ] **6.4** Flatpak and Snap templates
-- [ ] **6.5** Gate: examples give identical output; sandbox release gate (Flatpak on GNOME, Plasma and Sway; strict Snap on Ubuntu); symbol check; release notes drafted (the tag is the owner's)
+- [x] **6.1** C ABI with cbindgen header (`inc_`), events by callback or pollable fd, the icereport attachment (a redacted report an app can attach to an icereport bug report)
+- [x] **6.2** Flatpak and Snap permission reporting: what the sandbox hides and the permission that would show it (`--device=input`, `--device=all`, Snap's `joystick` and `raw-input`)
+- [x] **6.3** Consumer guide and examples in C, C++, Python and .NET; SDL3 mapping notes for IceBreaker and IceFin Player
+- [x] **6.4** Flatpak and Snap templates
+- [ ] **6.5** Gate: examples give identical output; sandbox release gate (Flatpak on GNOME, Plasma and Sway; strict Snap on Ubuntu); symbol check; release notes drafted (the tag is the owner's) — examples, symbol check, release notes, Flatpak (headless Debian) and strict Snap done; the three desktop sessions wait for the owner
 
 ## 6. Windows (WS5, weeks 8–9, 1.1 around 22 January)
 

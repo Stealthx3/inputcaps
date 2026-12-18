@@ -63,6 +63,7 @@ Checkpoint (a note in `docs/handoff/`, then stop) if the weekly limit passes 75%
 - 2026-12-17 — phase 4 in the same session (context 30%, weekly 29% at its start; coordinating session's go-ahead): rc/LIRC parsers to one sonnet/medium agent, gate review opus/high. No slides.
 - 2026-12-17 — phase 5 handed to a fresh session at 42% context (phase 5 is large; each turn here carried ~425k tokens).
 - 2026-12-17 — phase 5 at medium in the fresh session (one restart after an execution error, nothing lost); implemented in-session, gate review opus/high by one agent. No slides.
+- 2026-12-18 — phase 6 at medium in the phase 5 session (coordinating session's go-ahead; checkpoint in docs/handoff at ~60% context); implemented in-session, no agents. No slides.
 
 ## Handoff
 Phase 1 merged (main c124bcc). Phases 2–4 approved by the coordinating session (0c22f2c, 522bc20, 300e24a),

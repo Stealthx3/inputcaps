@@ -180,8 +180,14 @@ pub fn read_sticks(
         let mut buf = [0u8; EVENT_SIZE * 64];
         while std::time::Instant::now() < end {
             for (_, file, axes) in open.iter_mut() {
-                // One buffer per node per pass, so a node that never stops can't overrun the sample.
-                if let Ok(n) = file.read(&mut buf) {
+                // Drain each node until it would block (EAGAIN), so a busy pad can't overflow the
+                // kernel's queue (SYN_DROPPED) between passes; the sample's end bounds a node that
+                // never stops.
+                while std::time::Instant::now() < end {
+                    let n = match file.read(&mut buf) {
+                        Ok(n) if n > 0 => n,
+                        _ => break,
+                    };
                     for ev in buf[..n].as_chunks::<EVENT_SIZE>().0 {
                         let t = EVENT_SIZE - 8;
                         let kind = u16::from_ne_bytes([ev[t], ev[t + 1]]);

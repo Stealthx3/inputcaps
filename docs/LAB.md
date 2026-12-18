@@ -51,6 +51,17 @@ IR (rc-loopback) and CEC (vivid) scenarios.
   (a `run` pushes the working tree, so pull before the next `run`).
 
 ## Gate
+- `scripts/lab.sh run 'bash scripts/gate-examples.sh'` (phase 6): the C, C++, Python and .NET examples
+  print identical output on lab-base and lab-sim, and each sees a live hotplug through a watch (fd
+  dispatch and callback thread); soname, header current (`scripts/gen-header.sh --check`), only `inc_*`
+  exported, error paths and the C example under valgrind. Needs mono-mcs, mono-runtime, valgrind.
+- Sandbox gate (phase 6), `scripts/gate-sandbox.sh`, on the release build copied to `~/portable`
+  (`inputcaps`, `libinputcaps.so.1`): `setup-flatpak` then `flatpak` in `lab-inputcaps-main` (Flatpak
+  1.16.6, freedesktop 24.08); `setup-snap` then `snap` in `lab-inputcaps-snap` (Ubuntu 24.04 from
+  `noble-base`, `LAB_ENV=lab.snap.env scripts/lab.sh up snap`; strict confinement needs Ubuntu's AppArmor
+  kernel; `linux-modules-extra` brings uhid). Only three IceSuite guests run at once and other projects'
+  guests count, so the two inputcaps guests take turns: build in main, `scripts/lab.sh pull
+  /home/lab/portable <dir>`, `down`, `up snap`, `put <dir>/portable /home/lab snap`.
 - `scripts/lab.sh run 'bash scripts/gate-diag.sh'` (phase 5): one scenario per check plus a clean one,
   each compared by `scripts/sim/compare_diag.py` (devices named by vendor:product): a clean run with no
   finding at all, Steam's virtual pad beside the DualSense (duplicate), two xbox pads with two Steam pads

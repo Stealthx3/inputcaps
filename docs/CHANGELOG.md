@@ -8,6 +8,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- C ABI and packaging (phase 6): watches by callback thread or pollable fd (`inc_watch_*`, the first
+  delivery the starting snapshot), the icereport attachment (`inc_snapshot_report_json`, always
+  redacted, size-capped), the generated header (`scripts/gen-header.sh`, `include/inputcaps.h`).
+- Consumer examples in C, C++, Python and .NET with `docs/consumers.md` (SDL3 notes for IceBreaker and
+  IceFin Player); `scripts/gate-examples.sh`.
+- Flatpak and Snap permission reporting: the devices each missing permission hides, `--device=all` for
+  Flatpak before 1.15.6, snap plugs (`joystick`, `raw-input`) inferred from refused nodes; rule
+  `SANDBOX_NO_GAMEPADS`. Templates in `packaging/`; `scripts/gate-sandbox.sh`.
+- Without the udev database an absolute pointer with mouse buttons is a mouse and a pen device a tablet,
+  as in udev; the drift sample drains each node until it would block.
+
 - Diagnostics (phase 5), each naming its layer: the remapper layer (Steam Input, InputPlumber and lircd
   from process names) and shadows (Steam's virtual pad, InputPlumber's and other uinput pads linked to
   the pad they mirror, inferred with the reason); checks for duplicate input, an unmapped controller, a

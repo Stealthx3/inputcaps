@@ -1,0 +1,121 @@
+# Using InputCaps from an application
+
+InputCaps ships one C ABI, `libinputcaps.so.1` with `include/inputcaps.h`, which every language binds
+without a binding package. Results are JSON in the published schema
+(`schema/inputcaps-snapshot-v1.schema.json`). Working examples, which print identical output, are in
+`examples/` (C, C++, Python with ctypes, .NET with P/Invoke); `scripts/gate-examples.sh` builds and
+runs them.
+
+## The handles
+
+| Handle | What it is | Freed with |
+| --- | --- | --- |
+| `inc_context` | A probe context: the system root, a probe thread, snapshot generations. | `inc_context_free` |
+| `inc_snapshot` | One immutable result. Queries take no locks and do no I/O. | `inc_snapshot_free` |
+| `inc_watch` | Hotplug: a new snapshot and its diff whenever input devices appear or disappear. | `inc_watch_free` |
+
+Strings returned as `char *` are the caller's: free them with `inc_string_free`. Strings returned as
+`const char *` are borrowed from the handle they came from. A function that fails returns `NULL` (or
+-1) and sets a per-thread message, read with `inc_last_error()`.
+
+## Probing
+
+```c
+inc_context *ctx = inc_context_new();                  /* or inc_context_new_fixture(dir) */
+inc_snapshot *s = inc_probe(ctx, scope_json, options_json);
+```
+
+`scope_json` (`NULL`: everything) limits the work to what the app needs, and InputCaps reads only that:
+
+```json
+{"device_classes": ["gamepad", "joystick"], "fields": ["mapping", "battery", "findings"]}
+```
+
+Each field is `"all"` or a list: `device_classes`, `devices` (ids), `layers`, `fields`, `app_apis`.
+
+`options_json` (`NULL`: the defaults) — every key is optional:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `deadline_ms` | 150 | Per-backend deadline; 0 waits for every backend. |
+| `mappings` | none | SDL mapping lines (a `gamecontrollerdb.txt`'s contents), checked first. |
+| `rule_dirs`, `quirk_dirs` | none | The app's own rule and quirk packs. |
+| `cec` | false | Opt-in: CEC queries (query messages only). |
+| `drift_sample_ms` | none | Opt-in: stick drift. 0 checks the rest position only; more also samples pads' axes (never keyboards or mice). |
+| `redact` / `redaction` | on | Serials and Bluetooth addresses hashed, names masked. |
+
+Then `inc_snapshot_json`, `inc_snapshot_device_count` / `_device_id` / `_device_json` and
+`inc_snapshot_findings_json` read the result.
+
+## Watching
+
+```c
+inc_watch *w = inc_watch_new(ctx, scope_json, options_json, INC_WATCH_DISPATCH, on_update, user);
+```
+
+The first delivery is the starting snapshot (every device in the diff's `added`, `from_generation`
+0), so an app that starts from the watch can't miss a change between a probe and the watch. Then each
+hotplug inside the scope delivers the new snapshot and a diff (`added`, `removed`, `changed`,
+`system_changed`). The snapshot passed to the callback is borrowed for the call; keep it with
+`inc_snapshot_clone`.
+
+- `INC_WATCH_THREAD`: the callback runs on the library's event thread.
+- `INC_WATCH_DISPATCH`: poll `inc_watch_fd(w)` for readability in the app's own loop, then call
+  `inc_watch_dispatch(w)`; the callback runs on that thread. At most 32 undelivered updates are kept.
+
+`inc_watch_free` stops the watch and returns once no callback is running. Never call it from inside
+the callback. A fixture context has no hotplug and refuses a watch.
+
+## The icereport attachment
+
+```c
+char *report = inc_snapshot_report_json(s, 60000);   /* 0: no size cap */
+```
+
+A redacted report an app can attach to an icereport bug report:
+
+```json
+{"format": "inputcaps-report-v1", "library_version": "…", "schema_version": "1.0.0",
+ "generation": 3, "redaction": {…},
+ "summary": {"devices": [{"id", "class", "name", "transport", "origin"}], "findings": […]},
+ "snapshot": {…}, "truncated": false}
+```
+
+Redaction is always applied, whatever the probe's options were: anything kept in the clear is
+redacted with the default policy. When the report is larger than `max_bytes` the full snapshot is
+left out (`"snapshot": null, "truncated": true`) and the summary stays; if even the summary doesn't
+fit, the call returns `NULL`. The shape is provisional until icereport's attachment format is agreed.
+
+## Sandboxes
+
+InputCaps never fails in a sandbox. What the sandbox hides is `unknown` with reason `not_granted`;
+`environment.sandbox.missing` names each permission with the devices it hides and the exact fix.
+Templates are in `packaging/` (results in `packaging/README.md`).
+
+- Flatpak: `--device=input` (Flatpak 1.15.6 and later; `--device=all` before). Finding
+  `SANDBOX_NO_INPUT_DEVICES`.
+- Snap: `joystick` for pads (without it the input devices' sysfs and udev data are refused too) and
+  `raw-input` for the other input nodes. Finding `SANDBOX_NO_GAMEPADS`.
+
+## SDL3 notes for IceBreaker and IceFin Player
+
+Both use SDL3 for pads; InputCaps explains what SDL will and won't see. It never changes SDL's
+behaviour itself: the app acts on the answer.
+
+- **Mapping.** `mapping.state` per pad says whether SDL has a mapping for its GUID (`mapped`), will
+  fall back to the kernel's default layout (`kernel_default`), or has none (`unmapped`, finding
+  `UNMAPPED_CONTROLLER`). Pass the same `gamecontrollerdb.txt` lines the app gives
+  `SDL_AddGamepadMappingsFromFile` as `mappings`, so InputCaps answers for the database the app uses.
+  The lookup matches both the SDL 2 and SDL 3 GUID forms.
+- **Duplicate input (IceBreaker's case).** When Steam Input or another remapper mirrors a pad, both
+  the pad and its shadow can be opened, and an app that opens every pad sees each press twice
+  (`DUPLICATE_INPUT`; the shadow carries `shadow_of`). The app can open only one of the pair, for
+  example through SDL's `SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES` (vendor/product of the one to skip),
+  set before SDL initialises its gamepad subsystem.
+- **Hidden or grabbed pads.** `HIDDEN_BY_REMAPPER` and `GRABBED_DEVICE` explain a pad SDL can't see or
+  that delivers nothing; the remapper's own pad is the one to use.
+- **Drift.** `STICK_DRIFT` (opt-in) reports the rest offset against the driver's flat and fuzz; a
+  dead zone above the reported offset hides it.
+- **IceFin Player's controller layer** should take findings for the paths it uses
+  (`fields: ["paths", "findings"]`): each finding names its layer, so the UI can say whether the fix is
+  in the app, the system or the device.
