@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Windows: the C runtime goes into inputcaps.exe and inputcaps.dll, so they run on a PC without
+# Microsoft's Visual C++ redistributable. scripts/package-windows.ps1 checks the result.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

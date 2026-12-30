@@ -1,0 +1,704 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! What Windows' input APIs report, one API at a time.
+//!
+//! Windows has several input APIs that see different devices and say different things about them.
+//! None is taken as the primary one: each [`Source`] is asked on its own, and its answer is kept
+//! apart from the others'. [`Sightings`] only counts where the same model (vendor and product id)
+//! turns up; it never claims that two entries are the same unit, because no id shared by the APIs
+//! says so.
+//!
+//! Passive, as everywhere in InputCaps: device lists and capabilities only. No raw input is
+//! registered for, no controller state, key or mouse event is read, and nothing is sent to a device
+//! (rumble, LEDs, output reports).
+//!
+//! The types and the parsing build on every system, so they are tested on every system; the reads
+//! run on Windows only.
+
+use serde::{Deserialize, Serialize};
+
+#[cfg(windows)]
+mod live;
+
+/// Identifies this document's layout.
+pub const FACTS_FORMAT: &str = "inputcaps-windows-facts-v1";
+
+/// One of Windows' input APIs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Raw Input: every keyboard, mouse and HID collection.
+    RawInput,
+    /// XInput: up to four Xbox-style controllers, without vendor or product ids.
+    XInput,
+    /// Windows.Gaming.Input (`RawGameController`): every game controller Windows recognises.
+    GamingInput,
+    /// GameInput: only whether its runtime is there.
+    GameInput,
+}
+
+impl Source {
+    /// Every source.
+    pub const ALL: [Self; 4] = [
+        Self::RawInput,
+        Self::XInput,
+        Self::GamingInput,
+        Self::GameInput,
+    ];
+
+    /// The name used in the facts and by `inputcaps windows-facts --source`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::RawInput => "raw_input",
+            Self::XInput => "xinput",
+            Self::GamingInput => "gaming_input",
+            Self::GameInput => "gameinput",
+        }
+    }
+
+    /// The source of that name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
+
+/// What one source answered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Answer<T> {
+    /// It was read.
+    Read {
+        /// What it said.
+        facts: T,
+    },
+    /// It couldn't be read; that says nothing about which devices exist.
+    Unavailable {
+        /// Why.
+        detail: String,
+    },
+}
+
+impl<T> Answer<T> {
+    /// The facts, when read.
+    pub fn facts(&self) -> Option<&T> {
+        match self {
+            Self::Read { facts } => Some(facts),
+            Self::Unavailable { .. } => None,
+        }
+    }
+}
+
+/// Everything asked for. A source that wasn't asked is absent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowsFacts {
+    /// [`FACTS_FORMAT`].
+    pub format: String,
+    /// The system and this process.
+    pub system: SystemFacts,
+    /// Raw Input's device list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_input: Option<Answer<RawInputFacts>>,
+    /// XInput's slots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xinput: Option<Answer<XInputFacts>>,
+    /// Windows.Gaming.Input's controllers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaming_input: Option<Answer<GamingInputFacts>>,
+    /// GameInput's runtime.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gameinput: Option<Answer<GameInputFacts>>,
+    /// Where the same model turns up.
+    pub sightings: Sightings,
+}
+
+/// The system and this process.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemFacts {
+    /// Windows' version, when it could be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<OsVersion>,
+    /// Whether the process runs in an AppContainer (an MSIX or UWP app), when it could be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_container: Option<bool>,
+}
+
+/// Windows' version numbers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OsVersion {
+    /// Major version (10 for Windows 10 and 11).
+    pub major: u32,
+    /// Minor version.
+    pub minor: u32,
+    /// Build, e.g. 26200.
+    pub build: u32,
+}
+
+/// Raw Input's device list.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawInputFacts {
+    /// One entry per interface; one physical device often has several.
+    pub devices: Vec<RawDevice>,
+}
+
+/// What Raw Input calls a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RawKind {
+    /// A mouse.
+    Mouse,
+    /// A keyboard.
+    Keyboard,
+    /// Any other HID collection: gamepads, joysticks, media keys and so on.
+    Hid,
+}
+
+/// One Raw Input device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawDevice {
+    /// Kind.
+    pub kind: RawKind,
+    /// The device interface's name, with Bluetooth addresses masked ([`mask_addresses`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
+    /// Vendor id, four hex digits. From the HID attributes, or for keyboards and mice from the
+    /// interface name (absent when it names none, as for PS/2 and remote-desktop devices).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor_id: Option<String>,
+    /// Product id, likewise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_id: Option<String>,
+    /// HID version number, four hex digits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// HID usage page of the top-level collection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_page: Option<u16>,
+    /// HID usage of the top-level collection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<u16>,
+    /// What that usage means, for the ones that matter to input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_name: Option<String>,
+    /// The interface name carries `IG_`: the device is an XInput controller too, so an app that
+    /// reads both APIs gets its input twice.
+    pub xinput_interface: bool,
+    /// The interface name shows a Bluetooth HID service.
+    pub bluetooth: bool,
+    /// For mice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mouse: Option<MouseFacts>,
+    /// For keyboards.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyboard: Option<KeyboardFacts>,
+    /// Why details are missing, when a call failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl RawDevice {
+    /// An entry with what its interface name says.
+    pub fn from_interface(kind: RawKind, name: Option<&str>) -> Self {
+        let ids = name.and_then(ids_in_interface);
+        let upper = name.map(str::to_ascii_uppercase).unwrap_or_default();
+        Self {
+            kind,
+            interface: name.map(mask_addresses),
+            vendor_id: ids.map(|i| hex4(i.0)),
+            product_id: ids.map(|i| hex4(i.1)),
+            version: None,
+            usage_page: None,
+            usage: None,
+            usage_name: None,
+            xinput_interface: upper.contains("&IG_"),
+            bluetooth: BLUETOOTH_HID.iter().any(|s| upper.contains(s)),
+            mouse: None,
+            keyboard: None,
+            error: None,
+        }
+    }
+}
+
+/// What Raw Input says about a mouse.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MouseFacts {
+    /// Number of buttons.
+    pub buttons: u32,
+    /// Data points per second, when the driver states them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
+    /// Whether it has a horizontal wheel.
+    pub horizontal_wheel: bool,
+}
+
+/// What Raw Input says about a keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyboardFacts {
+    /// Keyboard type.
+    pub kind: u32,
+    /// Vendor-specific subtype.
+    pub subtype: u32,
+    /// Number of function keys.
+    pub function_keys: u32,
+    /// Number of indicators (LEDs).
+    pub indicators: u32,
+    /// Number of keys.
+    pub keys: u32,
+}
+
+/// XInput's slots.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XInputFacts {
+    /// The DLL asked.
+    pub library: String,
+    /// All four slots. XInput has no more, so a fifth controller is invisible to it.
+    pub slots: Vec<XInputSlot>,
+}
+
+/// One XInput slot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XInputSlot {
+    /// 0 to 3.
+    pub slot: u32,
+    /// Whether a controller is in it.
+    pub connected: bool,
+    /// What it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller: Option<XInputController>,
+    /// Why the slot couldn't be read, when the answer was neither yes nor no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// What XInput says about a controller. It gives no name and no ids.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XInputController {
+    /// Subtype, e.g. `gamepad`, `wheel`.
+    pub subtype: String,
+    /// The driver calls it wireless.
+    pub wireless: bool,
+    /// Force feedback is supported (`XINPUT_CAPS_FFB_SUPPORTED`; not set for plain rumble).
+    pub force_feedback: bool,
+    /// Which of the two rumble motors exist: left, right.
+    pub rumble_motors: [bool; 2],
+    /// The buttons it has, as `XINPUT_GAMEPAD_*` bits.
+    pub buttons: u16,
+    /// Battery, when it states one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery: Option<XInputBattery>,
+}
+
+/// XInput's battery answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct XInputBattery {
+    /// `wired`, `alkaline`, `nimh` or `unknown`.
+    pub kind: String,
+    /// `empty`, `low`, `medium` or `full`; absent when wired or unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+}
+
+/// Windows.Gaming.Input's controllers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GamingInputFacts {
+    /// `RawGameController.RawGameControllers`.
+    pub controllers: Vec<GamingController>,
+    /// How long the list was watched, in milliseconds. It starts out empty and fills by itself
+    /// within a second or two, so an empty list means none appeared in that time.
+    pub watched_ms: u64,
+}
+
+/// One Windows.Gaming.Input controller.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GamingController {
+    /// Display name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Vendor id, four hex digits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor_id: Option<String>,
+    /// Product id, four hex digits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_id: Option<String>,
+    /// Number of axes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axes: Option<i32>,
+    /// Number of buttons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buttons: Option<i32>,
+    /// Number of switches (hats).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switches: Option<i32>,
+    /// Whether it is connected without a wire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wireless: Option<bool>,
+    /// Number of force-feedback motors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force_feedback_motors: Option<u32>,
+}
+
+/// GameInput's runtime. InputCaps doesn't load or use it: an app that wants GameInput has to ship or
+/// install Microsoft's redistributable, and InputCaps must run without one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameInputFacts {
+    /// `GameInput.dll` is in the system directory: the runtime that comes with Windows.
+    pub inbox_runtime: bool,
+    /// `GameInputRedist.dll` is in the system directory. The redistributable can also be installed
+    /// elsewhere, so `false` doesn't prove that it is missing.
+    pub redistributable_in_system_directory: bool,
+}
+
+/// Where the same model turns up in the sources that were read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sightings {
+    /// One entry per vendor and product id, in order.
+    pub models: Vec<ModelSighting>,
+    /// XInput slots in use. XInput gives no ids, so they can't be matched to a model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xinput_slots_in_use: Option<usize>,
+}
+
+/// One model and how often each source lists it. Two counts of 1 suggest the same unit; they don't
+/// prove it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelSighting {
+    /// Vendor id, four hex digits.
+    pub vendor_id: String,
+    /// Product id, four hex digits.
+    pub product_id: String,
+    /// Raw Input interfaces (several per device are normal).
+    pub raw_input_interfaces: usize,
+    /// Of those, the ones that are XInput controllers too.
+    pub xinput_interfaces: usize,
+    /// Windows.Gaming.Input controllers.
+    pub gaming_input_controllers: usize,
+}
+
+/// Counts where each model turns up.
+pub fn sightings(
+    raw: Option<&RawInputFacts>,
+    xinput: Option<&XInputFacts>,
+    gaming: Option<&GamingInputFacts>,
+) -> Sightings {
+    use std::collections::BTreeMap;
+    let mut models: BTreeMap<(String, String), ModelSighting> = BTreeMap::new();
+    let mut at = |v: &Option<String>, p: &Option<String>, add: &dyn Fn(&mut ModelSighting)| {
+        if let (Some(v), Some(p)) = (v, p) {
+            add(models
+                .entry((v.clone(), p.clone()))
+                .or_insert_with(|| ModelSighting {
+                    vendor_id: v.clone(),
+                    product_id: p.clone(),
+                    raw_input_interfaces: 0,
+                    xinput_interfaces: 0,
+                    gaming_input_controllers: 0,
+                }));
+        }
+    };
+    for d in raw.iter().flat_map(|r| &r.devices) {
+        at(&d.vendor_id, &d.product_id, &|m| {
+            m.raw_input_interfaces += 1;
+            m.xinput_interfaces += usize::from(d.xinput_interface);
+        });
+    }
+    for c in gaming.iter().flat_map(|g| &g.controllers) {
+        at(&c.vendor_id, &c.product_id, &|m| {
+            m.gaming_input_controllers += 1;
+        });
+    }
+    Sightings {
+        models: models.into_values().collect(),
+        xinput_slots_in_use: xinput.map(|x| x.slots.iter().filter(|s| s.connected).count()),
+    }
+}
+
+/// The class ids of the Bluetooth HID services (classic and low energy) in interface names.
+const BLUETOOTH_HID: [&str; 2] = ["{00001124-", "{00001812-"];
+
+/// An id as four hex digits.
+pub fn hex4(id: u16) -> String {
+    format!("{id:04x}")
+}
+
+/// The vendor and product id an interface name carries: `VID_045E&PID_028E` on USB,
+/// `VID&0002054C_PID&05C4` on Bluetooth, where the digits before the last four say who assigned the
+/// vendor id.
+pub fn ids_in_interface(name: &str) -> Option<(u16, u16)> {
+    let upper = name.to_ascii_uppercase();
+    let id = |key: &str| {
+        let after = upper.split_once(key)?.1.strip_prefix(['_', '&'])?;
+        let end = after
+            .find(|c: char| !c.is_ascii_hexdigit())
+            .unwrap_or(after.len());
+        let digits = &after[..end];
+        u16::from_str_radix(digits.get(digits.len().checked_sub(4)?..)?, 16).ok()
+    };
+    Some((id("VID")?, id("PID")?))
+}
+
+/// An interface name with Bluetooth addresses masked. Low-energy devices carry theirs as a part of
+/// twelve hex digits (`…_REV&0509_AABBCC000001#…`).
+pub fn mask_addresses(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for part in name.split_inclusive(['_', '&', '#']) {
+        let body = part.trim_end_matches(['_', '&', '#']);
+        if body.len() == 12 && body.bytes().all(|b| b.is_ascii_hexdigit()) {
+            out.push_str("XXXXXXXXXXXX");
+            out.push_str(&part[body.len()..]);
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
+}
+
+/// The usages that matter to input, by name.
+pub fn usage_name(page: u16, usage: u16) -> Option<&'static str> {
+    Some(match (page, usage) {
+        (0x01, 0x02) => "mouse",
+        (0x01, 0x04) => "joystick",
+        (0x01, 0x05) => "gamepad",
+        (0x01, 0x06) => "keyboard",
+        (0x01, 0x07) => "keypad",
+        (0x01, 0x08) => "multi-axis controller",
+        (0x01, 0x80) => "system control",
+        (0x02, _) => "simulation control",
+        (0x0c, 0x01) => "consumer control",
+        (0x0d, 0x01 | 0x02) => "pen",
+        (0x0d, 0x04) => "touch screen",
+        (0x0d, 0x05) => "touch pad",
+        _ => return None,
+    })
+}
+
+/// XInput's name for a controller subtype.
+pub fn xinput_subtype(subtype: u8) -> &'static str {
+    match subtype {
+        1 => "gamepad",
+        2 => "wheel",
+        3 => "arcade stick",
+        4 => "flight stick",
+        5 => "dance pad",
+        6 => "guitar",
+        7 => "guitar alternate",
+        8 => "drum kit",
+        11 => "guitar bass",
+        19 => "arcade pad",
+        _ => "unknown",
+    }
+}
+
+/// XInput's battery answer; `None` when there is no battery device.
+pub fn xinput_battery(kind: u8, level: u8) -> Option<XInputBattery> {
+    let (kind, has_level) = match kind {
+        0 => return None,
+        1 => ("wired", false),
+        2 => ("alkaline", true),
+        3 => ("nimh", true),
+        _ => ("unknown", false),
+    };
+    let level = match level {
+        0 => Some("empty"),
+        1 => Some("low"),
+        2 => Some("medium"),
+        3 => Some("full"),
+        _ => None,
+    };
+    Some(XInputBattery {
+        kind: kind.into(),
+        level: level.filter(|_| has_level).map(String::from),
+    })
+}
+
+/// What the system says about itself; empty on anything but Windows.
+pub fn system() -> SystemFacts {
+    #[cfg(windows)]
+    return live::system();
+    #[cfg(not(windows))]
+    SystemFacts::default()
+}
+
+/// Asks the given sources. `Err` on anything but Windows.
+pub fn read_live(sources: &[Source]) -> Result<WindowsFacts, String> {
+    #[cfg(windows)]
+    {
+        let ask = |s| sources.contains(&s);
+        let raw_input = ask(Source::RawInput).then(live::raw_input);
+        let xinput = ask(Source::XInput).then(live::xinput);
+        let gaming_input = ask(Source::GamingInput).then(live::gaming_input);
+        let gameinput = ask(Source::GameInput).then(live::gameinput);
+        Ok(WindowsFacts {
+            format: FACTS_FORMAT.into(),
+            system: system(),
+            sightings: sightings(
+                raw_input.as_ref().and_then(Answer::facts),
+                xinput.as_ref().and_then(Answer::facts),
+                gaming_input.as_ref().and_then(Answer::facts),
+            ),
+            raw_input,
+            xinput,
+            gaming_input,
+            gameinput,
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = sources;
+        Err("Windows' input APIs exist on Windows only".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const USB_PAD: &str =
+        r"\\?\HID#VID_045E&PID_028E&IG_00#7&1a2b3c4d&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+    const BT_PAD: &str = r"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&05c4#8&1a2b3c4d&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+    const BLE_PAD: &str = r"\\?\HID#{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&02045e_PID&0b13_REV&0509_aabbcc000001&IG_00#9&1a2b3c4d&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+    const REMOTE_DESKTOP: &str = r"\\?\ROOT#RDP_KBD#0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}";
+
+    #[test]
+    fn ids_come_from_usb_and_bluetooth_names() {
+        assert_eq!(ids_in_interface(USB_PAD), Some((0x045e, 0x028e)));
+        assert_eq!(ids_in_interface(BT_PAD), Some((0x054c, 0x05c4)));
+        assert_eq!(ids_in_interface(BLE_PAD), Some((0x045e, 0x0b13)));
+        assert_eq!(ids_in_interface(REMOTE_DESKTOP), None);
+        for odd in ["", "VID", "VID_", "VID_12", "VID_045E", "VID_04é5&PID_1234"] {
+            assert_eq!(ids_in_interface(odd), None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn bluetooth_addresses_are_masked_and_nothing_else() {
+        assert_eq!(mask_addresses(USB_PAD), USB_PAD);
+        assert_eq!(mask_addresses(BT_PAD), BT_PAD);
+        let masked = mask_addresses(BLE_PAD);
+        assert!(!masked.contains("aabbcc000001"), "{masked}");
+        assert!(
+            masked.contains("_REV&0509_XXXXXXXXXXXX&IG_00#9&"),
+            "{masked}"
+        );
+    }
+
+    #[test]
+    fn interface_names_say_what_a_device_is() {
+        let d = RawDevice::from_interface(RawKind::Hid, Some(BLE_PAD));
+        assert!(d.xinput_interface && d.bluetooth);
+        assert_eq!(d.vendor_id.as_deref(), Some("045e"));
+        let d = RawDevice::from_interface(RawKind::Keyboard, Some(REMOTE_DESKTOP));
+        assert!(!d.xinput_interface && !d.bluetooth && d.vendor_id.is_none());
+        let d = RawDevice::from_interface(RawKind::Hid, None);
+        assert!(d.interface.is_none());
+    }
+
+    #[test]
+    fn one_model_in_two_sources_is_counted_not_merged() {
+        let raw = RawInputFacts {
+            devices: vec![
+                RawDevice::from_interface(RawKind::Hid, Some(USB_PAD)),
+                RawDevice::from_interface(RawKind::Hid, Some(USB_PAD)),
+                RawDevice::from_interface(RawKind::Hid, Some(BT_PAD)),
+                RawDevice::from_interface(RawKind::Keyboard, Some(REMOTE_DESKTOP)),
+            ],
+        };
+        let gaming = GamingInputFacts {
+            controllers: vec![GamingController {
+                vendor_id: Some("045e".into()),
+                product_id: Some("028e".into()),
+                ..GamingController::default()
+            }],
+            watched_ms: 300,
+        };
+        let xinput = XInputFacts {
+            library: "xinput1_4.dll".into(),
+            slots: vec![
+                XInputSlot {
+                    slot: 0,
+                    connected: true,
+                    ..XInputSlot::default()
+                },
+                XInputSlot {
+                    slot: 1,
+                    ..XInputSlot::default()
+                },
+            ],
+        };
+        let s = sightings(Some(&raw), Some(&xinput), Some(&gaming));
+        assert_eq!(s.xinput_slots_in_use, Some(1));
+        assert_eq!(s.models.len(), 2, "{s:?}");
+        let pad = &s.models[0];
+        assert_eq!(
+            (pad.vendor_id.as_str(), pad.product_id.as_str()),
+            ("045e", "028e")
+        );
+        assert_eq!(
+            (
+                pad.raw_input_interfaces,
+                pad.xinput_interfaces,
+                pad.gaming_input_controllers
+            ),
+            (2, 2, 1)
+        );
+        assert_eq!(s.models[1].gaming_input_controllers, 0);
+        // A source that wasn't read leaves no count behind that looks like "none".
+        assert_eq!(sightings(None, None, None), Sightings::default());
+    }
+
+    #[test]
+    fn batteries_and_names() {
+        assert_eq!(xinput_battery(0, 3), None);
+        assert_eq!(xinput_battery(1, 3).unwrap().level, None);
+        assert_eq!(xinput_battery(3, 1).unwrap().level.as_deref(), Some("low"));
+        assert_eq!(xinput_battery(255, 0).unwrap().kind, "unknown");
+        assert_eq!(xinput_subtype(1), "gamepad");
+        assert_eq!(xinput_subtype(200), "unknown");
+        assert_eq!(usage_name(1, 5), Some("gamepad"));
+        assert_eq!(usage_name(0xff00, 1), None);
+        for s in Source::ALL {
+            assert_eq!(Source::from_name(s.name()), Some(s));
+        }
+        assert_eq!(Source::from_name("dinput"), None);
+    }
+
+    #[test]
+    fn facts_round_trip_and_say_what_was_not_asked() {
+        let f = WindowsFacts {
+            format: FACTS_FORMAT.into(),
+            system: SystemFacts::default(),
+            raw_input: Some(Answer::Read {
+                facts: RawInputFacts::default(),
+            }),
+            xinput: Some(Answer::Unavailable {
+                detail: "no XInput".into(),
+            }),
+            gaming_input: None,
+            gameinput: None,
+            sightings: Sightings::default(),
+        };
+        let v = serde_json::to_value(&f).unwrap();
+        assert_eq!(v["raw_input"]["status"], "read");
+        assert_eq!(v["xinput"]["status"], "unavailable");
+        assert!(v.get("gaming_input").is_none());
+        assert_eq!(serde_json::from_value::<WindowsFacts>(v).unwrap(), f);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn elsewhere_nothing_is_read() {
+        assert!(read_live(&Source::ALL).is_err());
+        assert_eq!(system(), SystemFacts::default());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn every_source_answers_on_its_own() {
+        let all = read_live(&Source::ALL).unwrap();
+        assert!(all.system.version.as_ref().is_some_and(|v| v.build > 0));
+        assert!(all.raw_input.is_some() && all.xinput.is_some());
+        assert!(all.gaming_input.is_some() && all.gameinput.is_some());
+        if let Some(x) = all.xinput.as_ref().and_then(Answer::facts) {
+            assert_eq!(x.slots.len(), 4);
+        }
+        let one = read_live(&[Source::XInput]).unwrap();
+        assert!(one.xinput.is_some());
+        assert!(one.raw_input.is_none() && one.gaming_input.is_none() && one.gameinput.is_none());
+    }
+}

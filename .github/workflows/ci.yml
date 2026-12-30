@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Checks for pull requests and main. Linux: format, clippy and every test that needs no device.
+# Windows: the same without the captured Linux fixtures, then the package and its own checks. The
+# full quality bar (cargo-deny, fuzz targets, simulated devices, sandboxes) stays in the lab
+# (scripts/gate*.sh, docs/LAB.md).
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      # The fixtures hold Linux paths with ':', which Windows can't create: Git may index them, but
+      # they stay out of the working tree. The tests that read them run on Linux.
+      - run: git config --global core.protectNTFS false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/tests/fixtures/
+      - name: Toolchain (rust-toolchain.toml)
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p inputcaps-cli -p inputcaps-ffi
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inputcaps-windows-x86_64-dev
+          path: |
+            target/package/*.zip
+            target/package/*.zip.sha256

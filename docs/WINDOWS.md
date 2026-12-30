@@ -1,0 +1,85 @@
+# InputCaps on Windows (WS5, 1.1)
+
+Status, 30 December 2026: **the first step is in, the port is not finished.** `inputcaps.exe` runs on
+Windows and prints what four of Windows' input APIs report. Devices, hotplug and diagnostics in
+snapshots, the parts apps build on, are still Linux only. Nothing for Windows is released.
+
+## What works now
+
+`inputcaps.exe` runs by itself: no installer, no app around it and no Visual C++ redistributable. In
+Command Prompt or PowerShell, in the folder it is in:
+
+```
+.\inputcaps.exe windows-facts                  (all sources)
+.\inputcaps.exe windows-facts --source xinput  (one; repeat --source for more)
+.\inputcaps.exe probe
+```
+
+| Source | What it lists | What it can't say |
+| --- | --- | --- |
+| `raw_input` | Every keyboard, mouse and HID collection: vendor, product and version, usage, buttons or keys, whether the interface is an XInput controller too (`IG_` in its name), whether it is Bluetooth | A device's own name; one device often has several entries |
+| `xinput` | The four slots: subtype, rumble motors, buttons, wireless, battery | Any name or id; a fifth controller |
+| `gaming_input` | Windows.Gaming.Input's `RawGameController` list: name, ids, axes, buttons, switches, wireless, motors | It starts empty and fills within a second or two, so it is watched for up to two seconds; an empty list means none appeared in that time |
+| `gameinput` | Whether the runtime that comes with Windows, and the redistributable, are in the system directory | Devices. The redistributable can also be installed elsewhere |
+
+- **No primary source.** Each is asked on its own, and answers aren't merged. `sightings` counts where
+  the same vendor and product id turns up. That is the same *model*, not proof of the same unit, and
+  XInput's slots have no ids to match at all.
+- **A source that can't be read** says `unavailable` with the reason. That is not "no devices".
+- **`probe`** gives the environment (Windows' build, whether the process is in an AppContainer). Its
+  other layers say `unknown` (`not_implemented`), with the reason.
+- **The C library** (`inputcaps.dll`, `inputcaps.lib`, `inputcaps.h`) is the same API. It returns what
+  `probe` does. `windows-facts` has no C function yet: its layout may change before 1.1.
+
+### What it never does
+
+It doesn't register for raw input, read key presses, mouse movement or controller state, or send rumble,
+LED or other output. Bluetooth addresses that Windows puts in device names are masked. GameInput is
+never loaded.
+
+## What doesn't work yet
+
+- Devices in snapshots, and with them device classes, input paths, findings and `explain`.
+- `watch`: it says that hotplug isn't watched on this system. `inc_watch_new` returns an error the same
+  way. The wake-up for dispatch mode is ready: `inc_watch_fd` will give an event handle.
+- `capture`, and `import` of a Linux capture (its symbolic links and `:` file names don't fit Windows).
+- Remappers, LIRC and CEC layers. Windows has no LIRC and no CEC interface of its own.
+
+## Plan
+
+### W1 Backends
+1. ~~The core, the command line and the C library build for Windows; environment; the four sources as
+   facts.~~ Done.
+2. Devices in snapshots. A physical device is found by its container id (SetupAPI), which groups the
+   interfaces of one unit; no source is made primary, and what each one sees becomes the device's paths.
+3. Hotplug through `CM_Register_Notification`, which needs no window.
+4. HID report descriptors, driver names, battery and link, as on Linux where Windows says so.
+5. GameInput's device list, only when an app has brought the runtime. Open: the redistributable's licence
+   terms. Its Microsoft page says PC games must include it in their installer.
+
+### W2 Checks
+- **Steam Input.** Steam can give a game a virtual controller and hide the real one, so an app sees one
+  too many or the wrong one. To find out in the lab: how that looks in each source on Windows, and
+  whether it can be told without looking into Steam's own process.
+- **The four-controller ceiling.** XInput has four slots. When another source lists more controllers than
+  slots in use, the app is losing some. The facts already carry both numbers.
+- **Double input.** An `IG_` interface read through Raw Input and XInput gives everything twice.
+- **Background input loss.** Windows.Gaming.Input reads neutral when the app isn't in front, and
+  GameInput does the same by default. This depends on how the app reads, so the finding names the API and
+  not the device.
+
+### W3 Simulation and packaging
+- Simulated pads in the Windows 11 dev guest. Lead option: real USB HID gadgets from icesuite-lab's device
+  guest, passed on with usbredir.
+- The release zip from `scripts/package-windows.ps1 -Release`. The binaries aren't code-signed, so
+  SmartScreen may ask before the first run.
+
+## How it is tested
+
+| Where | What |
+| --- | --- |
+| Every system | The facts' types, id parsing, address masking, sightings, the Windows environment |
+| GitHub's Windows runner (MSVC) | clippy, the tests that need no Linux fixture, each source answering on its own, then the package: imports, the exe alone from both shells, the DLL through its C interface |
+| Not yet | A real or simulated controller on Windows. The runner has none, so nothing here shows that a pad is described correctly |
+
+The Linux fixtures hold paths with `:`, so their tests run on Linux only.
