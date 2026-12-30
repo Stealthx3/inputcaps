@@ -456,6 +456,7 @@ pub(crate) fn probe_inner(
     });
     let mut snap = Snapshot {
         schema_version: SCHEMA_VERSION.to_string(),
+        library_version: Some(env!("CARGO_PKG_VERSION").to_string()),
         generation: 0,
         taken_at_ms: now,
         source,

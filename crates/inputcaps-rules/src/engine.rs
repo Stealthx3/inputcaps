@@ -302,8 +302,8 @@ fn text(v: &J) -> String {
     }
 }
 
-/// Fills `{fact.name}` placeholders.
-fn render(t: &str, facts: &Facts) -> String {
+/// Fills `{fact.name}` placeholders; an absent fact reads as `unknown`.
+pub fn render(t: &str, facts: &Facts) -> String {
     let mut out = String::new();
     let mut rest = t;
     while let Some(i) = rest.find('{') {
@@ -314,11 +314,9 @@ fn render(t: &str, facts: &Facts) -> String {
                 let name = &after[..j];
                 match facts.get(name) {
                     Some(f) => out.push_str(&text(&f.value)),
-                    None => {
-                        out.push('{');
-                        out.push_str(name);
-                        out.push('}');
-                    }
+                    // A fact the snapshot lacks (out of scope, not readable) reads as "unknown",
+                    // never as a raw placeholder in front of the user (as in DisplayCaps).
+                    None => out.push_str("unknown"),
                 }
                 rest = &after[j + 1..];
             }

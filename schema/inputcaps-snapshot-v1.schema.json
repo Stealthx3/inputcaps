@@ -9,6 +9,13 @@
       "description": "Schema version, e.g. `1.0.0`.",
       "type": "string"
     },
+    "library_version": {
+      "description": "The InputCaps version that made it, e.g. `1.1.0` (absent in snapshots from 1.0). Added in 1.1.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "generation": {
       "description": "Generation number; increases with each new snapshot from the same probe context.",
       "type": "integer",
@@ -758,6 +765,11 @@
           "description": "The device node exists but this process may not open it (no `uaccess` ACL, not in the\n`input` group), outside any sandbox.",
           "type": "string",
           "const": "permission_denied"
+        },
+        {
+          "description": "The library itself failed: its probe thread stopped or a backend panicked (a bug, not a\nslow system; the context starts a new thread for the next call). Added in 1.1.",
+          "type": "string",
+          "const": "internal"
         }
       ]
     },
