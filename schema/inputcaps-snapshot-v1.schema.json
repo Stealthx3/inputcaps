@@ -1799,11 +1799,14 @@
           ]
         },
         "physical_address": {
-          "description": "Its own physical address (`1.0.0.0`); absent when not connected (`f.f.f.f`).",
+          "description": "Its own physical address as a 16-bit number, as AudioCaps and DisplayCaps give it (`4096`,\n`0x1000`, is the root device's input 1, written `1.0.0.0` in CEC's notation); absent when not\nconnected (`0xffff`).",
           "type": [
-            "string",
+            "integer",
             "null"
-          ]
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
         },
         "logical_addresses": {
           "description": "Its own logical addresses; empty when the adapter isn't configured.",
@@ -1882,14 +1885,17 @@
           "$ref": "#/$defs/CecLogical"
         },
         "physical_address": {
-          "description": "Physical address (`1.0.0.0`).",
+          "description": "Physical address as a 16-bit number (`0x1000` is `1.0.0.0`); absent when it didn't answer or\nreported `0xffff`.",
           "type": [
-            "string",
+            "integer",
             "null"
-          ]
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
         },
         "osd_name": {
-          "description": "Its OSD name, as the device reports it (a product name).",
+          "description": "Its OSD name, as the device reports it (a product name, though a user can set some), in plain\ntext under every redaction policy: InputCaps collects what the app asks for and leaves\ncensoring to the app or icereport.",
           "type": [
             "string",
             "null"

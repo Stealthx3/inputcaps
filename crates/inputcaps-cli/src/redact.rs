@@ -222,13 +222,9 @@ impl Redactor {
             .into_owned();
         let src = out.clone();
         out = IPV4
-            .replace_all(&src, |c: &regex::Captures<'_>| {
-                let m = c.get(0).map_or(0..0, |m| m.range());
-                match &c[0] {
-                    "127.0.0.1" | "0.0.0.0" => c[0].to_string(),
-                    _ if is_cec_physical(&src, m.start) => c[0].to_string(),
-                    _ => "redacted-ipv4".to_string(),
-                }
+            .replace_all(&src, |c: &regex::Captures<'_>| match &c[0] {
+                "127.0.0.1" | "0.0.0.0" => c[0].to_string(),
+                _ => "redacted-ipv4".to_string(),
             })
             .into_owned();
         out = IPV6
@@ -273,16 +269,6 @@ impl Redactor {
 
     fn entry(&self, k: &str, val: &mut Json, bt: bool) {
         let kl = k.to_ascii_lowercase();
-        // A CEC physical address (`1.0.0.0`) is HDMI topology, not an IP address.
-        if kl == "physical_address"
-            && let Json::String(s) = val
-            && is_cec_physical(
-                &format!("physical_address: {s}"),
-                "physical_address: ".len(),
-            )
-        {
-            return;
-        }
         if kl.contains("serial")
             && let Json::String(s) = val
         {
@@ -359,27 +345,11 @@ pub fn leaks(text: &str) -> Vec<String> {
     );
     out.extend(
         IPV4.find_iter(text)
-            .filter(|m| !is_cec_physical(text, m.start()))
             .map(|m| m.as_str())
             .filter(|m| *m != "127.0.0.1" && *m != "0.0.0.0")
             .map(|m| format!("ipv4 {m}")),
     );
     out
-}
-
-/// Whether the dotted quad at `at` is a CEC physical address (`1.0.0.0`): four single hex digits
-/// right after a `physical_address` key. Those are HDMI topology, not IP addresses.
-fn is_cec_physical(text: &str, at: usize) -> bool {
-    let before = text.get(..at).unwrap_or("");
-    let key = before.trim_end_matches([' ', '"', ':', '=']);
-    let quad = text
-        .get(at..)
-        .unwrap_or("")
-        .split(|c: char| !c.is_ascii_hexdigit() && c != '.')
-        .next();
-    key.strip_suffix("physical_address")
-        .is_some_and(|k| k.is_empty() || k.ends_with(['"', ' ', '\t', '\n', '{', ',']))
-        && quad.is_some_and(|q| q.split('.').count() == 4 && q.split('.').all(|p| p.len() == 1))
 }
 
 #[cfg(test)]
@@ -443,15 +413,15 @@ mod tests {
     }
 
     #[test]
-    fn cec_physical_addresses_are_kept() {
+    fn cec_physical_addresses_are_numbers() {
+        // Snapshots carry the CEC physical address as a number, so no dotted form needs an exception.
         let r = Redactor::default();
-        let mut v: Json = serde_json::json!({"physical_address": "1.0.0.0", "ip": "192.0.2.7"});
+        let mut v: Json = serde_json::json!({"physical_address": 4096, "ip": "192.0.2.7"});
         r.json(&mut v);
-        assert_eq!(v["physical_address"], "1.0.0.0");
+        assert_eq!(v["physical_address"], 4096);
         assert_eq!(v["ip"], "redacted-ipv4");
-        assert!(leaks(r#""physical_address": "1.0.0.0""#).is_empty());
         assert!(!leaks(r#""address": "192.0.2.9""#).is_empty());
-        assert!(!leaks(r#""my_physical_address": "1.1.1.1""#).is_empty());
+        assert!(!leaks(r#""physical_address": "1.1.1.1""#).is_empty());
         // Contributors' emails in LIRC remote files.
         assert_eq!(
             r.text("by A. Person <someone@isp.invalid>"),

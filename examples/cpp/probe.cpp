@@ -33,7 +33,7 @@ std::string take(char *s) { // copies an owned string and frees it; "" for NULL
 } // namespace
 
 int main(int argc, char **argv) try {
-    std::printf("abi %u\nschema %s\n", inc_abi_version(), inc_schema_version());
+    std::printf("abi %u\nversion %s\nschema %s\n", inc_abi_version(), inc_version(), inc_schema_version());
     Context ctx(check(argc > 1 ? inc_context_new_fixture(argv[1]) : inc_context_new(), "context"));
     Snapshot snap(check(inc_probe(ctx.get(), nullptr, "{\"deadline_ms\":0}"), "probe"));
     size_t n = inc_snapshot_device_count(snap.get());

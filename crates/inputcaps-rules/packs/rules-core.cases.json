@@ -7,10 +7,16 @@
         "g.sandbox.missing": [
           "--device=input",
           "--system-talk-name=org.shadowblip.InputPlumber"
+        ],
+        "g.sandbox.required_missing": [
+          "--device=input"
+        ],
+        "g.sandbox.required_fixes": [
+          "fix --device=input"
         ]
       },
       "fires": [
-        "SANDBOX_NO_INPUT_DEVICES"
+        "SANDBOX_PERMISSION_MISSING"
       ]
     },
     {
@@ -19,10 +25,12 @@
         "g.sandbox.kind": "flatpak",
         "g.sandbox.missing": [
           "--system-talk-name=org.shadowblip.InputPlumber"
-        ]
+        ],
+        "g.sandbox.required_missing": [],
+        "g.sandbox.required_fixes": []
       },
       "silent": [
-        "SANDBOX_NO_INPUT_DEVICES"
+        "SANDBOX_PERMISSION_MISSING"
       ]
     },
     {
@@ -31,13 +39,16 @@
         "g.sandbox.kind": "flatpak",
         "g.sandbox.missing": [
           "--device=all"
+        ],
+        "g.sandbox.required_missing": [
+          "--device=all"
+        ],
+        "g.sandbox.required_fixes": [
+          "fix --device=all"
         ]
       },
       "fires": [
-        "SANDBOX_NO_INPUT_DEVICES"
-      ],
-      "silent": [
-        "SANDBOX_NO_GAMEPADS"
+        "SANDBOX_PERMISSION_MISSING"
       ]
     },
     {
@@ -47,13 +58,16 @@
         "g.sandbox.missing": [
           "joystick",
           "raw-input"
+        ],
+        "g.sandbox.required_missing": [
+          "joystick"
+        ],
+        "g.sandbox.required_fixes": [
+          "fix joystick"
         ]
       },
       "fires": [
-        "SANDBOX_NO_GAMEPADS"
-      ],
-      "silent": [
-        "SANDBOX_NO_INPUT_DEVICES"
+        "SANDBOX_PERMISSION_MISSING"
       ]
     },
     {
@@ -62,11 +76,12 @@
         "g.sandbox.kind": "snap",
         "g.sandbox.missing": [
           "raw-input"
-        ]
+        ],
+        "g.sandbox.required_missing": [],
+        "g.sandbox.required_fixes": []
       },
       "silent": [
-        "SANDBOX_NO_GAMEPADS",
-        "SANDBOX_NO_INPUT_DEVICES"
+        "SANDBOX_PERMISSION_MISSING"
       ]
     },
     {

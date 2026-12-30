@@ -16,10 +16,27 @@ All notable changes to this project are documented here. The format follows
   report, and whether GameInput's runtime is there. No input is read and nothing is sent to a device.
 - Snapshot schema 1.1.0, additive: `windows` (distro family) and `app_container` (sandbox).
 - CI for Linux and Windows, and `scripts/package-windows.ps1`, which packs and checks a Windows zip.
+- `inc_version()`: the library's version at run time, without a context (refinement C-02).
+- The `soname` feature of `inputcaps-ffi`, on by default: a library that links the crate into its own
+  cdylib turns it off so the soname isn't passed on to it; set on Linux targets only (C-01). The
+  examples gate checks a dependent cdylib both ways.
 
 ### Changed
 
-- Linux: no change in what is read or reported besides the schema version.
+- CEC physical addresses are 16-bit numbers in the snapshot (`physical_address`, adapters and
+  devices), as in AudioCaps and DisplayCaps, instead of dotted text; the capture redactor's exception
+  for the dotted form is gone (C-22). The lab-sim fixture's CEC dump carries numbers.
+- A hardware-address `uniq` (a Bluetooth device's) is upper case before it is hashed or wrapped, as
+  AudioCaps does, so the bundle can join a device across libraries; Bluetooth device ids change
+  (C-17). The privacy notes in `docs/consumers.md` say what is collected and who censors it.
+
+- A missing sandbox permission raises the shared `SANDBOX_PERMISSION_MISSING` (severity error) when a
+  required permission is missing, as in AudioCaps and DisplayCaps; it replaces `SANDBOX_NO_INPUT_DEVICES`
+  and `SANDBOX_NO_GAMEPADS`, whose cases move into its description (C-03). New facts
+  `g.sandbox.fixes`, `g.sandbox.required_missing` and `g.sandbox.required_fixes`.
+- A `/.flatpak-info` that exists but can't be read makes the sandbox unknown (`read_error`) instead of
+  "not sandboxed" (C-07).
+- Linux: the Windows work changes nothing in what is read or reported there.
 
 ## [1.0.0] - 2026-12-18
 

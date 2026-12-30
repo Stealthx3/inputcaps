@@ -18,6 +18,21 @@ Strings returned as `char *` are the caller's: free them with `inc_string_free`.
 `const char *` are borrowed from the handle they came from. A function that fails returns `NULL` (or
 -1) and sets a per-thread message, read with `inc_last_error()`.
 
+## Versions
+
+| Call | Returns |
+| --- | --- |
+| `inc_abi_version()` | The ABI major, 1 (the soname's number). |
+| `inc_version()` | The library's version, e.g. `"1.1.0"`: a static string, never `NULL`, no context needed. Added in 1.1, so look it up with `dlsym` if the app also runs against 1.0. |
+| `inc_schema_version()` | The JSON schema version snapshots follow, e.g. `"1.0.0"`. |
+
+## Linking the Rust crate into another library
+
+`inputcaps-ffi` sets the soname `libinputcaps.so.1` through its `soname` feature, on by default.
+Cargo passes that link argument on to any cdylib that links the crate, so a library that bundles
+InputCaps into its own shared object (IceCaps) depends on it with `default-features = false`.
+`scripts/gate-examples.sh` builds such a dependent library both ways and checks its soname.
+
 ## Probing
 
 ```c
@@ -86,16 +101,33 @@ redacted with the default policy. When the report is larger than `max_bytes` the
 left out (`"snapshot": null, "truncated": true`) and the summary stays; if even the summary doesn't
 fit, the call returns `NULL`. The shape is provisional until icereport's attachment format is agreed.
 
+## What InputCaps collects, and who censors it
+
+InputCaps collects what the app asks for: the scope and opt-ins decide what is read, and nothing is
+sent anywhere. Censoring for a report or a bug tracker is the app's job, or icereport's, not the
+library's (the owner's rule for the caps libraries, 30 Dec 2026). The redaction policy that exists
+stays as it is:
+
+- Bluetooth addresses and serials are `Sensitive` values; the default policy shows them as a short,
+  unsalted hash of the value, the same on every machine and in every app, so they stay stable keys.
+  A Bluetooth address is hashed in upper case, as AudioCaps hashes it, so one headset's audio
+  endpoint and its media buttons share the hash.
+- Device names and CEC OSD names are plain text under every policy, as in AudioCaps and DisplayCaps.
+- A CEC physical address is a 16-bit number (`4096` is `1.0.0.0`), as in AudioCaps and DisplayCaps.
+
 ## Sandboxes
 
 InputCaps never fails in a sandbox. What the sandbox hides is `unknown` with reason `not_granted`;
 `environment.sandbox.missing` names each permission with the devices it hides and the exact fix.
 Templates are in `packaging/` (results in `packaging/README.md`).
 
-- Flatpak: `--device=input` (Flatpak 1.15.6 and later; `--device=all` before). Finding
-  `SANDBOX_NO_INPUT_DEVICES`.
-- Snap: `joystick` for pads (without it the input devices' sysfs and udev data are refused too) and
-  `raw-input` for the other input nodes. Finding `SANDBOX_NO_GAMEPADS`.
+- Flatpak: `--device=input` (Flatpak 1.15.6 and later; `--device=all` before), required.
+- Snap: `joystick` for pads, required (without it the input devices' sysfs and udev data are refused
+  too), and `raw-input` for the other input nodes, optional.
+
+A missing required permission raises `SANDBOX_PERMISSION_MISSING` (severity error), the code
+AudioCaps and DisplayCaps use too; its hint names the permissions and their fix lines. Optional ones
+appear in `environment.sandbox.missing` only.
 
 ## SDL3 notes for IceBreaker and IceFin Player
 

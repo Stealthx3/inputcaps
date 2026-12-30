@@ -13,6 +13,12 @@ publish.workspace = true
 name = "inputcaps"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["soname"]
+# Sets the soname libinputcaps.so.1 on Linux. A library that links this crate into its own cdylib
+# turns it off (`default-features = false`), as Cargo would otherwise pass the soname on to it.
+soname = []
+
 [dependencies]
 inputcaps-model.workspace = true
 inputcaps-backends.workspace = true

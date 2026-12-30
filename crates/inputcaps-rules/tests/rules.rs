@@ -19,7 +19,7 @@ fn cases() -> Vec<Case> {
 fn bundled_pack_loads_cleanly() {
     let r = RuleSet::bundled();
     assert!(r.issues.is_empty(), "{:?}", r.issues);
-    assert_eq!(r.rules.len(), 13);
+    assert_eq!(r.rules.len(), 12);
     for (rule, _) in &r.rules {
         assert!(
             rule.hint.contains_key("generic"),
@@ -83,14 +83,14 @@ fn empty_facts_fire_nothing() {
 #[test]
 fn override_disables_and_replaces() {
     let local = r#"{"format":1,"rules":[
-        {"code":"SANDBOX_NO_INPUT_DEVICES","severity":"info","layer":"environment","when":null},
+        {"code":"SANDBOX_PERMISSION_MISSING","severity":"info","layer":"environment","when":null},
         {"code":"LOCAL","severity":"warning","layer":"seat","when":{"known":"g.sandbox.kind"},
          "evidence":["g.sandbox.kind"],"hint":{"generic":"x"},"description":"local"}]}"#;
     let r = RuleSet::load([
         ("bundled".to_string(), inputcaps_rules::engine::BUNDLED),
         ("/etc/inputcaps/rules.d/local.json".to_string(), local),
     ]);
-    assert!(r.rule("SANDBOX_NO_INPUT_DEVICES").is_none());
+    assert!(r.rule("SANDBOX_PERMISSION_MISSING").is_none());
     assert_eq!(r.rule("LOCAL").unwrap().description, "local");
     let bad = RuleSet::load([(
         "x".to_string(),

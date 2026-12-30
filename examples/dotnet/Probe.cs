@@ -16,6 +16,7 @@ static class Native
 
     [DllImport(Lib)] public static extern uint inc_abi_version();
     [DllImport(Lib)] public static extern IntPtr inc_schema_version();
+    [DllImport(Lib)] public static extern IntPtr inc_version();
     [DllImport(Lib)] public static extern IntPtr inc_last_error();
     [DllImport(Lib)] public static extern void inc_string_free(IntPtr s);
     [DllImport(Lib)] public static extern IntPtr inc_context_new();
@@ -74,7 +75,7 @@ static class Program
     static int Main(string[] args)
     {
         var options = Native.Utf8("{\"deadline_ms\":0}");
-        Console.Out.Write($"abi {Native.inc_abi_version()}\nschema {Native.Str(Native.inc_schema_version())}\n");
+        Console.Out.Write($"abi {Native.inc_abi_version()}\nversion {Native.Str(Native.inc_version())}\nschema {Native.Str(Native.inc_schema_version())}\n");
         bool live = args.Length == 0;
         var ctx = Native.Check(live ? Native.inc_context_new() : Native.inc_context_new_fixture(Native.Utf8(args[0])), "context");
         var snap = Native.Check(Native.inc_probe(ctx, null, options), "probe");

@@ -37,11 +37,34 @@ pub fn global_facts(s: &Snapshot) -> Facts {
             Sandbox::Snap { .. } => json!("snap"),
             Sandbox::AppContainer => json!("app_container"),
         });
-        f.set_value("g.sandbox.missing", &env.sandbox, |sb| match sb {
-            Sandbox::None | Sandbox::AppContainer => json!([]),
-            Sandbox::Flatpak { missing, .. } | Sandbox::Snap { missing, .. } => {
-                json!(missing.iter().map(|m| &m.permission).collect::<Vec<_>>())
-            }
+        let gaps = |sb: &Sandbox| match sb {
+            Sandbox::None | Sandbox::AppContainer => vec![],
+            Sandbox::Flatpak { missing, .. } | Sandbox::Snap { missing, .. } => missing.clone(),
+        };
+        // Every gap, and the required ones (the shared SANDBOX_PERMISSION_MISSING fires on those).
+        f.set_value("g.sandbox.missing", &env.sandbox, |sb| {
+            json!(gaps(sb).iter().map(|g| &g.permission).collect::<Vec<_>>())
+        });
+        f.set_value("g.sandbox.fixes", &env.sandbox, |sb| {
+            json!(gaps(sb).iter().map(|g| &g.fix).collect::<Vec<_>>())
+        });
+        f.set_value("g.sandbox.required_missing", &env.sandbox, |sb| {
+            json!(
+                gaps(sb)
+                    .iter()
+                    .filter(|g| g.required)
+                    .map(|g| &g.permission)
+                    .collect::<Vec<_>>()
+            )
+        });
+        f.set_value("g.sandbox.required_fixes", &env.sandbox, |sb| {
+            json!(
+                gaps(sb)
+                    .iter()
+                    .filter(|g| g.required)
+                    .map(|g| &g.fix)
+                    .collect::<Vec<_>>()
+            )
         });
     }
     for p in &s.remappers {

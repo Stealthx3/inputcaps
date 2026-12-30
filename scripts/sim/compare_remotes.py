@@ -18,6 +18,13 @@ import sys
 fails = 0
 
 
+def dotted(pa):
+    """A snapshot's numeric CEC physical address in cec-ctl's notation (absent: f.f.f.f)."""
+    if pa is None:
+        return "f.f.f.f"
+    return ".".join(f"{(pa >> s) & 0xf:x}" for s in (12, 8, 4, 0))
+
+
 def check(ok, what):
     global fails
     print(("ok   " if ok else "FAIL ") + what)
@@ -75,7 +82,7 @@ def cec(snap):
         n = a["node"][3:]
         t = run("cec-ctl", "-d", n)
         pa = field(t, "Physical Address")
-        check((a.get("physical_address") or "f.f.f.f") == pa, f"{a['node']}: physical address {a.get('physical_address')} (cec-ctl {pa})")
+        check(dotted(a.get("physical_address")) == pa, f"{a['node']}: physical address {a.get('physical_address')} (cec-ctl {pa})")
         # "Logical Addresses : N" is a count; each address has its own "Logical Address : 4 (…)" line.
         las = [int(x) for x in re.findall(r"^\s*Logical Address\s*:\s*(\d+)", t, re.M)]
         got = [l["address"] for l in a["logical_addresses"]]
@@ -111,7 +118,7 @@ def cec(snap):
                   f"({devs.get(0, {}).get('vendor')}; cec-ctl {v})")
         for la, w in seen.items():
             d = devs.get(la, {})
-            check(d.get("physical_address") == w["pa"] and (d.get("osd_name") or "") == w["osd"]
+            check(dotted(d.get("physical_address")) == w["pa"] and (d.get("osd_name") or "") == w["osd"]
                   and (d.get("vendor_id") or "") == w["vendor"],
                   f"{a['node']}: device {la} {d.get('physical_address')} '{d.get('osd_name')}' {d.get('vendor_id')} "
                   f"(cec-ctl {w['pa']} '{w['osd']}' {w['vendor']})")

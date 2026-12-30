@@ -255,7 +255,9 @@ fn read_input(root: &SystemRoot, name: &str, sys: &str) -> InputDev {
         sys: sys.to_string(),
         name: read_trim(root, &f("name")),
         phys: read_trim(root, &f("phys")).filter(|s| !s.is_empty()),
-        uniq: read_trim(root, &f("uniq")).filter(|s| !s.is_empty()),
+        uniq: read_trim(root, &f("uniq"))
+            .filter(|s| !s.is_empty())
+            .map(address_form),
         ids: [id("bustype"), id("vendor"), id("product"), id("version")],
         ev: bitmap(root, &f("capabilities/ev")),
         key: bitmap(root, &f("capabilities/key")),
@@ -279,9 +281,38 @@ fn kind_rank(k: &str) -> u8 {
     }
 }
 
+/// A `uniq` that is a hardware address (a Bluetooth device's, `00:00:5e:00:53:0a` as the kernel
+/// prints it) in upper case, the form AudioCaps hashes, so one headset's audio endpoint and its media
+/// buttons get the same hash and the bundle can join them. Anything else is kept as it is.
+pub(crate) fn address_form(uniq: String) -> String {
+    let b = uniq.as_bytes();
+    let mac = b.len() == 17
+        && b.iter().enumerate().all(|(i, c)| {
+            if i % 3 == 2 {
+                *c == b':'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        });
+    if mac { uniq.to_ascii_uppercase() } else { uniq }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hardware_addresses_take_audiocaps_form() {
+        assert_eq!(
+            address_form("00:00:5e:00:53:0a".into()),
+            "00:00:5E:00:53:0A"
+        );
+        assert_eq!(address_form("0123abcd".into()), "0123abcd");
+        assert_eq!(
+            address_form("00:00:5e:00:53:0g".into()),
+            "00:00:5e:00:53:0g"
+        );
+    }
 
     #[test]
     fn names_and_parents() {

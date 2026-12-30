@@ -302,7 +302,7 @@ fn lab_sim_remotes() {
     let tv = &cec[0];
     assert_eq!(tv.logical_addresses[0].device_type, "tv");
     assert_eq!(tv.devices[0].osd_name.as_deref(), Some("LabPlayer"));
-    assert_eq!(tv.devices[0].physical_address.as_deref(), Some("1.0.0.0"));
+    assert_eq!(tv.devices[0].physical_address, Some(0x1000));
     assert!(tv.rc_capable && tv.rc_device.is_some());
     // lab-base: lircd stopped.
     let s = probe(&fixture("lab-base"), &ProbeScope::everything());
