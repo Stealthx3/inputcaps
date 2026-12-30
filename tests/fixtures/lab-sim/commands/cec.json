@@ -3,7 +3,7 @@
     {
       "node": "cec0",
       "driver": "vivid",
-      "physical_address": "0.0.0.0",
+      "physical_address": 0,
       "logical_addresses": [
         {
           "address": 0,
@@ -19,7 +19,7 @@
             "address": 4,
             "device_type": "playback"
           },
-          "physical_address": "1.0.0.0",
+          "physical_address": 4096,
           "osd_name": "LabPlayer",
           "vendor_id": "000c03"
         }
@@ -28,7 +28,7 @@
     {
       "node": "cec1",
       "driver": "vivid",
-      "physical_address": "1.0.0.0",
+      "physical_address": 4096,
       "logical_addresses": [
         {
           "address": 4,
@@ -44,7 +44,7 @@
             "address": 0,
             "device_type": "tv"
           },
-          "physical_address": "0.0.0.0",
+          "physical_address": 0,
           "osd_name": "TV",
           "vendor_id": "00e091",
           "vendor": "LG"

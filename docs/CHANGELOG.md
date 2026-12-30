@@ -15,6 +15,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- CEC physical addresses are 16-bit numbers in the snapshot (`physical_address`, adapters and
+  devices), as in AudioCaps and DisplayCaps, instead of dotted text; the capture redactor's exception
+  for the dotted form is gone (C-22). The lab-sim fixture's CEC dump carries numbers.
+- A hardware-address `uniq` (a Bluetooth device's) is upper case before it is hashed or wrapped, as
+  AudioCaps does, so the bundle can join a device across libraries; Bluetooth device ids change
+  (C-17). The privacy notes in `docs/consumers.md` say what is collected and who censors it.
+
 - A missing sandbox permission raises the shared `SANDBOX_PERMISSION_MISSING` (severity error) when a
   required permission is missing, as in AudioCaps and DisplayCaps; it replaces `SANDBOX_NO_INPUT_DEVICES`
   and `SANDBOX_NO_GAMEPADS`, whose cases move into its description (C-03). New facts

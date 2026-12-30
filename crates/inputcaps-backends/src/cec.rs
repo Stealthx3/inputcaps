@@ -149,7 +149,8 @@ pub(crate) fn read_adapter(root: &SystemRoot, node: &str) -> CecAdapter {
     a.physical_address = dev
         .get_phys()
         .ok()
-        .and_then(|p| pcec::format_physical(p.to_num()));
+        .map(|p| p.to_num())
+        .filter(|&p| p != pcec::NOT_CONNECTED);
     let log = match dev.get_log() {
         Ok(l) => l,
         Err(e) => {
@@ -191,7 +192,7 @@ pub(crate) fn read_adapter(root: &SystemRoot, node: &str) -> CecAdapter {
         let ask = |op: Op, reply: Op| dev.request_data(from, to, op, b"", reply).ok();
         let phys = ask(Op::GivePhysicalAddr, Op::ReportPhysicalAddr)
             .and_then(|p| pcec::physical_address(&p))
-            .and_then(pcec::format_physical);
+            .filter(|&p| p != pcec::NOT_CONNECTED);
         let osd = ask(Op::GiveOsdName, Op::SetOsdName).and_then(|p| pcec::osd_name(&p));
         let vendor =
             ask(Op::GiveDeviceVendorId, Op::DeviceVendorId).and_then(|p| pcec::vendor_id(&p));
