@@ -107,10 +107,13 @@ InputCaps never fails in a sandbox. What the sandbox hides is `unknown` with rea
 `environment.sandbox.missing` names each permission with the devices it hides and the exact fix.
 Templates are in `packaging/` (results in `packaging/README.md`).
 
-- Flatpak: `--device=input` (Flatpak 1.15.6 and later; `--device=all` before). Finding
-  `SANDBOX_NO_INPUT_DEVICES`.
-- Snap: `joystick` for pads (without it the input devices' sysfs and udev data are refused too) and
-  `raw-input` for the other input nodes. Finding `SANDBOX_NO_GAMEPADS`.
+- Flatpak: `--device=input` (Flatpak 1.15.6 and later; `--device=all` before), required.
+- Snap: `joystick` for pads, required (without it the input devices' sysfs and udev data are refused
+  too), and `raw-input` for the other input nodes, optional.
+
+A missing required permission raises `SANDBOX_PERMISSION_MISSING` (severity error), the code
+AudioCaps and DisplayCaps use too; its hint names the permissions and their fix lines. Optional ones
+appear in `environment.sandbox.missing` only.
 
 ## SDL3 notes for IceBreaker and IceFin Player
 

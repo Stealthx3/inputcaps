@@ -18,7 +18,7 @@ A simulated Xbox pad and a keyboard among six input devices. Every run exits 0; 
 
 | Permissions | Devices | Readable | Missing (devices hidden) | Findings |
 | --- | --- | --- | --- | --- |
-| none | 6 | none | `--device=input` (6) | `SANDBOX_NO_INPUT_DEVICES` |
+| none | 6 | none | `--device=input` (6) | `SANDBOX_PERMISSION_MISSING` |
 | `--device=input` | 6 | pad and 5 others | — | — |
 | `--device=all` | 6 | pad and 5 others | — | — |
 
@@ -30,7 +30,7 @@ host's. The Python example runs inside the sandbox against the bundled library.
 
 | Plugs connected | Classes | Readable | Missing (devices hidden) | Inferred connected | Findings |
 | --- | --- | --- | --- | --- | --- |
-| none | all `other` | none | `joystick` (6) | — | `SANDBOX_NO_GAMEPADS` |
+| none | all `other` | none | `joystick` (6) | — | `SANDBOX_PERMISSION_MISSING` |
 | `joystick` | as the host | pad and 4 others | `raw-input` (1) | `joystick` | — |
 | all four | as the host | pad and 5 others | — | `raw-input` | — |
 

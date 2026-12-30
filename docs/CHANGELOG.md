@@ -13,6 +13,15 @@ All notable changes to this project are documented here. The format follows
   cdylib turns it off so the soname isn't passed on to it; set on Linux targets only (C-01). The
   examples gate checks a dependent cdylib both ways.
 
+### Changed
+
+- A missing sandbox permission raises the shared `SANDBOX_PERMISSION_MISSING` (severity error) when a
+  required permission is missing, as in AudioCaps and DisplayCaps; it replaces `SANDBOX_NO_INPUT_DEVICES`
+  and `SANDBOX_NO_GAMEPADS`, whose cases move into its description (C-03). New facts
+  `g.sandbox.fixes`, `g.sandbox.required_missing` and `g.sandbox.required_fixes`.
+- A `/.flatpak-info` that exists but can't be read makes the sandbox unknown (`read_error`) instead of
+  "not sandboxed" (C-07).
+
 ## [1.0.0] - 2026-12-18
 
 First release: Linux. Tag `v1.0.0`. Known limits are in `docs/release-notes-1.0.md` (desktop-session
