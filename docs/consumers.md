@@ -18,6 +18,21 @@ Strings returned as `char *` are the caller's: free them with `inc_string_free`.
 `const char *` are borrowed from the handle they came from. A function that fails returns `NULL` (or
 -1) and sets a per-thread message, read with `inc_last_error()`.
 
+## Versions
+
+| Call | Returns |
+| --- | --- |
+| `inc_abi_version()` | The ABI major, 1 (the soname's number). |
+| `inc_version()` | The library's version, e.g. `"1.1.0"`: a static string, never `NULL`, no context needed. Added in 1.1, so look it up with `dlsym` if the app also runs against 1.0. |
+| `inc_schema_version()` | The JSON schema version snapshots follow, e.g. `"1.0.0"`. |
+
+## Linking the Rust crate into another library
+
+`inputcaps-ffi` sets the soname `libinputcaps.so.1` through its `soname` feature, on by default.
+Cargo passes that link argument on to any cdylib that links the crate, so a library that bundles
+InputCaps into its own shared object (IceCaps) depends on it with `default-features = false`.
+`scripts/gate-examples.sh` builds such a dependent library both ways and checks its soname.
+
 ## Probing
 
 ```c

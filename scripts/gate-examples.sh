@@ -21,6 +21,35 @@ soname="$(readelf -d "$lib" | sed -n 's/.*SONAME.*\[\(.*\)\]/\1/p')"
 ln -sf libinputcaps.so target/release/libinputcaps.so.1
 bash scripts/gen-header.sh --check >/dev/null && say "header current" ok || bad "header current"
 
+# The soname reaches a cdylib that links the crate only through the `soname` feature: built once
+# with default features off (no soname expected) and once with the feature (Cargo passes it on).
+dep="$PWD/$out/dependent"; mkdir -p "$dep/src"
+cp Cargo.lock "$dep/"
+echo 'pub use inputcaps::inc_version;' > "$dep/src/lib.rs"
+for feat in off on; do
+  f='default-features = false'; [ "$feat" = on ] && f='default-features = false, features = ["soname"]'
+  cat > "$dep/Cargo.toml" <<EOF
+[package]
+name = "soname-probe"
+version = "0.0.0"
+edition = "2021"
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+inputcaps-ffi = { path = "$PWD/crates/inputcaps-ffi", $f }
+[workspace]
+EOF
+  if CARGO_TARGET_DIR="$PWD/target/soname-probe" cargo build -q --offline --release \
+       --manifest-path "$dep/Cargo.toml" 2>"$dep/build.err"; then
+    got="$(readelf -d target/soname-probe/release/libsoname_probe.so | sed -n 's/.*SONAME.*\[\(.*\)\]/\1/p')"
+    want=""; [ "$feat" = on ] && want=libinputcaps.so.1
+    [ "$got" = "$want" ] && say "soname in a dependent cdylib, feature $feat" "ok (${got:-none})" \
+      || bad "soname in a dependent cdylib, feature $feat" "${got:-none}"
+  else
+    bad "soname in a dependent cdylib, feature $feat" "build failed: $(tail -c 200 "$dep/build.err")"
+  fi
+done
+
 # Only inc_* symbols are exported.
 extra="$(nm -D --defined-only "$lib" | awk '$2 ~ /^[TDBR]$/ {print $3}' | grep -v '^inc_' || true)"
 [ -z "$extra" ] && say "exports inc_* only ($(nm -D --defined-only "$lib" | grep -c ' T inc_') functions)" ok \

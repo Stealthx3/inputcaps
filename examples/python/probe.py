@@ -16,6 +16,7 @@ import time
 lib = C.CDLL(os.environ.get("INPUTCAPS_LIB", "libinputcaps.so.1"))
 lib.inc_abi_version.restype = C.c_uint32
 lib.inc_schema_version.restype = C.c_char_p
+lib.inc_version.restype = C.c_char_p
 lib.inc_last_error.restype = C.c_char_p
 lib.inc_context_new.restype = C.c_void_p
 lib.inc_context_new_fixture.restype = C.c_void_p
@@ -67,7 +68,7 @@ def check(handle, what):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    print(f"abi {lib.inc_abi_version()}\nschema {lib.inc_schema_version().decode()}")
+    print(f"abi {lib.inc_abi_version()}\nversion {lib.inc_version().decode()}\nschema {lib.inc_schema_version().decode()}")
     live = len(sys.argv) == 1
     ctx = check(lib.inc_context_new() if live else lib.inc_context_new_fixture(sys.argv[1].encode()),
                 "context")
