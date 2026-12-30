@@ -26,7 +26,18 @@ fn prov(layer: LayerKind, source: Source, at: u64) -> Provenance {
 
 /// Reads the environment layer.
 pub(crate) fn environment(root: &SystemRoot, now: u64) -> EnvironmentInfo {
-    let os = ["/etc/os-release", "/usr/lib/os-release"]
+    // Inside Flatpak, /etc/os-release describes the runtime; the host's is at /run/host (as in
+    // DisplayCaps), and the per-distribution hints need the host's.
+    let candidates: &[&str] = if root.exists("/.flatpak-info") {
+        &[
+            "/run/host/os-release",
+            "/etc/os-release",
+            "/usr/lib/os-release",
+        ]
+    } else {
+        &["/etc/os-release", "/usr/lib/os-release"]
+    };
+    let os = candidates
         .iter()
         .find_map(|p| root.read_string(p).ok().map(|t| (p, t)))
         .map(|(p, text)| {

@@ -244,7 +244,67 @@ struct Request {
     generation: u64,
     scope: ProbeScope,
     opts: ProbeOptions,
-    reply: mpsc::SyncSender<Snapshot>,
+    reply: mpsc::SyncSender<Result<Snapshot, String>>,
+}
+
+/// How the probe thread probes; tests swap in one that panics or hangs.
+type ProbeFn = fn(&SystemRoot, &ProbeScope, &ProbeOptions, Option<&Snapshot>) -> Snapshot;
+
+/// When the probe thread took its current request, and how long that request may take.
+type Busy = Arc<Mutex<Option<(Instant, Option<Duration>)>>>;
+
+/// The probe thread and its request channel. Replaced when the thread is found stopped or stuck.
+struct Worker {
+    tx: mpsc::Sender<Request>,
+    /// When the thread took its current request, and how long that request may take.
+    busy: Busy,
+}
+
+impl Worker {
+    fn spawn(root: SystemRoot, shared: Arc<Shared>, probe: ProbeFn) -> std::io::Result<Self> {
+        let (tx, rx) = mpsc::channel::<Request>();
+        let busy: Busy = Arc::new(Mutex::new(None));
+        let thread_busy = busy.clone();
+        // Not joined: a probe stuck in the kernel must not hang the application. Once replaced or
+        // dropped, its channel is closed, so it ends after its current probe.
+        thread::Builder::new()
+            .name("inputcaps-probe".into())
+            .spawn(move || {
+                for req in rx {
+                    *thread_busy.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some((Instant::now(), req.opts.longest()));
+                    let previous = shared.latest();
+                    // A panicking backend fails this probe only; the thread lives on.
+                    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        probe(&root, &req.scope, &req.opts, previous.as_deref())
+                    }))
+                    .map(|mut snap| {
+                        snap.generation = req.generation;
+                        snap
+                    })
+                    .map_err(|e| {
+                        let msg = e
+                            .downcast_ref::<&str>()
+                            .map(|s| s.to_string())
+                            .or_else(|| e.downcast_ref::<String>().cloned())
+                            .unwrap_or_else(|| "a panic".into());
+                        format!("the probe failed inside the library (a bug): {msg}")
+                    });
+                    *thread_busy.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    // The caller may have given up; a late result is dropped.
+                    let _ = req.reply.send(out);
+                }
+            })?;
+        Ok(Self { tx, busy })
+    }
+
+    /// Whether the thread is still on a request that should have finished by now.
+    fn stuck(&self) -> bool {
+        self.busy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|(at, limit)| limit.is_some_and(|d| at.elapsed() > d + GRACE))
+    }
 }
 
 /// Generation counter and latest snapshot, shared by the probe thread and watches.
@@ -282,42 +342,54 @@ impl Shared {
 
 /// A probe context: the probe thread, the generation counter and the latest snapshot.
 pub struct Runtime {
-    tx: Option<mpsc::Sender<Request>>,
+    worker: Mutex<Option<Worker>>,
     shared: Arc<Shared>,
     root: SystemRoot,
-    worker: Option<thread::JoinHandle<()>>,
+    probe_fn: ProbeFn,
 }
 
 impl Runtime {
     /// Starts the probe thread for `root`.
     pub fn new(root: SystemRoot) -> std::io::Result<Self> {
-        let (tx, rx) = mpsc::channel::<Request>();
-        let thread_root = root.clone();
+        Self::with_probe(root, crate::probe::probe_inner)
+    }
+
+    fn with_probe(root: SystemRoot, probe_fn: ProbeFn) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
-        let thread_shared = shared.clone();
-        let worker = thread::Builder::new()
-            .name("inputcaps-probe".into())
-            .spawn(move || {
-                let root = thread_root;
-                for req in rx {
-                    let previous = thread_shared.latest();
-                    let mut snap = crate::probe::probe_inner(
-                        &root,
-                        &req.scope,
-                        &req.opts,
-                        previous.as_deref(),
-                    );
-                    snap.generation = req.generation;
-                    // The caller may have given up; a late result is dropped.
-                    let _ = req.reply.send(snap);
-                }
-            })?;
+        let worker = Worker::spawn(root.clone(), shared.clone(), probe_fn)?;
         Ok(Self {
-            tx: Some(tx),
+            worker: Mutex::new(Some(worker)),
             shared,
             root,
-            worker: Some(worker),
+            probe_fn,
         })
+    }
+
+    /// Sends `req` to the probe thread. A thread that has stopped, or is stuck past its deadline on
+    /// an earlier probe, is replaced first, at most once per call.
+    fn send(&self, mut req: Request) -> bool {
+        let mut w = self.worker.lock().unwrap_or_else(|e| e.into_inner());
+        if w.as_ref().is_some_and(Worker::stuck) {
+            // Abandon it: its channel closes here, and it ends whenever its probe returns.
+            *w = None;
+        }
+        if let Some(worker) = w.as_ref() {
+            match worker.tx.send(req) {
+                Ok(()) => return true,
+                Err(mpsc::SendError(r)) => req = r,
+            }
+        }
+        match Worker::spawn(self.root.clone(), self.shared.clone(), self.probe_fn) {
+            Ok(worker) => {
+                let ok = worker.tx.send(req).is_ok();
+                *w = Some(worker);
+                ok
+            }
+            Err(_) => {
+                *w = None;
+                false
+            }
+        }
     }
 
     /// Probes `scope` and publishes the result as the latest snapshot. Returns within the longest
@@ -325,28 +397,36 @@ impl Runtime {
     pub fn probe(&self, scope: &ProbeScope, opts: &ProbeOptions) -> Arc<Snapshot> {
         let generation = self.shared.next_generation();
         let (reply, rx) = mpsc::sync_channel(1);
-        let sent = self.tx.as_ref().is_some_and(|tx| {
-            tx.send(Request {
-                generation,
-                scope: scope.clone(),
-                opts: opts.clone(),
-                reply,
-            })
-            .is_ok()
+        let sent = self.send(Request {
+            generation,
+            scope: scope.clone(),
+            opts: opts.clone(),
+            reply,
         });
+        let stopped = || {
+            (
+                UnknownReason::Internal,
+                "the probe thread has stopped".to_string(),
+            )
+        };
         let result = if !sent {
-            Err("the probe thread has stopped")
+            Err(stopped())
         } else {
-            match opts.longest() {
-                Some(d) => rx
-                    .recv_timeout(d + GRACE)
-                    .map_err(|_| "the probe thread did not answer in time"),
-                None => rx.recv().map_err(|_| "the probe thread has stopped"),
-            }
+            let got = match opts.longest() {
+                Some(d) => rx.recv_timeout(d + GRACE).map_err(|e| match e {
+                    mpsc::RecvTimeoutError::Timeout => (
+                        UnknownReason::Timeout,
+                        "the probe thread did not answer in time".to_string(),
+                    ),
+                    mpsc::RecvTimeoutError::Disconnected => stopped(),
+                }),
+                None => rx.recv().map_err(|_| stopped()),
+            };
+            got.and_then(|r| r.map_err(|why| (UnknownReason::Internal, why)))
         };
         match result {
             Ok(snap) => self.shared.publish(snap),
-            Err(why) => Arc::new(timed_out(scope, generation, why)),
+            Err((reason, why)) => Arc::new(timed_out(scope, generation, reason, &why)),
         }
     }
 
@@ -409,26 +489,30 @@ impl Drop for Runtime {
     fn drop(&mut self) {
         // Closing the channel ends the thread once it finishes its current probe. It is not
         // joined: a probe stuck in the kernel must not hang the application on shutdown.
-        self.tx.take();
-        drop(self.worker.take());
+        self.worker
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
     }
 }
 
-/// A snapshot for a probe whose thread didn't answer: every layer in scope is a timeout.
-fn timed_out(scope: &ProbeScope, generation: u64, why: &str) -> Snapshot {
+/// A snapshot for a probe whose thread didn't answer or failed: every layer in scope is unknown
+/// with `reason` (`timeout`, or `internal` for a stopped thread or a panic).
+fn timed_out(scope: &ProbeScope, generation: u64, reason: UnknownReason, why: &str) -> Snapshot {
     let layers = LayerKind::ALL
         .iter()
         .filter(|l| scope.layers.includes(l))
         .map(|&layer| SystemLayer {
             layer,
             availability: Availability::Unknown {
-                reason: UnknownReason::Timeout,
+                reason,
                 detail: Some(why.to_string()),
             },
         })
         .collect();
     Snapshot {
         schema_version: SCHEMA_VERSION.to_string(),
+        library_version: Some(env!("CARGO_PKG_VERSION").to_string()),
         generation,
         taken_at_ms: 0,
         source: inputcaps_model::SnapshotSource::Live,
@@ -520,6 +604,74 @@ mod tests {
         let mut log = Log::default();
         run(tasks, &ProbeOptions::unbounded(), &mut log);
         assert_eq!(log.done, vec![("a", false, 50)]);
+    }
+
+    fn quick(_: &SystemRoot, s: &ProbeScope, _: &ProbeOptions, _: Option<&Snapshot>) -> Snapshot {
+        timed_out(s, 0, UnknownReason::NotExposed, "fake probe")
+    }
+
+    static PANIC_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    fn panics_once(
+        r: &SystemRoot,
+        s: &ProbeScope,
+        o: &ProbeOptions,
+        p: Option<&Snapshot>,
+    ) -> Snapshot {
+        if PANIC_ONCE.swap(false, Ordering::SeqCst) {
+            panic!("backend exploded");
+        }
+        quick(r, s, o, p)
+    }
+
+    static HANG_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    fn hangs_once(
+        r: &SystemRoot,
+        s: &ProbeScope,
+        o: &ProbeOptions,
+        p: Option<&Snapshot>,
+    ) -> Snapshot {
+        if HANG_ONCE.swap(false, Ordering::SeqCst) {
+            thread::sleep(Duration::from_secs(3));
+        }
+        quick(r, s, o, p)
+    }
+
+    fn reason(s: &Snapshot) -> Option<UnknownReason> {
+        match s.layers.first().map(|l| &l.availability) {
+            Some(Availability::Unknown { reason, .. }) => Some(*reason),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_panicking_probe_fails_once_and_the_context_recovers() {
+        let rt = Runtime::with_probe(SystemRoot::Live, panics_once).unwrap();
+        let o = ProbeOptions::default();
+        let first = rt.probe(&ProbeScope::everything(), &o);
+        assert_eq!(reason(&first), Some(UnknownReason::Internal));
+        let second = rt.probe(&ProbeScope::everything(), &o);
+        assert_eq!(reason(&second), Some(UnknownReason::NotExposed));
+    }
+
+    #[test]
+    fn a_stuck_probe_thread_is_replaced() {
+        let rt = Runtime::with_probe(SystemRoot::Live, hangs_once).unwrap();
+        let o = ProbeOptions {
+            default_deadline: Some(Duration::from_millis(50)),
+            deadlines: vec![],
+            ..ProbeOptions::default()
+        };
+        let first = rt.probe(&ProbeScope::everything(), &o);
+        assert_eq!(reason(&first), Some(UnknownReason::Timeout));
+        // Past the old request's deadline and grace, so the next call replaces the thread.
+        thread::sleep(Duration::from_millis(100));
+        let t = Instant::now();
+        let second = rt.probe(&ProbeScope::everything(), &o);
+        assert_eq!(reason(&second), Some(UnknownReason::NotExposed));
+        assert!(
+            t.elapsed() < Duration::from_secs(1),
+            "the new thread answered at once"
+        );
     }
 
     #[test]

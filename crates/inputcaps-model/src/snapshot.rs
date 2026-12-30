@@ -20,6 +20,9 @@ use crate::value::Value;
 pub struct Snapshot {
     /// Schema version, e.g. `1.0.0`.
     pub schema_version: String,
+    /// The InputCaps version that made it, e.g. `1.1.0` (absent in snapshots from 1.0). Added in 1.1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_version: Option<String>,
     /// Generation number; increases with each new snapshot from the same probe context.
     pub generation: u64,
     /// When the probe ran, in milliseconds since the Unix epoch (capture time for fixtures).

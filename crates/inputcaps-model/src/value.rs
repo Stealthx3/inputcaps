@@ -114,6 +114,9 @@ pub enum UnknownReason {
     /// The device node exists but this process may not open it (no `uaccess` ACL, not in the
     /// `input` group), outside any sandbox.
     PermissionDenied,
+    /// The library itself failed: its probe thread stopped or a backend panicked (a bug, not a
+    /// slow system; the context starts a new thread for the next call). Added in 1.1.
+    Internal,
 }
 
 /// Where and when a value was read.

@@ -101,6 +101,13 @@ redacted with the default policy. When the report is larger than `max_bytes` the
 left out (`"snapshot": null, "truncated": true`) and the summary stays; if even the summary doesn't
 fit, the call returns `NULL`. The shape is provisional until icereport's attachment format is agreed.
 
+## A context that recovers
+
+Each context has one probe thread. If a backend panics, that probe returns every layer in scope as
+`unknown` with reason `internal` and the thread carries on; if the thread stopped, or is stuck past
+its deadline on an earlier probe, the next call starts a new one. A slow system reports `timeout`
+instead. Every snapshot names the `library_version` that made it.
+
 ## What InputCaps collects, and who censors it
 
 InputCaps collects what the app asks for: the scope and opt-ins decide what is read, and nothing is

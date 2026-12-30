@@ -9,11 +9,21 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - `inc_version()`: the library's version at run time, without a context (refinement C-02).
+- `library_version` at the top of every snapshot, the InputCaps version that made it (C-26).
+- Unknown reason `internal`: the probe thread stopped or a backend panicked. A panic now fails that
+  probe only, and a probe thread found stopped or stuck past its deadline is replaced on the next
+  call, so one bad call no longer disables a context for good (C-28).
 - The `soname` feature of `inputcaps-ffi`, on by default: a library that links the crate into its own
   cdylib turns it off so the soname isn't passed on to it; set on Linux targets only (C-01). The
   examples gate checks a dependent cdylib both ways.
 
 ### Changed
+
+- A hint that names a fact the snapshot lacks says "unknown" instead of showing the raw placeholder,
+  as in DisplayCaps; a pack test checks every placeholder is tested by its rule or listed as optional
+  (C-19).
+- Inside a Flatpak the OS comes from the host's `/run/host/os-release`, so the per-distribution hints
+  apply (C-20); the sandbox gate checks it matches the host's.
 
 - CEC physical addresses are 16-bit numbers in the snapshot (`physical_address`, adapters and
   devices), as in AudioCaps and DisplayCaps, instead of dotted text; the capture redactor's exception
