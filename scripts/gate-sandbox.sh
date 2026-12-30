@@ -45,7 +45,9 @@ def cls(d):
     c = d.get("class", {})
     return c.get("value") if c.get("state") == "known" else "unknown"
 devs = s.get("devices", [])
+os_ = env.get("os", {})
 print(json.dumps({
+    "os": os_.get("value", {}).get("id") if os_.get("state") == "known" else None,
     "label": label,
     "sandbox": v.get("kind", "none"),
     "granted": v.get("granted", v.get("connected", [])),
@@ -121,6 +123,7 @@ cmd_flatpak() {
   expect fp-input '"SANDBOX_PERMISSION_MISSING" not in s["findings"]' "no sandbox finding with --device=input"
   expect fp-input 's["classes"] == json.load(open(sys.argv[1].replace("fp-input", "host")))["classes"]' "classes match the host without the udev database"
   expect fp-all '"--device=input" not in s["missing"] and s["pads_read"] >= 1' "--device=all shows the pad"
+  expect fp-input 's["os"] is not None and s["os"] == json.load(open(sys.argv[1].replace("fp-input", "host")))["os"]' "the host's OS, not the runtime's (/run/host/os-release)"
   if grep -q '^devices [1-9]' "$W/fp-python.txt"; then echo "ok   fp-python: the C ABI from Python in the sandbox"; else echo "FAIL fp-python"; tail -3 "$W/fp-python.err"; fail=1; fi
   [ "$fail" = 0 ] && echo "sandbox gate (flatpak): PASS" || { echo "sandbox gate (flatpak): FAIL"; exit 1; }
 }

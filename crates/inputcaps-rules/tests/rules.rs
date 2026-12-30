@@ -98,3 +98,50 @@ fn override_disables_and_replaces() {
     )]);
     assert_eq!(bad.issues.len(), 1);
 }
+
+/// Hint placeholders a rule's `when` doesn't test, so the fact may be absent when it fires; each
+/// renders as "unknown" then. Any other placeholder must be tested by the rule.
+const OPTIONAL_PLACEHOLDERS: &[(&str, &str)] = &[
+    ("SANDBOX_PERMISSION_MISSING", "g.sandbox.required_fixes"),
+    ("FALLBACK_DRIVER", "d.driver"),
+    ("GRABBED_DEVICE", "d.shadows"),
+    ("IR_PROTOCOL_OFF", "d.ir.rc"),
+    ("STICK_DRIFT", "d.drift.offset_percent"),
+];
+
+fn strings(j: &serde_json::Value, out: &mut Vec<String>) {
+    match j {
+        serde_json::Value::String(s) => out.push(s.clone()),
+        serde_json::Value::Array(a) => a.iter().for_each(|x| strings(x, out)),
+        serde_json::Value::Object(o) => o.values().for_each(|x| strings(x, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn hint_placeholders_are_tested_or_optional() {
+    let r = RuleSet::bundled();
+    for (rule, _) in &r.rules {
+        let mut tested = vec![];
+        strings(&rule.when, &mut tested);
+        for text in rule.hint.values() {
+            for part in text.split('{').skip(1) {
+                let Some((name, _)) = part.split_once('}') else {
+                    continue;
+                };
+                assert!(
+                    tested.iter().any(|t| t == name)
+                        || OPTIONAL_PLACEHOLDERS.contains(&(rule.code.as_str(), name)),
+                    "{}: hint placeholder {{{name}}} is neither tested by `when` nor optional",
+                    rule.code
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn absent_fact_renders_unknown() {
+    let t = inputcaps_rules::engine::render("driver {d.driver}, rc {d.ir.rc}", &Facts::default());
+    assert_eq!(t, "driver unknown, rc unknown");
+}
