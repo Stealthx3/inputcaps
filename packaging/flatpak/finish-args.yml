@@ -2,7 +2,7 @@
 # InputCaps permission template for Flatpak apps. Copy the finish-args your app needs into its
 # manifest. InputCaps never fails without one: it reports what the sandbox hides as `unknown`
 # (reason `not_granted`), lists the hidden devices, and names the missing permission with its fix
-# (environment.sandbox.missing; finding SANDBOX_NO_INPUT_DEVICES).
+# (environment.sandbox.missing; finding SANDBOX_PERMISSION_MISSING).
 #
 # Verified by scripts/gate-sandbox.sh (results in packaging/README.md).
 finish-args:

@@ -2,53 +2,20 @@
   "format": 1,
   "rules": [
     {
-      "code": "SANDBOX_NO_INPUT_DEVICES",
+      "code": "SANDBOX_PERMISSION_MISSING",
       "severity": "error",
       "layer": "environment",
       "scope": "system",
-      "description": "The Flatpak sandbox doesn't expose input device nodes, so the app sees no pads, keyboards or remotes through evdev or SDL.",
+      "description": "The app runs in a Flatpak or Snap that lacks a permission input needs. In a Flatpak without --device=input (or --device=all before Flatpak 1.15.6) the app sees no input device nodes at all; in a snap without the joystick plug its AppArmor profile refuses the pads' event nodes even though the seat grants them. Either way the app sees no pads through evdev or SDL. Optional permissions are listed in environment.sandbox only.",
       "when": {
-        "any": [
-          {
-            "contains": [
-              "g.sandbox.missing",
-              "--device=input"
-            ]
-          },
-          {
-            "contains": [
-              "g.sandbox.missing",
-              "--device=all"
-            ]
-          }
-        ]
+        "nonempty": "g.sandbox.required_missing"
       },
       "evidence": [
         "g.sandbox.kind",
-        "g.sandbox.missing"
+        "g.sandbox.required_missing"
       ],
       "hint": {
-        "generic": "Grant input devices: flatpak override --user --device=input <app-id> (Flatpak 1.15.6 or later; older versions need --device=all). The sandbox's missing list names the app and the exact flag."
-      }
-    },
-    {
-      "code": "SANDBOX_NO_GAMEPADS",
-      "severity": "error",
-      "layer": "environment",
-      "scope": "system",
-      "description": "The snap's joystick plug isn't connected, so its AppArmor profile refuses the pads' event nodes even though the seat grants them: the app sees no pads through evdev or SDL.",
-      "when": {
-        "contains": [
-          "g.sandbox.missing",
-          "joystick"
-        ]
-      },
-      "evidence": [
-        "g.sandbox.kind",
-        "g.sandbox.missing"
-      ],
-      "hint": {
-        "generic": "Connect the plug: snap connect <snap>:joystick (packagers: plugs: [joystick] in snapcraft.yaml; it auto-connects in most stores). The sandbox's missing list names the snap."
+        "generic": "The sandbox lacks {g.sandbox.required_missing}. Fix: {g.sandbox.required_fixes}"
       }
     },
     {

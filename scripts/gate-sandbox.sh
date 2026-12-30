@@ -115,10 +115,10 @@ cmd_flatpak() {
   unsims
   expect host 's["sandbox"] == "none" and s["pads_read"] >= 1 and not s["missing"]' "baseline: pad readable, no sandbox"
   expect fp-none 's["sandbox"] == "flatpak" and s["missing"].get("--device=input", 0) >= 2' "--device=input missing, hiding the pad and keyboard"
-  expect fp-none '"SANDBOX_NO_INPUT_DEVICES" in s["findings"] and s["pads_read"] == 0' "SANDBOX_NO_INPUT_DEVICES; nothing readable"
+  expect fp-none '"SANDBOX_PERMISSION_MISSING" in s["findings"] and s["pads_read"] == 0' "SANDBOX_PERMISSION_MISSING; nothing readable"
   expect fp-none 'all(n.startswith("unknown:not_granted") or n == "None" for n in s["nodes"])' "hidden nodes are unknown:not_granted"
   expect fp-input '"--device=input" not in s["missing"] and s["pads_read"] >= 1 and s["others_read"] >= 1' "--device=input shows the pad and keyboard"
-  expect fp-input '"SANDBOX_NO_INPUT_DEVICES" not in s["findings"]' "no sandbox finding with --device=input"
+  expect fp-input '"SANDBOX_PERMISSION_MISSING" not in s["findings"]' "no sandbox finding with --device=input"
   expect fp-input 's["classes"] == json.load(open(sys.argv[1].replace("fp-input", "host")))["classes"]' "classes match the host without the udev database"
   expect fp-all '"--device=input" not in s["missing"] and s["pads_read"] >= 1' "--device=all shows the pad"
   if grep -q '^devices [1-9]' "$W/fp-python.txt"; then echo "ok   fp-python: the C ABI from Python in the sandbox"; else echo "FAIL fp-python"; tail -3 "$W/fp-python.err"; fail=1; fi
@@ -177,10 +177,10 @@ PY
   unsims
   expect snaphost 's["sandbox"] == "none" and s["pads_read"] >= 1 and s["others_read"] >= 1' "baseline: pad and keyboard readable"
   expect snap-none 's["sandbox"] == "snap" and s["missing"].get("joystick", 0) == s["devices"] >= 2' "joystick missing, hiding every device (sysfs refused too)"
-  expect snap-none '"SANDBOX_NO_GAMEPADS" in s["findings"] and s["pads_read"] == 0' "SANDBOX_NO_GAMEPADS; the pad unreadable"
+  expect snap-none '"SANDBOX_PERMISSION_MISSING" in s["findings"] and s["pads_read"] == 0' "SANDBOX_PERMISSION_MISSING; the pad unreadable"
   expect snap-none '"NODE_NO_ACCESS" not in s["findings"] and s["nodes"] == ["unknown:not_granted"]' "refused nodes are not_granted, not blamed on the seat"
   expect snap-joystick '"joystick" not in s["missing"] and s["pads_read"] >= 1 and "joystick" in s["granted"]' "joystick shows the pad"
-  expect snap-joystick '"SANDBOX_NO_GAMEPADS" not in s["findings"] and s["missing"].get("raw-input", 0) >= 1' "no pad finding; raw-input missing, hiding the keyboard"
+  expect snap-joystick '"SANDBOX_PERMISSION_MISSING" not in s["findings"] and s["missing"].get("raw-input", 0) >= 1' "no pad finding; raw-input missing, hiding the keyboard"
   expect snap-joystick '"NODE_NO_ACCESS" not in s["findings"]' "no seat finding for the keyboard"
   expect snap-full 'not s["missing"] and s["others_read"] >= 1 and "raw-input" in s["granted"]' "every plug: nothing missing, raw-input inferred"
   expect snap-full 's["devices"] == json.load(open(sys.argv[1].replace("snap-full", "snaphost")))["devices"]' "every plug: the same devices as the host"

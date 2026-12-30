@@ -192,7 +192,7 @@ cmp "$tmp/cec-on.json" cec-on --silent CEC_KEYS_NOT_FORWARDED
 # Sandbox: a Flatpak without --device=input.
 printf '[Application]\nname=org.example.Lab\n\n[Context]\nshared=network;\n' | sudo tee /.flatpak-info >/dev/null
 probe > "$tmp/sandbox.json"
-cmp "$tmp/sandbox.json" sandbox --fires SANDBOX_NO_INPUT_DEVICES
+cmp "$tmp/sandbox.json" sandbox --fires SANDBOX_PERMISSION_MISSING
 sudo rm -f /.flatpak-info
 
 # Stick drift (opt-in): EVIOCGABS alone, then a sample under strace.

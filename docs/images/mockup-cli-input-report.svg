@@ -9,7 +9,7 @@
 <text x="20" y="154" fill="#fbbf24" xml:space="preserve">warning DUPLICATE_INPUT  layer: remapper</text>
 <text x="20" y="178" fill="#e5e7eb" xml:space="preserve">  The app reads both pads, so every press arrives twice.</text>
 <text x="20" y="202" fill="#86efac" xml:space="preserve">  fix: read Steam's virtual pad only, or turn Steam Input off for this game.</text>
-<text x="20" y="226" fill="#fbbf24" xml:space="preserve">warning SANDBOX_NO_INPUT_DEVICES  layer: environment</text>
+<text x="20" y="226" fill="#fbbf24" xml:space="preserve">warning SANDBOX_PERMISSION_MISSING  layer: environment</text>
 <text x="20" y="250" fill="#86efac" xml:space="preserve">  fix: flatpak override --user --device=input &lt;app-id&gt;</text>
 </g>
 </svg>
