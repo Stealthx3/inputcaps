@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `inc_version()`: the library's version at run time, without a context (refinement C-02).
+- The `soname` feature of `inputcaps-ffi`, on by default: a library that links the crate into its own
+  cdylib turns it off so the soname isn't passed on to it; set on Linux targets only (C-01). The
+  examples gate checks a dependent cdylib both ways.
+
 ## [1.0.0] - 2026-12-18
 
 First release: Linux. Tag `v1.0.0`. Known limits are in `docs/release-notes-1.0.md` (desktop-session

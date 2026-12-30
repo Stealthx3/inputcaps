@@ -48,7 +48,7 @@ static void watch(inc_context *ctx, int seconds, int thread_mode) {
 }
 
 int main(int argc, char **argv) {
-    printf("abi %u\nschema %s\n", inc_abi_version(), inc_schema_version());
+    printf("abi %u\nversion %s\nschema %s\n", inc_abi_version(), inc_version(), inc_schema_version());
     inc_context *ctx = argc > 1 ? inc_context_new_fixture(argv[1]) : inc_context_new();
     if (!ctx) {
         fprintf(stderr, "context: %s\n", inc_last_error());
