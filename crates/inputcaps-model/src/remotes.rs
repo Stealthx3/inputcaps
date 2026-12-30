@@ -67,9 +67,11 @@ pub struct CecAdapter {
     /// Driver (`vivid`, `dw_hdmi`, `pulse8-cec`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub driver: Option<String>,
-    /// Its own physical address (`1.0.0.0`); absent when not connected (`f.f.f.f`).
+    /// Its own physical address as a 16-bit number, as AudioCaps and DisplayCaps give it (`4096`,
+    /// `0x1000`, is the root device's input 1, written `1.0.0.0` in CEC's notation); absent when not
+    /// connected (`0xffff`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub physical_address: Option<String>,
+    pub physical_address: Option<u16>,
     /// Its own logical addresses; empty when the adapter isn't configured.
     pub logical_addresses: Vec<CecLogical>,
     /// Whether the adapter passes remote-control keys (`<User Control Pressed>`) to an rc device.
@@ -101,10 +103,13 @@ pub struct CecLogical {
 pub struct CecDevice {
     /// Its logical address and type.
     pub logical: CecLogical,
-    /// Physical address (`1.0.0.0`).
+    /// Physical address as a 16-bit number (`0x1000` is `1.0.0.0`); absent when it didn't answer or
+    /// reported `0xffff`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub physical_address: Option<String>,
-    /// Its OSD name, as the device reports it (a product name).
+    pub physical_address: Option<u16>,
+    /// Its OSD name, as the device reports it (a product name, though a user can set some), in plain
+    /// text under every redaction policy: InputCaps collects what the app asks for and leaves
+    /// censoring to the app or icereport.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub osd_name: Option<String>,
     /// Vendor id (IEEE OUI, hex).

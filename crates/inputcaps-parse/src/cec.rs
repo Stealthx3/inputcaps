@@ -24,7 +24,11 @@ pub fn physical_address(payload: &[u8]) -> Option<u16> {
     Some(u16::from_be_bytes([b[0], b[1]]))
 }
 
-/// A physical address as CEC writes it (`1.0.0.0`); `None` for `f.f.f.f` (not connected).
+/// The physical address of a device that isn't connected (`f.f.f.f`).
+pub const NOT_CONNECTED: u16 = 0xffff;
+
+/// A physical address as CEC writes it (`1.0.0.0`); `None` for `f.f.f.f` (not connected). For text
+/// shown to people; snapshots carry the number.
 pub fn format_physical(pa: u16) -> Option<String> {
     (pa != 0xffff).then(|| {
         format!(

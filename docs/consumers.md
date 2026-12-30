@@ -101,6 +101,20 @@ redacted with the default policy. When the report is larger than `max_bytes` the
 left out (`"snapshot": null, "truncated": true`) and the summary stays; if even the summary doesn't
 fit, the call returns `NULL`. The shape is provisional until icereport's attachment format is agreed.
 
+## What InputCaps collects, and who censors it
+
+InputCaps collects what the app asks for: the scope and opt-ins decide what is read, and nothing is
+sent anywhere. Censoring for a report or a bug tracker is the app's job, or icereport's, not the
+library's (the owner's rule for the caps libraries, 30 Dec 2026). The redaction policy that exists
+stays as it is:
+
+- Bluetooth addresses and serials are `Sensitive` values; the default policy shows them as a short,
+  unsalted hash of the value, the same on every machine and in every app, so they stay stable keys.
+  A Bluetooth address is hashed in upper case, as AudioCaps hashes it, so one headset's audio
+  endpoint and its media buttons share the hash.
+- Device names and CEC OSD names are plain text under every policy, as in AudioCaps and DisplayCaps.
+- A CEC physical address is a 16-bit number (`4096` is `1.0.0.0`), as in AudioCaps and DisplayCaps.
+
 ## Sandboxes
 
 InputCaps never fails in a sandbox. What the sandbox hides is `unknown` with reason `not_granted`;
