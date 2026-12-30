@@ -36,6 +36,8 @@ pub struct DirEntry {
 }
 
 /// The system being probed.
+// A handful exist per process; paths are larger on Windows, which is what trips the lint there.
+#[cfg_attr(windows, allow(clippy::large_enum_variant))]
 #[derive(Debug, Clone)]
 pub enum SystemRoot {
     /// The running system.

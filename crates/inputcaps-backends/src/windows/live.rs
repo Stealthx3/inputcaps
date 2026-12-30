@@ -55,11 +55,13 @@ pub(super) fn system() -> SystemFacts {
         ..Default::default()
     };
     // SAFETY: a correctly sized structure to fill.
-    let version = unsafe { RtlGetVersion(&mut v) }.is_ok().then(|| OsVersion {
-        major: v.dwMajorVersion,
-        minor: v.dwMinorVersion,
-        build: v.dwBuildNumber,
-    });
+    let version = unsafe { RtlGetVersion(&mut v) }
+        .is_ok()
+        .then_some(OsVersion {
+            major: v.dwMajorVersion,
+            minor: v.dwMinorVersion,
+            build: v.dwBuildNumber,
+        });
     SystemFacts {
         version,
         app_container: app_container(),
