@@ -398,6 +398,8 @@ mod tests {
         assert!(!HidError::Truncated.to_string().is_empty());
     }
 
+    // The fixture's paths contain `:`, which Windows can't check out.
+    #[cfg(not(windows))]
     #[test]
     fn qemu_usb_tablet_fixture() {
         let d = include_bytes!(

@@ -15,6 +15,7 @@ use inputcaps_model::{
 use inputcaps_parse::os_release;
 
 use crate::root::SystemRoot;
+use crate::windows::SystemFacts;
 
 fn prov(layer: LayerKind, source: Source, at: u64) -> Provenance {
     Provenance {
@@ -26,6 +27,9 @@ fn prov(layer: LayerKind, source: Source, at: u64) -> Provenance {
 
 /// Reads the environment layer.
 pub(crate) fn environment(root: &SystemRoot, now: u64) -> EnvironmentInfo {
+    if cfg!(windows) && matches!(root, SystemRoot::Live) {
+        return windows(&crate::windows::system(), now);
+    }
     let os = ["/etc/os-release", "/usr/lib/os-release"]
         .iter()
         .find_map(|p| root.read_string(p).ok().map(|t| (p, t)))
@@ -63,6 +67,45 @@ pub(crate) fn environment(root: &SystemRoot, now: u64) -> EnvironmentInfo {
         kernel,
         sandbox,
         session: session(root, now),
+    }
+}
+
+/// The environment on Windows, from what the system says about itself. There is no login session
+/// entry: seats, session types and Gamescope are Linux's.
+fn windows(sys: &SystemFacts, now: u64) -> EnvironmentInfo {
+    let api = |call: &str| prov(LayerKind::Environment, Source::api("Win32", call), now);
+    let not_read = |call: &str| Some(format!("{call} gave no answer"));
+    let (os, kernel) = match &sys.version {
+        Some(v) => (
+            Value::measured(
+                OsInfo {
+                    id: "windows".into(),
+                    version_id: Some(v.build.to_string()),
+                    family: DistroFamily::Windows,
+                },
+                api("RtlGetVersion"),
+            ),
+            Value::measured(
+                format!("{}.{}.{}", v.major, v.minor, v.build),
+                api("RtlGetVersion"),
+            ),
+        ),
+        None => (
+            Value::unknown(UnknownReason::ReadError, not_read("RtlGetVersion")),
+            Value::unknown(UnknownReason::ReadError, not_read("RtlGetVersion")),
+        ),
+    };
+    let token = "GetTokenInformation(TokenIsAppContainer)";
+    let sandbox = match sys.app_container {
+        Some(true) => Value::measured(Sandbox::AppContainer, api(token)),
+        Some(false) => Value::measured(Sandbox::None, api(token)),
+        None => Value::unknown(UnknownReason::ReadError, not_read(token)),
+    };
+    EnvironmentInfo {
+        os,
+        kernel,
+        sandbox,
+        session: None,
     }
 }
 
@@ -145,6 +188,33 @@ fn session(root: &SystemRoot, now: u64) -> Option<Value<SessionInfo>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::windows::OsVersion;
+
+    #[test]
+    fn windows_names_its_build() {
+        let mut sys = SystemFacts {
+            version: Some(OsVersion {
+                major: 10,
+                minor: 0,
+                build: 26200,
+            }),
+            app_container: Some(false),
+        };
+        let e = windows(&sys, 7);
+        let os = e.os.known().unwrap();
+        assert_eq!(os.id, "windows");
+        assert_eq!(os.version_id.as_deref(), Some("26200"));
+        assert_eq!(os.family, DistroFamily::Windows);
+        assert_eq!(e.kernel.known().unwrap(), "10.0.26200");
+        assert_eq!(e.sandbox.known(), Some(&Sandbox::None));
+        sys.app_container = Some(true);
+        assert_eq!(
+            windows(&sys, 7).sandbox.known(),
+            Some(&Sandbox::AppContainer)
+        );
+        let e = windows(&SystemFacts::default(), 7);
+        assert!(e.os.known().is_none() && e.sandbox.known().is_none());
+    }
 
     #[test]
     fn families() {

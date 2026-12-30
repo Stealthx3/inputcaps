@@ -32,4 +32,4 @@ pub use value::*;
 
 /// Version of the JSON schema this crate produces. Draft until InputCaps 1.0; from 1.0, changes
 /// within major version 1 are additive only (new optional fields, new enum variants).
-pub const SCHEMA_VERSION: &str = "1.0.0";
+pub const SCHEMA_VERSION: &str = "1.1.0";

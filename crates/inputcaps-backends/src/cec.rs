@@ -18,8 +18,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use inputcaps_model::{CecAdapter, CecDevice, CecLogical, UnknownReason};
-use inputcaps_parse::{cec as pcec, ids, uevent};
+use inputcaps_model::{CecAdapter, UnknownReason};
+#[cfg(target_os = "linux")]
+use inputcaps_model::{CecDevice, CecLogical};
+use inputcaps_parse::uevent;
+#[cfg(target_os = "linux")]
+use inputcaps_parse::{cec as pcec, ids};
 
 use crate::root::SystemRoot;
 
@@ -27,6 +31,7 @@ use crate::root::SystemRoot;
 pub const CAPTURE_NAME: &str = "cec";
 
 /// `CEC_LOG_ADDRS_FL_ALLOW_RC_PASSTHRU` (linux/cec.h).
+#[cfg(target_os = "linux")]
 const ALLOW_RC_PASSTHRU: u32 = 1 << 1;
 
 /// What the CEC reader found.
@@ -57,6 +62,7 @@ pub(crate) fn nodes(root: &SystemRoot) -> Vec<String> {
 /// The rc device that carries an adapter's remote keys: driver `cec`, on the same parent device
 /// as the adapter and named after it (two controllers of one driver can share a name, and one
 /// device can hold several adapters, as vivid does).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn rc_device(root: &SystemRoot, node: &str, adapter_name: &str) -> Option<String> {
     use crate::enumerate::resolve_link;
     // The adapter sits in its parent device's directory (`…/vivid.0/cec0`); the rc device under
@@ -82,7 +88,11 @@ fn rc_device(root: &SystemRoot, node: &str, adapter_name: &str) -> Option<String
 pub(crate) fn none() -> (UnknownReason, String) {
     (
         UnknownReason::NotExposed,
-        "no CEC adapter (/sys/bus/cec/devices); most desktop GPUs have none".into(),
+        if cfg!(target_os = "linux") {
+            "no CEC adapter (/sys/bus/cec/devices); most desktop GPUs have none".into()
+        } else {
+            "CEC is read through Linux's CEC devices; this system has no such interface".into()
+        },
     )
 }
 
@@ -112,6 +122,7 @@ pub(crate) fn not_reached(node: &str) -> CecAdapter {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn logical(la: u8) -> CecLogical {
     CecLogical {
         address: la,
@@ -119,6 +130,16 @@ fn logical(la: u8) -> CecLogical {
     }
 }
 
+/// The kernel's CEC devices exist on Linux only, so there is no node to read elsewhere.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn read_adapter(_: &SystemRoot, node: &str) -> CecAdapter {
+    CecAdapter {
+        skipped: Some("CEC devices exist on Linux only".into()),
+        ..not_reached(node)
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn read_adapter(root: &SystemRoot, node: &str) -> CecAdapter {
     use cec_linux::{Capabilities, CecDevice as Dev, CecLogicalAddress as La, CecOpcode as Op};
     let mut a = CecAdapter {

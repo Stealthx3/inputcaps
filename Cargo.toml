@@ -28,6 +28,8 @@ tar = "0.4"
 flate2 = "1"
 expect-test = "1"
 cec_linux = "0.2"
+# Windows only: Microsoft's windows crates (MIT OR Apache-2.0).
+windows = { version = "0.62", default-features = false }
 nix = { version = "0.31", default-features = false, features = ["ioctl", "fs", "user", "inotify", "poll"] }
 
 [workspace.lints.rust]

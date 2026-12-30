@@ -4,6 +4,9 @@
 // renamed for InputCaps.
 //! Every committed fixture passes the redaction scan (no MAC or IP addresses, no serials).
 
+// Their paths contain `:`, which Windows can't check out.
+#![cfg(not(windows))]
+
 use std::process::Command;
 
 #[test]

@@ -94,7 +94,7 @@
     "layers",
     "devices"
   ],
-  "x-inputcaps-schema-version": "1.0.0",
+  "x-inputcaps-schema-version": "1.1.0",
   "$defs": {
     "SnapshotSource": {
       "description": "What a snapshot was taken from.",
@@ -854,7 +854,7 @@
       ]
     },
     "OsInfo": {
-      "description": "Operating system release (from os-release on Linux).",
+      "description": "Operating system release (from os-release on Linux; `windows` and the build on Windows).",
       "type": "object",
       "properties": {
         "id": {
@@ -900,6 +900,11 @@
           "description": "openSUSE and SUSE.",
           "type": "string",
           "const": "suse"
+        },
+        {
+          "description": "Microsoft Windows (schema 1.1).",
+          "type": "string",
+          "const": "windows"
         },
         {
           "description": "Anything else (generic hints).",
@@ -1302,6 +1307,19 @@
               "items": {
                 "$ref": "#/$defs/PermissionGap"
               }
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A Windows AppContainer: an MSIX or UWP app (schema 1.1).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "app_container"
             }
           },
           "required": [

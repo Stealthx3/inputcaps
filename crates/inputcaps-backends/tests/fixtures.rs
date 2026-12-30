@@ -2,6 +2,9 @@
 //! The committed lab fixtures replay: environment, enumeration, grouping, classes, nodes and what
 //! the event nodes said; nothing outside the scope is reported.
 
+// Their paths contain `:`, which Windows can't check out.
+#![cfg(not(windows))]
+
 use inputcaps_backends::{SystemRoot, probe, probe_with};
 use inputcaps_model::{
     Availability, Device, DeviceClass, DistroFamily, FieldGroup, LayerKind, NodeKind, NodeRole,

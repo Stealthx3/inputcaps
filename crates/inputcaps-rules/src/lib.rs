@@ -35,9 +35,10 @@ pub fn global_facts(s: &Snapshot) -> Facts {
             Sandbox::None => json!("none"),
             Sandbox::Flatpak { .. } => json!("flatpak"),
             Sandbox::Snap { .. } => json!("snap"),
+            Sandbox::AppContainer => json!("app_container"),
         });
         f.set_value("g.sandbox.missing", &env.sandbox, |sb| match sb {
-            Sandbox::None => json!([]),
+            Sandbox::None | Sandbox::AppContainer => json!([]),
             Sandbox::Flatpak { missing, .. } | Sandbox::Snap { missing, .. } => {
                 json!(missing.iter().map(|m| &m.permission).collect::<Vec<_>>())
             }

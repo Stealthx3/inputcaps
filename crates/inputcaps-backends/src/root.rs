@@ -8,7 +8,7 @@
 
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::manifest::{CapturedCommand, Manifest};
@@ -102,27 +102,24 @@ impl FixtureRoot {
     }
 }
 
-/// Validates an absolute path and returns it relative to `/`, refusing `..` and `/dev`.
+/// Validates an absolute path and returns it relative to `/`, refusing `..` and `/dev`. The paths
+/// are the probed Linux system's, written with `/` on every host, so they are split by hand: a
+/// host's own path rules (drive letters, `\\`) never apply to them.
 fn relative(path: &str) -> io::Result<PathBuf> {
-    let p = Path::new(path);
-    if !p.is_absolute() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "path must be absolute",
-        ));
-    }
+    let invalid = |why| Err(io::Error::new(io::ErrorKind::InvalidInput, why));
+    let Some(below_root) = path.strip_prefix('/') else {
+        return invalid("path must be absolute");
+    };
     let mut rel = PathBuf::new();
-    for c in p.components() {
-        match c {
-            Component::RootDir => {}
-            Component::Normal(x) => rel.push(x),
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "path must be normalized",
-                ));
-            }
+    for name in below_root.split('/').filter(|n| !matches!(*n, "" | ".")) {
+        if name == ".." {
+            return invalid("path must be normalized");
         }
+        // On Windows such a name would mean another drive or a stream, not a file of this name.
+        if cfg!(windows) && name.contains([':', '\\']) {
+            return invalid("this host can't hold a file of that name");
+        }
+        rel.push(name);
     }
     if rel.starts_with("dev") {
         return Err(io::Error::new(
@@ -131,6 +128,19 @@ fn relative(path: &str) -> io::Result<PathBuf> {
         ));
     }
     Ok(rel)
+}
+
+/// Where a path is on the live system. Only Linux has these paths; elsewhere nothing is looked up,
+/// so a stray `C:\\proc` can't be taken for the system's.
+fn live(path: &str) -> io::Result<PathBuf> {
+    let rel = relative(path)?;
+    if !cfg!(target_os = "linux") {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "not a Linux system",
+        ));
+    }
+    Ok(Path::new("/").join(rel))
 }
 
 impl SystemRoot {
@@ -142,10 +152,7 @@ impl SystemRoot {
     /// Reads a whole file.
     pub fn read(&self, path: &str) -> io::Result<Vec<u8>> {
         match self {
-            Self::Live => {
-                let rel = relative(path)?;
-                fs::read(Path::new("/").join(rel))
-            }
+            Self::Live => fs::read(live(path)?),
             Self::Fixture(f) => fs::read(f.contained(&f.resolve(path)?)?),
         }
     }
@@ -159,9 +166,7 @@ impl SystemRoot {
     /// Whether a path exists (following symlinks).
     pub fn exists(&self, path: &str) -> bool {
         match self {
-            Self::Live => relative(path)
-                .map(|r| Path::new("/").join(r).exists())
-                .unwrap_or(false),
+            Self::Live => live(path).is_ok_and(|p| p.exists()),
             Self::Fixture(f) => f
                 .resolve(path)
                 .map(|p| f.contained(&p).is_ok())
@@ -172,12 +177,16 @@ impl SystemRoot {
     /// Whether `path` is a Unix socket (following symlinks). Fixtures hold no sockets, so there it
     /// means the path exists (captures record socket paths as placeholders).
     pub fn is_socket(&self, path: &str) -> bool {
-        use std::os::unix::fs::FileTypeExt;
         match self {
-            Self::Live => relative(path)
-                .ok()
-                .and_then(|r| fs::metadata(Path::new("/").join(r)).ok())
-                .is_some_and(|m| m.file_type().is_socket()),
+            Self::Live => live(path).and_then(fs::metadata).is_ok_and(|m| {
+                #[cfg(unix)]
+                return std::os::unix::fs::FileTypeExt::is_socket(&m.file_type());
+                #[cfg(not(unix))]
+                {
+                    let _ = m;
+                    false
+                }
+            }),
             Self::Fixture(_) => self.exists(path),
         }
     }
@@ -185,7 +194,7 @@ impl SystemRoot {
     /// Lists a directory, sorted by name. Entry kinds are not followed through symlinks.
     pub fn read_dir(&self, path: &str) -> io::Result<Vec<DirEntry>> {
         let dir = match self {
-            Self::Live => Path::new("/").join(relative(path)?),
+            Self::Live => live(path)?,
             Self::Fixture(f) => f.contained(&f.resolve(path)?)?,
         };
         let mut out = Vec::new();
@@ -213,17 +222,18 @@ impl SystemRoot {
     /// Reads a symlink target as stored.
     pub fn read_link(&self, path: &str) -> io::Result<String> {
         let p = match self {
-            Self::Live => Path::new("/").join(relative(path)?),
+            Self::Live => live(path)?,
             Self::Fixture(f) => f.resolve(path)?,
         };
         Ok(fs::read_link(p)?.to_string_lossy().into_owned())
     }
 
     /// Whether `/dev/input` can be listed (the sandbox exposes input devices). Lists the
-    /// directory only; no device node is opened. Unknown for a fixture.
+    /// directory only; no device node is opened. Unknown for a fixture and on other systems.
     pub fn dev_input_visible(&self) -> Option<bool> {
         match self {
-            Self::Live => Some(fs::read_dir("/dev/input").is_ok()),
+            Self::Live if cfg!(target_os = "linux") => Some(fs::read_dir("/dev/input").is_ok()),
+            Self::Live => None,
             Self::Fixture(_) => None,
         }
     }

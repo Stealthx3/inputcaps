@@ -22,10 +22,11 @@
 
 #![allow(unsafe_code)]
 
+mod wake;
+
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -98,7 +99,7 @@ pub struct IncWatch {
     stop: Arc<AtomicBool>,
     forwarder: Option<thread::JoinHandle<()>>,
     pending: Arc<Pending>,
-    read: Option<OwnedFd>,
+    read: Option<wake::Waited>,
     cb: IncWatchCallback,
     user: usize,
 }
@@ -552,7 +553,7 @@ fn report(snap: &Snapshot, max_bytes: usize) -> Result<String, String> {
 /// Watches `scope_json` with `options_json` and delivers each new snapshot with its diff to `cb`.
 /// The first delivery is the starting snapshot (every device in `added`, `from_generation` 0);
 /// later ones follow hotplug. `mode` is [`INC_WATCH_THREAD`] or [`INC_WATCH_DISPATCH`]. Live
-/// system only (a fixture context has no hotplug). Returns a watch to free with
+/// system only (a fixture context has no hotplug), and Linux only so far. Returns a watch to free with
 /// [`inc_watch_free`], or NULL on error.
 ///
 /// # Safety
@@ -600,10 +601,10 @@ pub unsafe extern "C" fn inc_watch_new(
         }
     };
     let (read, write) = if mode == INC_WATCH_DISPATCH {
-        match nix::unistd::pipe2(nix::fcntl::OFlag::O_NONBLOCK | nix::fcntl::OFlag::O_CLOEXEC) {
+        match wake::wake() {
             Ok((r, w)) => (Some(r), Some(w)),
             Err(e) => {
-                set_error(format!("pipe: {e}"));
+                set_error(e);
                 return std::ptr::null_mut();
             }
         }
@@ -636,7 +637,7 @@ pub unsafe extern "C" fn inc_watch_new(
                         }
                         q.push_back((u.snapshot, diff));
                         drop(q);
-                        let _ = nix::unistd::write(w, &[1u8]);
+                        w.wake();
                     }
                     None => {
                         let s = IncSnapshot::new(u.snapshot);
@@ -666,7 +667,8 @@ pub unsafe extern "C" fn inc_watch_new(
     }))
 }
 
-/// The fd to poll for readability in dispatch mode (-1 in thread mode).
+/// The fd to poll for readability in dispatch mode (-1 in thread mode). On Windows it is an
+/// auto-reset event instead: wait on `(HANDLE)(intptr_t)inc_watch_fd(w)`.
 ///
 /// # Safety
 /// `w` must be a valid watch.
@@ -675,7 +677,7 @@ pub unsafe extern "C" fn inc_watch_fd(w: *const IncWatch) -> c_int {
     // SAFETY: caller passes a valid watch or NULL.
     unsafe { w.as_ref() }
         .and_then(|w| w.read.as_ref())
-        .map_or(-1, |fd| fd.as_raw_fd())
+        .map_or(-1, |w| w.as_int())
 }
 
 /// In dispatch mode, delivers every pending update to the callback on this thread. Returns how
@@ -690,8 +692,7 @@ pub unsafe extern "C" fn inc_watch_dispatch(w: *mut IncWatch) -> c_int {
         return 0;
     };
     let Some(read) = &w.read else { return 0 };
-    let mut buf = [0u8; 64];
-    while matches!(nix::unistd::read(read, &mut buf), Ok(n) if n > 0) {}
+    read.clear();
     let items: Vec<_> = w
         .pending
         .lock()
@@ -751,6 +752,8 @@ mod tests {
         assert!(parse_scope(Some(r#"{"layers":"some"}"#)).is_err());
     }
 
+    // The fixture's paths contain `:`, which Windows can't check out.
+    #[cfg(not(windows))]
     #[test]
     fn report_redacts_and_truncates() {
         let p = report_policy(&RedactionPolicy::keep_all());

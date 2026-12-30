@@ -8,6 +8,7 @@
 //!
 //! - [`enumerate`]: input devices from sysfs and the udev database, grouped into physical devices.
 //! - [`evdev`]: the thin evdev layer (read-only ioctls on event nodes) and its capture dump.
+//! - [`windows`]: what each Windows input API reports (facts; not in snapshots yet).
 //! - [`watch`]: hotplug: re-probes when input devices appear or disappear.
 
 mod assemble;
@@ -25,6 +26,7 @@ pub mod root;
 pub mod runtime;
 mod sandbox;
 pub mod watch;
+pub mod windows;
 
 pub use probe::{probe, probe_with};
 pub use root::SystemRoot;

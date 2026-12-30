@@ -352,6 +352,18 @@ pub(crate) fn probe_inner(
     };
     let environment = read.environment.and_then(Result::ok);
     let device_availability = match &enumeration {
+        Some(_) if matches!(root, SystemRoot::Live) && !cfg!(target_os = "linux") => {
+            Availability::Unknown {
+                reason: UnknownReason::NotImplemented,
+                detail: Some(if cfg!(windows) {
+                    "devices aren't in snapshots on Windows yet; `inputcaps windows-facts` lists what \
+                     each Windows input API sees"
+                        .into()
+                } else {
+                    "devices are read on Linux only so far".into()
+                }),
+            }
+        }
         Some(Ok(en)) if en.listed => Availability::Read,
         Some(Ok(_)) => Availability::Unknown {
             reason: if root.dev_input_visible() == Some(false) {

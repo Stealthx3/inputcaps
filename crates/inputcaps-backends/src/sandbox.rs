@@ -182,7 +182,7 @@ pub(crate) fn finish(snap: &mut Snapshot, snap_name: Option<&str>) {
             .collect()
     };
     match sb {
-        Sandbox::None => {}
+        Sandbox::None | Sandbox::AppContainer => {}
         Sandbox::Flatpak { missing, .. } => {
             for g in missing
                 .iter_mut()
@@ -277,6 +277,8 @@ mod tests {
         assert_eq!(version("x"), None);
     }
 
+    // The fixture's paths contain `:`, which Windows can't check out.
+    #[cfg(not(windows))]
     #[test]
     fn snap_plugs_from_refused_nodes() {
         use inputcaps_model::ProbeScope;
