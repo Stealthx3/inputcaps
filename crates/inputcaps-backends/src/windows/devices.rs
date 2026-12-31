@@ -801,16 +801,26 @@ pub fn devices(
                             prov(LayerKind::Device, "XInput", "XInputGetBatteryInformation"),
                         )
                     } else {
-                        // Only a wireless device is known to have one; a cabled one isn't asked.
-                        bluetooth.then(|| {
-                            Value::unknown(
-                                UnknownReason::NotExposed,
-                                Some(
-                                    "Windows gives a battery level only for XInput pads without \
-                                     talking to the device"
-                                        .to_string(),
-                                ),
+                        // Bluetooth runs on a battery. A USB pad may be a cabled one, or a wireless
+                        // one behind a dongle; an absent battery would claim it has none.
+                        let pad = matches!(class, DeviceClass::Gamepad | DeviceClass::Joystick);
+                        let usb = !software
+                            && enumerator.is_some_and(|e| e.eq_ignore_ascii_case("USB"));
+                        let why = if bluetooth {
+                            Some(
+                                "Windows gives a battery level only for XInput pads without \
+                                 talking to the device",
                             )
+                        } else if pad && usb {
+                            Some(
+                                "a cable or a wireless dongle: Windows doesn't say which, nor \
+                                 whether the pad has a battery",
+                            )
+                        } else {
+                            None
+                        };
+                        why.map(|w| {
+                            Value::unknown(UnknownReason::NotExposed, Some(w.to_string()))
                         })
                     }
                 })
@@ -1736,9 +1746,62 @@ mod tests {
                 ..
             })
         ));
+        // By USB it may be a cable or a dongle, and that is what it says.
         pad.bluetooth = false;
         pad.pnp = place(PAD_CONTAINER, "USB", None);
+        let Some(Value::Unknown { reason, detail }) = of(pad.clone()) else {
+            panic!("a USB pad's battery isn't known to be absent");
+        };
+        assert_eq!(reason, UnknownReason::NotExposed);
+        assert!(detail.unwrap().contains("a cable or a wireless dongle"));
+        // A cabled keyboard, and a program's virtual pad, have none.
+        let mut kbd = RawDevice::from_interface(RawKind::Keyboard, Some(r"\\?\HID#kbd#1"));
+        kbd.pnp = place(KBD_CONTAINER, "USB", None);
+        assert_eq!(of(kbd), None);
+        pad.pnp.as_mut().unwrap().parent_enumerator = Some("ROOT".into());
         assert_eq!(of(pad), None);
+    }
+
+    /// Findings for these Windows devices, through the bundled rules. A Linux fixture lends the
+    /// rest of the snapshot; its paths contain `:`, which Windows can't check out.
+    #[cfg(not(windows))]
+    fn findings(raw: &[RawDevice], x: &Answer<XInputFacts>) -> Vec<(String, Option<DeviceId>)> {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/lab-base");
+        let root = crate::SystemRoot::fixture(dir).unwrap();
+        let mut snap = crate::probe(&root, &ProbeScope::everything());
+        let apis = ControllerApis {
+            xinput: Some(x),
+            gaming_input: None,
+        };
+        snap.devices = devices(raw, &apis, &ProbeScope::everything(), 9);
+        snap.findings.clear();
+        inputcaps_rules::analyze(&mut snap, &inputcaps_rules::RuleSet::bundled());
+        snap.findings
+            .iter()
+            .filter(|f| f.device.is_some())
+            .map(|f| (f.code.0.clone(), f.device.clone()))
+            .collect()
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn double_input_is_found_on_the_xbox_pad_only() {
+        let pad = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        )
+        .into_iter()
+        .find(|d| d.class.known() == Some(&DeviceClass::Gamepad))
+        .unwrap()
+        .id;
+        assert_eq!(
+            findings(&machine(), &xinput(&[0])),
+            [("SEVERAL_INPUT_APIS".to_string(), Some(pad))]
+        );
+        // No slot connected: XInput doesn't reach the app, so nothing comes twice.
+        assert_eq!(findings(&machine(), &xinput(&[])), []);
     }
 
     #[test]
