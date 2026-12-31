@@ -57,6 +57,9 @@ print(json.dumps({
     "others_read": sum(1 for d in devs if cls(d) not in ("gamepad", "joystick") and primary(d) == "read"),
     "nodes": sorted({str(primary(d)) for d in devs}),
     "findings": sorted({f["code"] for f in s.get("findings", [])}),
+    # The Bluetooth LE pad (simdev.py btle): what it is taken for, and its id.
+    "ble_pad": sorted([d["id"], d["transport"].get("value"), d["origin"]]
+                      for d in devs if d["id"].endswith("/2dc8:6001")),
 }, sort_keys=True))
 PY
 }
@@ -82,6 +85,7 @@ sims() { # simulated devices for the probes
   sudo pkill -f scripts/sim/simdev.py 2>/dev/null || true
   sudo python3 scripts/sim/simdev.py xbox --seconds 900 >/dev/null 2>&1 &
   sudo python3 scripts/sim/simdev.py keyboard --seconds 900 >/dev/null 2>&1 &
+  sudo python3 scripts/sim/simdev.py btle --seconds 900 >/dev/null 2>&1 &
   sleep 3
 }
 unsims() { sudo pkill -f scripts/sim/simdev.py 2>/dev/null || true; }
@@ -123,6 +127,11 @@ cmd_flatpak() {
   expect fp-input 's["classes"] == json.load(open(sys.argv[1].replace("fp-input", "host")))["classes"]' "classes match the host without the udev database"
   expect fp-all '"--device=input" not in s["missing"] and s["pads_read"] >= 1' "--device=all shows the pad"
   expect fp-input 's["os"] is not None and s["os"] == json.load(open(sys.argv[1].replace("fp-input", "host")))["os"]' "the host's OS, not the runtime's (/run/host/os-release)"
+  local l
+  expect host 'len(s["ble_pad"]) == 1 and s["ble_pad"][0][0].startswith("input:bluetooth-") and s["ble_pad"][0][1] == "bluetooth"' "baseline: the Bluetooth LE pad is a Bluetooth device"
+  for l in fp-none fp-input fp-all; do
+    expect "$l" "s[\"ble_pad\"] == json.load(open(sys.argv[1].replace(\"$l\", \"host\")))[\"ble_pad\"]" "the Bluetooth LE pad as on the host, same id"
+  done
   if grep -q '^devices [1-9]' "$W/fp-python.txt"; then echo "ok   fp-python: the C ABI from Python in the sandbox"; else echo "FAIL fp-python"; tail -3 "$W/fp-python.err"; fail=1; fi
   [ "$fail" = 0 ] && echo "sandbox gate (flatpak): PASS" || { echo "sandbox gate (flatpak): FAIL"; exit 1; }
 }
@@ -171,6 +180,13 @@ PY
   sleep 1; denials "$t0" > "$W/snap-none.denials"
   sudo snap connect "$SNAP:joystick"
   record snap-joystick "$SNAP" probe --unbounded
+  # Which plug shows what tells a Bluetooth LE pad from a program's device: each on its own. raw-input comes
+  # last, because the keyboard stays readable after it is disconnected.
+  for plug in hardware-observe system-observe raw-input; do
+    sudo snap connect "$SNAP:$plug"
+    record "snap-joystick-$plug" "$SNAP" probe --unbounded
+    sudo snap disconnect "$SNAP:$plug"
+  done
   for plug in raw-input hardware-observe system-observe; do sudo snap connect "$SNAP:$plug"; done
   snap connections "$SNAP" > "$W/snap-full.connections"
   t0="$(date '+%Y-%m-%d %H:%M:%S')"
@@ -186,6 +202,11 @@ PY
   expect snap-joystick '"NODE_NO_ACCESS" not in s["findings"]' "no seat finding for the keyboard"
   expect snap-full 'not s["missing"] and s["others_read"] >= 1 and "raw-input" in s["granted"]' "every plug: nothing missing, raw-input inferred"
   expect snap-full 's["devices"] == json.load(open(sys.argv[1].replace("snap-full", "snaphost")))["devices"]' "every plug: the same devices as the host"
+  expect snaphost 'len(s["ble_pad"]) == 1 and s["ble_pad"][0][0].startswith("input:bluetooth-") and s["ble_pad"][0][1] == "bluetooth"' "baseline: the Bluetooth LE pad is a Bluetooth device"
+  local l
+  for l in snap-joystick-hardware-observe snap-full; do
+    expect "$l" "s[\"ble_pad\"] == json.load(open(sys.argv[1].replace(\"$l\", \"snaphost\")))[\"ble_pad\"]" "the Bluetooth LE pad as on the host, same id"
+  done
   echo "== snap-none denials"; cat "$W/snap-none.denials"
   echo "== snap-full denials"; cat "$W/snap-full.denials"
   [ "$fail" = 0 ] && echo "sandbox gate (snap): PASS" || { echo "sandbox gate (snap): FAIL"; exit 1; }
