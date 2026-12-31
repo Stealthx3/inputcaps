@@ -8,12 +8,15 @@
 //!   `00:00:5E:00:53:xx` (RFC 7042), numbered in order of first appearance within one capture
 //! - IPv4 addresses other than loopback and 0.0.0.0 → `redacted-ipv4`; IPv6 with `::` → `redacted-ipv6`
 //! - The host name and user name of the capturing machine → `redacted-host`, `redacted-user`
-//! - JSON keys containing `serial` → `redacted-serial-<hash>`; machine and session ids
+//! - JSON keys containing `serial` → `redacted-serial-N`; machine and session ids
 //!   (`machine-id`, `machine_id`, `session-id`, `session_id`) → `redacted`
 //! - Bluetooth device names and aliases → `redacted-name`
-//! - Serial-bearing keys of input devices in text (`ID_SERIAL=`, `ID_SERIAL_SHORT=`,
-//!   `ID_USB_SERIAL=`, `ID_USB_SERIAL_SHORT=`, `UNIQ=`, `Uniq=`) and sysfs `uniq` files →
-//!   `redacted-serial-N`, numbered in order of first appearance within one capture
+//! - Serial-bearing keys of input devices in text (`ID_SERIAL_SHORT=`, `ID_USB_SERIAL_SHORT=`, `UNIQ=`,
+//!   `HID_UNIQ=`, `Uniq=`, `POWER_SUPPLY_SERIAL_NUMBER=`) and sysfs `uniq` files → `redacted-serial-N`,
+//!   numbered in order of first appearance within one capture
+//! - Serials inside names: udev's `ID_SERIAL=<maker>_<product>_<serial>` and the `/dev/input/by-id` links
+//!   made from it, and every serial a capture has read before it starts ([`Redactor::learn`]), wherever it
+//!   stands → the same `redacted-serial-N`; maker and product stay
 //! - Windows captures: see [`crate::windows`]
 
 use std::collections::HashMap;
@@ -21,17 +24,84 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use regex::Regex;
 use serde_json::Value as Json;
-use sha2::{Digest, Sha256};
 
 static MAC: LazyLock<Regex> = LazyLock::new(|| {
     // No \b: addresses often follow `_` (BlueZ `dev_AA_BB_…`), which is a word character.
     // Boundaries are checked by hand in `mac_spans`.
-    Regex::new(r"(?i)[0-9a-f]{2}([:_-])[0-9a-f]{2}(?:[:_-][0-9a-f]{2}){4}").expect("regex")
-});
-static SERIAL_KEY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?m)\b(ID_SERIAL|ID_SERIAL_SHORT|ID_USB_SERIAL|ID_USB_SERIAL_SHORT|UNIQ|Uniq)=("?)([^"\n]*)"#)
+    // One kind of separator: in `Pad_AA:BB:…` the `ad_` isn't part of the address.
+    Regex::new(r"(?i)[0-9a-f]{2}(?:(?::[0-9a-f]{2}){5}|(?:_[0-9a-f]{2}){5}|(?:-[0-9a-f]{2}){5})")
         .expect("regex")
 });
+static SERIAL_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)\b(ID_SERIAL|ID_SERIAL_SHORT|ID_USB_SERIAL|ID_USB_SERIAL_SHORT|UNIQ|HID_UNIQ|Uniq|POWER_SUPPLY_SERIAL_NUMBER)=("?)([^"\n]*)"#)
+        .expect("regex")
+});
+/// A PCI address: what a USB root hub gives as its serial.
+static PCI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$").expect("regex")
+});
+
+/// The value of `key` in udev or uevent text.
+fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find_map(|l| {
+        let l = l.strip_prefix("E:").unwrap_or(l);
+        l.strip_prefix(key)?.strip_prefix('=').map(str::trim)
+    })
+}
+
+/// Whether the value of a serial-bearing key may stay: nothing, a placeholder, udev's word for "none", or
+/// an `ID_SERIAL` that is only maker and product, which udev writes for a device without a serial.
+fn may_stay(text: &str, key: &str, v: &str) -> bool {
+    let v = v.trim();
+    let masked = |v: &str| {
+        v.starts_with("redacted-serial-") || is_doc_mac(v) || v.is_empty() || v == "noserial"
+    };
+    if masked(v) {
+        return true;
+    }
+    let Some(prefix) = key.strip_suffix("SERIAL").filter(|p| p.starts_with("ID_")) else {
+        return false;
+    };
+    if value(text, &format!("{key}_SHORT")).is_some_and(|s| !s.is_empty() && s != "noserial") {
+        // With a serial of its own, only a masked one may stand at the end of the name.
+        let end = v.rfind("redacted-serial-").map(|at| &v[at + 16..]);
+        return end.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            || v.get(v.len().saturating_sub(17)..).is_some_and(is_doc_mac);
+    }
+    let part = |k: &str| value(text, &format!("{prefix}{k}"));
+    matches!((part("VENDOR"), part("MODEL")), (Some(a), Some(b)) if v == format!("{a}_{b}"))
+}
+
+/// A serial as udev writes it into names: other characters than its safe ones become `_`.
+fn in_names(s: &str) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join("_");
+    s.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || "#+-.:=@_".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Replaces `what` by `with` where no letter or digit touches it.
+fn replace_whole(s: &str, what: &str, with: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut last = 0;
+    for (at, m) in s.match_indices(what) {
+        let touches = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        if touches(s[..at].chars().next_back()) || touches(s[at + m.len()..].chars().next()) {
+            continue;
+        }
+        out.push_str(&s[last..at]);
+        out.push_str(with);
+        last = at + m.len();
+    }
+    out.push_str(&s[last..]);
+    out
+}
 static IPV4: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b")
         .expect("regex")
@@ -79,14 +149,24 @@ static IPV6: LazyLock<Regex> = LazyLock::new(|| {
 fn mac_spans(s: &str) -> Vec<(usize, usize)> {
     let b = s.as_bytes();
     let edge = |c: u8| c.is_ascii_hexdigit() || c == b':';
-    MAC.find_iter(s)
-        .filter(|m| {
-            let before = m.start().checked_sub(1).map(|i| b[i]);
-            let after = b.get(m.end()).copied();
-            !before.is_some_and(edge) && !after.is_some_and(edge)
-        })
-        .map(|m| (m.start(), m.end()))
-        .collect()
+    let mut spans = vec![];
+    let mut from = 0;
+    while let Some(m) = MAC.find_at(s, from) {
+        let before = m.start().checked_sub(1).map(|i| b[i]);
+        let after = b.get(m.end()).copied();
+        // In `Pad_AA_BB_…` the address starts one pair later than the first match.
+        let later = before.is_some_and(|c| c.is_ascii_alphanumeric())
+            && MAC
+                .find_at(s, m.start() + 3)
+                .is_some_and(|n| n.start() == m.start() + 3);
+        if later || before.is_some_and(edge) || after.is_some_and(edge) {
+            from = m.start() + 1;
+        } else {
+            spans.push((m.start(), m.end()));
+            from = m.end();
+        }
+    }
+    spans
 }
 
 /// Whether a MAC-like match is in the documentation range `00:00:5E:00:53:xx` (any separator).
@@ -112,6 +192,8 @@ pub struct Redactor {
     seen: Arc<Mutex<HashMap<String, u8>>>,
     /// Serials seen so far, numbered the same way.
     serials: Arc<Mutex<HashMap<String, u32>>>,
+    /// Serials to replace wherever they stand, the longest first.
+    known: Arc<Mutex<Vec<String>>>,
 }
 
 fn word(s: &str) -> Option<Regex> {
@@ -119,20 +201,15 @@ fn word(s: &str) -> Option<Regex> {
     (s.len() >= 2).then(|| Regex::new(&format!(r"\b{}\b", regex::escape(s))).expect("regex"))
 }
 
-fn short_hash(s: &str) -> String {
-    let d = Sha256::digest(s.to_ascii_lowercase().as_bytes());
-    d.iter().take(4).map(|b| format!("{b:02x}")).collect()
-}
-
 /// The rules, one line each, for the manifest.
 pub const RULES: &[&str] = &[
     "MAC and Bluetooth addresses replaced by documentation addresses (00:00:5E:00:53:xx), numbered per capture",
     "IPv4 (except loopback) and IPv6 addresses replaced",
     "host name and user name of the capturing machine replaced",
-    "JSON values under keys containing 'serial' hashed; machine and session ids removed",
+    "JSON values under keys containing 'serial' numbered per capture; machine and session ids removed",
     "Bluetooth device names and aliases replaced",
-    "udev ID_SERIAL values and evdev uniq strings replaced by redacted-serial-N, numbered per capture",
-    "DMI data, power-supply model and serial strings and USB serial attributes are never collected",
+    "serials in udev values, in names made from them (/dev/input/by-id), in uniq strings and in battery names replaced by redacted-serial-N, numbered per capture; maker and product stay",
+    "DMI data, power-supply model and serial strings and USB serial attributes are never stored; serials are read only to find them elsewhere",
 ];
 
 impl Redactor {
@@ -225,15 +302,82 @@ impl Redactor {
     /// one capture. An empty value stays empty; an already redacted one is kept.
     pub fn serial(&self, v: &str) -> String {
         let v = v.trim();
-        if v.is_empty() || (self.keep_pseudo && v.starts_with("redacted-serial-")) {
+        if v.is_empty() || v.starts_with("redacted-serial-") {
             return v.to_string();
         }
         let mut seen = self.serials.lock().unwrap_or_else(|e| e.into_inner());
         let next = seen.len() as u32 + 1;
         format!(
             "redacted-serial-{}",
-            *seen.entry(v.to_string()).or_insert(next)
+            *seen.entry(in_names(v)).or_insert(next)
         )
+    }
+
+    /// Remembers a serial that this machine's devices have, to replace it wherever it stands. Not one that
+    /// could be any other text (short, without a digit, one digit repeated), nor a root hub's, which is its
+    /// PCI address; those are still replaced under the keys that hold serials. Addresses have their own rule.
+    pub fn learn(&self, v: &str) {
+        let v = v.trim();
+        let first = v.chars().next();
+        if v.len() <= 4
+            || !v.bytes().any(|b| b.is_ascii_digit())
+            || v.chars().all(|c| Some(c) == first)
+            || PCI.is_match(v)
+            || mac_spans(v) == [(0, v.len())]
+        {
+            return;
+        }
+        let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        for form in [v.to_string(), in_names(v)] {
+            if !known.contains(&form) {
+                known.push(form);
+            }
+        }
+        known.sort_by_key(|k| std::cmp::Reverse(k.len()));
+    }
+
+    /// Replaces the serials in names: the one udev's `ID_SERIAL` ends with, there and in the links made
+    /// from it, however short it is; then every learned one.
+    fn names(&self, s: &str) -> String {
+        let mut out = s.to_string();
+        for key in ["ID_SERIAL", "ID_USB_SERIAL"] {
+            let (Some(full), Some(short)) = (value(s, key), value(s, &format!("{key}_SHORT")))
+            else {
+                continue;
+            };
+            let named = full.strip_suffix(short).filter(|p| p.ends_with('_'));
+            if let Some(named) = named
+                && !may_stay("", "ID_SERIAL_SHORT", short)
+                && mac_spans(short) != [(0, short.len())]
+            {
+                out = replace_whole(&out, full, &format!("{named}{}", self.serial(short)));
+            }
+        }
+        let known = self.known.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for k in known {
+            if out.contains(&k) {
+                out = replace_whole(&out, &k, &self.serial(&k));
+            }
+        }
+        out
+    }
+
+    /// What a finished text still holds that must not leave this machine: the kinds, never the things.
+    pub fn left(&self, text: &str) -> Vec<String> {
+        let mut kinds: Vec<String> = leaks(text)
+            .iter()
+            .map(|l| {
+                l.rsplit_once(' ')
+                    .map_or("something", |(k, _)| k)
+                    .to_string()
+            })
+            .collect();
+        if self.names(text) != text {
+            kinds.push("serial".into());
+        }
+        kinds.sort();
+        kinds.dedup();
+        kinds
     }
 
     /// Redacts the contents of a sysfs `uniq` file (a serial or a Bluetooth address).
@@ -252,12 +396,13 @@ impl Redactor {
 
     /// Redacts free text.
     pub fn text(&self, s: &str) -> String {
-        let mut out = self.macs(s);
+        let mut out = self.macs(&self.names(s));
+        let src = out;
         out = SERIAL_KEY
-            .replace_all(&out, |c: &regex::Captures<'_>| {
+            .replace_all(&src, |c: &regex::Captures<'_>| {
                 let v = &c[3];
                 // A Bluetooth address in UNIQ= was already replaced by the MAC rule.
-                if is_doc_mac(v) {
+                if may_stay(&src, &c[1], v) {
                     return c[0].to_string();
                 }
                 format!("{}={}{}", &c[1], &c[2], self.serial(v))
@@ -324,7 +469,7 @@ impl Redactor {
         if kl.contains("serial")
             && let Json::String(s) = val
         {
-            *s = format!("redacted-serial-{}", short_hash(s));
+            *s = self.serial(s);
             return;
         }
         if kl.contains("machine-id")
@@ -375,12 +520,23 @@ pub fn uniq_is_redacted(s: &str) -> bool {
 
 /// Patterns that must never appear in a redacted capture. Returns the offending matches.
 pub fn leaks(text: &str) -> Vec<String> {
-    let serials = SERIAL_KEY.captures_iter(text).filter_map(|c| {
-        let v = c[3].trim();
-        (!v.is_empty() && !v.starts_with("redacted-serial-") && !is_doc_mac(v))
-            .then(|| format!("serial {}=…", &c[1]))
-    });
+    let serials = SERIAL_KEY
+        .captures_iter(text)
+        .filter_map(|c| (!may_stay(text, &c[1], &c[3])).then(|| format!("serial {}=…", &c[1])));
     let mut out: Vec<String> = serials.collect();
+    // The links of a device with a serial are made from its name, so they must hold the placeholder too.
+    let short = value(text, "ID_SERIAL_SHORT").filter(|s| !s.is_empty() && *s != "noserial");
+    if short.is_some() {
+        let links = text.lines().filter(|l| l.contains("/by-id/"));
+        out.extend(
+            links
+                .filter(|l| {
+                    !l.contains("redacted-serial-")
+                        && !mac_spans(l).iter().any(|(a, z)| is_doc_mac(&l[*a..*z]))
+                })
+                .map(|_| "serial by-id/…".to_string()),
+        );
+    }
     out.extend(
         mac_spans(text)
             .into_iter()
@@ -441,6 +597,18 @@ mod tests {
         assert!(!s.contains("AA_BB_CC"), "{s}");
         assert!(leaks(&s).is_empty());
         assert_eq!(leaks("path dev_AA_BB_CC_00_00_01").len(), 1);
+        // After a word that ends in hex digits.
+        for sep in [":", "_", "-"] {
+            let name = format!(
+                "Vendor_Pad_{}-event",
+                ["AA", "BB", "CC", "00", "00", "01"].join(sep)
+            );
+            assert_eq!(leaks(&name).len(), 1, "{name}");
+            let masked = Redactor::default().text(&name);
+            let doc = ["00", "00", "5E", "00", "53", "00"].join(sep);
+            assert_eq!(masked, format!("Vendor_Pad_{doc}-event"));
+            assert!(leaks(&masked).is_empty(), "{masked}");
+        }
         // Not an address: part of a longer hex/colon run.
         assert!(leaks("aa:bb:cc:00:00:01:77").is_empty());
     }
@@ -505,7 +673,7 @@ mod tests {
         r.json(&mut v);
         let s = v.to_string();
         assert!(!s.contains("ABC123"));
-        assert!(s.contains("redacted-serial-"));
+        assert!(s.contains("redacted-serial-1"));
         assert!(!s.contains("Alex"));
         assert!(s.contains("alsa_card.pci"));
         assert!(leaks(&s).is_empty());
@@ -538,11 +706,73 @@ mod tests {
         let r = Redactor::default();
         let t = r.text("E:ID_SERIAL=Vendor_Pad_0123ABCD\nE:ID_SERIAL_SHORT=0123ABCD\nE:ID_SERIAL=Vendor_Pad_0123ABCD\nU: Uniq=\nUNIQ=\"0123ABCD\"\n");
         assert!(!t.contains("0123ABCD"), "{t}");
-        assert!(t.contains("E:ID_SERIAL=redacted-serial-1\nE:ID_SERIAL_SHORT=redacted-serial-2\nE:ID_SERIAL=redacted-serial-1"), "{t}");
+        assert!(t.contains("E:ID_SERIAL=Vendor_Pad_redacted-serial-1\nE:ID_SERIAL_SHORT=redacted-serial-1\nE:ID_SERIAL=Vendor_Pad_redacted-serial-1"), "{t}");
         assert!(t.contains("U: Uniq=\n"), "{t}");
-        assert!(t.contains("UNIQ=\"redacted-serial-2\""), "{t}");
+        assert!(t.contains("UNIQ=\"redacted-serial-1\""), "{t}");
         assert!(leaks(&t).is_empty(), "{:?}", leaks(&t));
         assert_eq!(leaks("E:ID_SERIAL=abc").len(), 1);
+    }
+
+    #[test]
+    fn serials_in_names() {
+        let entry = |serial: &str| {
+            format!(
+                "S:input/by-id/usb-Vendor_Pad_{serial}-event-joystick\nE:ID_VENDOR=Vendor\nE:ID_MODEL=Pad\nE:ID_SERIAL=Vendor_Pad_{serial}\nE:ID_SERIAL_SHORT={serial}\n"
+            )
+        };
+        // However short it is: the link is made from the name next to it.
+        for serial in ["0123ABCD", "7", "28754-0000:00:02.1:00.0-1"] {
+            let raw = entry(serial);
+            assert!(leaks(&raw).iter().any(|l| l.contains("by-id")), "{raw}");
+            let r = Redactor::default();
+            let t = r.text(&raw);
+            assert_eq!(t, entry("redacted-serial-1"));
+            assert!(r.left(&t).is_empty(), "{:?}", r.left(&t));
+            // Masked twice is masked once.
+            assert_eq!(Redactor::for_redacted_fixture().text(&t), t);
+        }
+        // A serial that is an address: the address rule, in the link as well.
+        let t = Redactor::default().text(&entry("AA:BB:CC:00:00:01"));
+        assert_eq!(t, entry("00:00:5E:00:53:00"));
+        assert!(leaks(&t).is_empty(), "{:?}", leaks(&t));
+        // Without a serial the name is maker and product, and stays.
+        let none = "S:input/by-id/usb-Vendor_Pad-event-joystick\nE:ID_VENDOR=Vendor\nE:ID_MODEL=Pad\nE:ID_SERIAL=Vendor_Pad\n";
+        assert_eq!(Redactor::default().text(none), none);
+        assert!(leaks(none).is_empty());
+        assert_eq!(
+            Redactor::default().text("E:ID_SERIAL=noserial"),
+            "E:ID_SERIAL=noserial"
+        );
+    }
+
+    #[test]
+    fn learned_serials_are_replaced_wherever_they_stand() {
+        let r = Redactor::default();
+        r.learn("FXA 91-23\n");
+        assert_eq!(
+            r.text("steam-controller-FXA_91-23-battery HID_UNIQ=FXA 91-23"),
+            "steam-controller-redacted-serial-1-battery HID_UNIQ=redacted-serial-1"
+        );
+        assert_eq!(r.uniq("FXA 91-23\n"), "redacted-serial-1\n");
+        // Part of something longer is something else.
+        assert_eq!(r.text("XFXA_91-234"), "XFXA_91-234");
+        assert_eq!(r.left("a FXA_91-23 b"), ["serial"]);
+        // Never learned: what could be other text, and a root hub's PCI address.
+        for v in [
+            "1",
+            "0000",
+            "00000000",
+            "Controller",
+            "0000:02:00.0",
+            "AA:BB:CC:00:00:01",
+        ] {
+            r.learn(v);
+        }
+        let path = "devices/pci0000:00/0000:02:00.0/usb1/1-1 Controller 00000000";
+        assert_eq!(r.text(path), path);
+        // Batteries name a serial under a key of their own.
+        assert_eq!(leaks("POWER_SUPPLY_SERIAL_NUMBER=ab-1").len(), 1);
+        assert_eq!(leaks("HID_UNIQ=ab-1").len(), 1);
     }
 
     #[test]

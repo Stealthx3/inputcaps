@@ -9,8 +9,8 @@ reach it. As on Linux it only looks: it opens no device, sends nothing to one an
 ## Who should update
 
 - **You make an app for Windows:** this is the first version for you.
-- **You use InputCaps on Linux:** nothing changes in which devices are found or how they are described.
-  You can update when it suits you.
+- **You use InputCaps on Linux:** nothing changes in which devices are found or how they are described. Update
+  before you send anyone a capture: earlier ones can hold a device's serial number (below).
 
 ## Windows
 
@@ -49,6 +49,10 @@ The options and their defaults are in `docs/consumers.md`.
 
 `inputcaps explain` now says "not known" instead of "no" when it couldn't find out whether input reaches an
 app, for example after a timeout. The snapshots themselves already told the two apart.
+
+**Captures made with 1.1.1 or earlier can hold the serial number of a USB controller, keyboard or mouse**, inside
+names that Linux builds from it. 1.2 replaces it there too, and `inputcaps import` refuses an earlier capture that
+holds one. If you attached such a capture to a public report, you may want to replace it.
 
 ## Known limits on Windows
 

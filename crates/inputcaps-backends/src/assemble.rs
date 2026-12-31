@@ -461,14 +461,11 @@ pub(crate) fn devices(
             },
             uniq: d.uniq.as_ref().map(|u| {
                 let mac = u.len() == 17 && u.chars().filter(|c| *c == ':').count() == 5;
-                Sensitive::new(
-                    if mac {
-                        SensitiveKind::BluetoothAddress
-                    } else {
-                        SensitiveKind::Serial
-                    },
-                    u.clone(),
-                )
+                if mac {
+                    Sensitive::new(SensitiveKind::BluetoothAddress, u.clone())
+                } else {
+                    crate::serial(u)
+                }
             }),
             sdl_guid: None,
         };
