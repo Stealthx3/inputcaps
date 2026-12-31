@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! The thin evdev layer: what an event node says about itself through read-only ioctls.
 //!
 //! Capability bits, ids, names and properties come from sysfs (see `crate::enumerate`), which needs

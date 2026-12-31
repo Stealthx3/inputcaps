@@ -13,16 +13,17 @@ IceCaps, the combined library. Linux 1.0 first; Windows as 1.1.
 
 ## Settled (do not reopen without the owner)
 
-- Rust core with a cbindgen C header; MIT OR Apache-2.0 throughout. Files copied from AudioCaps
-  were relicensed `MIT OR Apache-2.0` by their copyright holder (owner, 18 Dec, sitting-queue row
-  42) and keep their provenance line plus the relicensing note; `gate.sh` checks both.
+- Rust core with a cbindgen C header; LGPL-2.1-or-later throughout, like AudioCaps and DisplayCaps
+  (owner, 30 Dec 2026). Files copied from AudioCaps keep their provenance line naming source and
+  commit; `gate.sh` checks it and the SPDX header.
 - Its own thin evdev layer plus an SDL mapping-database parser. No libevdev or SDL linked.
 - Distinct names so the three libraries load in one process: C prefix `inc_`, `libinputcaps.so.1`,
   `inputcaps.h`, schema `inputcaps-snapshot-v1`, data paths `/usr/share/inputcaps/`, `/etc/inputcaps/`.
 - Code reuse: copied from AudioCaps `main` at 6f0fa63, kept here; no shared crate. **Never modify
   the AudioCaps or DisplayCaps repositories**; read them with `git show <ref>:<path>`.
 - No physical hardware: every device is simulated in the lab guest (`scripts/sim/simdev.py`).
-- Dependencies: permissive licences only (`deny.toml`); copyleft needs the owner.
+- Dependencies: the caps libraries' shared list in `deny.toml` (permissive licences plus
+  LGPL-2.1-or-later; anything else only as a named exception); other copyleft needs the owner.
 
 ## Principles
 

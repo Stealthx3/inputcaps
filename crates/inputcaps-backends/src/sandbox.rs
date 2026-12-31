@@ -1,5 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
-// Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // Copied from AudioCaps main (commit 6f0fa63) crates/audiocaps-backends/src/sandbox.rs;
 // the Flatpak devices and Snap plugs that input needs.
 //! Sandbox permissions: what a Flatpak or Snap app was granted, and which permissions it lacks,

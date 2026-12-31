@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Device depth (phase 3): what a device can really do beyond its nodes. The HID report descriptor
 //! summary, LEDs, battery, the controller mapping, the link's polling interval, keyboard facts, and
 //! the quirk entries that applied. Every part is read passively (sysfs and files); none writes to a

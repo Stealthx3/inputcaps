@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
-# Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Adapted from AudioCaps main (commit 6f0fa63) scripts/provision.sh, as DisplayCaps adapted it:
 # input build deps, the kernel modules for simulated devices, and their reference tools.
 # provision.sh — idempotent setup of the build guest (lab-inputcaps-main). Runs inside the guest only.
@@ -13,8 +12,9 @@ sudo apt-get install -y -qq build-essential pkg-config git curl strace jq python
 # Reference tools the gates compare against: evtest, libinput, ir-keytable and cec-ctl (v4l-utils),
 # lircd, and SDL 3 for the phase 3 mapping oracle (scripts/sim/sdl-oracle.c).
 sudo apt-get install -y -qq evtest libinput-tools v4l-utils ir-keytable lirc libsdl3-dev >/dev/null
-# Phase 6: the consumer examples gate (.NET via Mono, valgrind for the C ABI).
-sudo apt-get install -y -qq mono-mcs mono-runtime valgrind >/dev/null
+# Phase 6: the consumer examples gate (.NET via Mono, valgrind for the C ABI); binutils and podman
+# for the portable build (scripts/build-portable.sh), as in DisplayCaps.
+sudo apt-get install -y -qq mono-mcs mono-runtime valgrind binutils podman >/dev/null
 # The base image boots Debian's cloud kernel, which has uhid and uinput but not rc-loopback or
 # vivid. The generic kernel has all four; boot it (one reboot, then run this script again).
 if [[ "$(uname -r)" == *-cloud-* ]]; then

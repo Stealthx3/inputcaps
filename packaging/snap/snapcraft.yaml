@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # InputCaps permission template for strict snaps. Copy the plugs your app needs. InputCaps never
 # fails without one: it reports what the confinement hides as `unknown` (reason `not_granted`),
 # lists the hidden devices, and names the missing plug with its `snap connect` fix

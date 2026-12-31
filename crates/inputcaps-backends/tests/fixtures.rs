@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! The committed lab fixtures replay: environment, enumeration, grouping, classes, nodes and what
 //! the event nodes said; nothing outside the scope is reported.
 

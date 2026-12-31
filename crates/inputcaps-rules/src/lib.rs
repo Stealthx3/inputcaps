@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! InputCaps declarative data and analysis.
 //!
 //! - [`facts`] and [`engine`]: declarative rule packs over facts derived from a snapshot; each rule

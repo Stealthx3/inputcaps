@@ -72,8 +72,8 @@ Phases 1–2 (scaffold, enumeration):
 ## Status
 
 Development, Linux first: phase 2 (enumeration) done, awaiting its gate. The roadmap is
-[`docs/PLAN.md`](docs/PLAN.md). Windows is under way for 1.1: the tool runs there and lists what each
-Windows input API reports ([`docs/WINDOWS.md`](docs/WINDOWS.md)).
+[`docs/PLAN.md`](docs/PLAN.md). Windows follows as 1.2 and is under way: the tool runs there and lists
+what each Windows input API reports ([`docs/WINDOWS.md`](docs/WINDOWS.md)).
 
 ## Building
 
@@ -97,6 +97,5 @@ scripts/lab.sh run 'bash scripts/gate.sh'
 
 ## License
 
-MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
-Files copied from AudioCaps (LGPL-2.1-or-later there) are relicensed MIT OR Apache-2.0 for InputCaps by
-AudioCaps' copyright holder; each names its source. See [NOTICE](NOTICE).
+LGPL-2.1-or-later, like AudioCaps and DisplayCaps. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Files
+copied from AudioCaps name their source and commit.

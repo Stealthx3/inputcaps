@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! One scoped probe: read what the scope asks for and assemble a [`Snapshot`].
 //!
 //! The environment layer, then enumeration (sysfs and the udev database), then the evdev layer

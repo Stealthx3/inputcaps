@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Stick drift (phase 5.3), an opt-in (`ProbeOptions::drift_sample`): each pad's stick axes at
 //! rest against the deadzone the driver declares. The rest position is the kernel's last value
 //! (`EVIOCGABS`); with a non-zero sample length it is the mean of the axis' events over that time,

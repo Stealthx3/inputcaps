@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """compare_depth.py — the phase 3 gate's comparison (PLAN 3.7), in the lab guest.
 
     compare_depth.py SNAPSHOT.json ORACLE.txt GATE_DB.txt [--expect-fallback VID:PID]

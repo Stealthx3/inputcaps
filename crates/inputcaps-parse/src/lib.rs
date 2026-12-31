@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! InputCaps parsers: pure functions over bytes and text. No I/O, so every parser can be fuzzed
 //! directly (see `fuzz/`).
 //!

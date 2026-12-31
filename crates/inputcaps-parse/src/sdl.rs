@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! SDL game controller mapping database: the text format, SDL's joystick GUID and SDL's lookup.
 //!
 //! InputCaps does not link SDL; this module reproduces what SDL 3 (`SDL_gamepad.c`,

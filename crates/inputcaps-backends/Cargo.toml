@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 [package]
 name = "inputcaps-backends"
 description = "InputCaps system access: fixtures, runtime, environment, sandbox, readers"

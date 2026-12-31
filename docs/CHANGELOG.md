@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+Refinement release: Linux. Snapshot schema 1.1.0. Release notes in `docs/release-notes-1.1.md`.
+
+### Licence
+
+- InputCaps is now LGPL-2.1-or-later, like AudioCaps and DisplayCaps (was MIT OR Apache-2.0).
+  `LICENSE` replaces `LICENSE-MIT` and `LICENSE-APACHE`; `deny.toml` takes the caps libraries'
+  shared licence list, with Apache-2.0-only crates allowed by named exception only.
+
+### Release path
+
+- DisplayCaps' five release scripts, adapted for InputCaps (C-09): `scripts/build-portable.sh`
+  (Ubuntu 24.04 container build), `package-release.sh` (tarball checked unpacked), `fuzz.sh`,
+  `check-passive.sh` and `scan-history.sh`. CI on GitHub runs format, clippy, tests and the header
+  check. `gate.sh` checks the provenance line of files from DisplayCaps as well as AudioCaps.
+
 ### Added
 
 - Windows, first step ([docs/WINDOWS.md](WINDOWS.md)): the core, the `inputcaps` tool and

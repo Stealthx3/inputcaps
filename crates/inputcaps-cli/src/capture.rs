@@ -1,5 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
-// Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // Copied from AudioCaps main (commit 6f0fa63) crates/audiocaps-cli/src/capture.rs;
 // collects input devices (sysfs input, hidraw, power_supply, leds, rc, the udev database) instead of sound.
 //! `inputcaps capture`: saves the files that InputCaps reads into a redacted tarball. Read-only and

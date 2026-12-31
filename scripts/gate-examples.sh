@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
-# Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Adapted from AudioCaps main (commit 6f0fa63) scripts/gate-examples.sh; InputCaps' functions, a live
 # hotplug watch instead of fixture watches.
 # Phase 6 gate, the consumer half: the examples (C, C++, Python, .NET) build against the generated

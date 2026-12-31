@@ -1,13 +1,24 @@
 InputCaps
 Copyright (C) 2026 Stealthx3
 
-InputCaps is licensed under the MIT License or the Apache License 2.0, at your
-option (LICENSE-MIT, LICENSE-APACHE).
+This library is free software; you can redistribute it and/or modify it under
+the terms of the GNU Lesser General Public License as published by the Free
+Software Foundation; either version 2.1 of the License, or (at your option) any
+later version.
 
-Files copied from AudioCaps (licensed there under the GNU Lesser General
-Public License 2.1 or later) are relicensed MIT OR Apache-2.0 for InputCaps by
-AudioCaps' copyright holder. Each such file names its AudioCaps source and
-commit and notes the relicensing.
+This library is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
+
+You should have received a copy of the GNU Lesser General Public License along
+with this library (see the LICENSE file); if not, see <https://www.gnu.org/licenses/>.
+
+Portions of this library are copied from AudioCaps
+(https://github.com/Stealthx3/audiocaps), Copyright (C) 2026 Stealthx3,
+licensed LGPL-2.1-or-later. Each copied file names its AudioCaps source path
+and commit in a header comment.
+
+SPDX-License-Identifier: LGPL-2.1-or-later
 
 crates/inputcaps-backends/data/sdl3-builtin-linux.txt is SDL 3's built-in gamepad
 mapping database (Linux entries), bundled as data:

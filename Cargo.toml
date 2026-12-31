@@ -1,16 +1,16 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 [workspace]
 resolver = "3"
 members = ["crates/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.99"
-# InputCaps is MIT OR Apache-2.0, the files copied from AudioCaps included: AudioCaps' copyright
-# holder relicensed them here (owner, 18 Dec; sitting-queue row 42). Each names its AudioCaps source.
-license = "MIT OR Apache-2.0"
+# InputCaps is LGPL-2.1-or-later, like AudioCaps and DisplayCaps (owner, 30 Dec 2026). Files copied
+# from AudioCaps name their source and commit.
+license = "LGPL-2.1-or-later"
 repository = "https://github.com/Stealthx3/inputcaps"
 publish = false
 

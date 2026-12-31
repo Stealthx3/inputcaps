@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """InputCaps from Python with ctypes (no binding package; bundle libinputcaps.so.1 with the app).
 
 Output is identical to examples/c. Run:

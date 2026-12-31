@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """compare_diag.py — checks a snapshot's findings and shadow links against a lab scenario (phase 5 gate).
 
 Devices are named by vendor:product (lowercase hex), so the check doesn't depend on node numbers.

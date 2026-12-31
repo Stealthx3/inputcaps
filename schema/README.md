@@ -1,5 +1,4 @@
-<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
-<!-- Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later. -->
+<!-- SPDX-License-Identifier: LGPL-2.1-or-later -->
 <!-- Copied from AudioCaps main (commit 6f0fa63) schema/README.md; adapted to InputCaps. -->
 # InputCaps JSON schema
 
@@ -10,7 +9,9 @@ drift from the code. Print it with `inputcaps schema`.
 ## Versioning
 
 - The file name carries the **major** version; `x-inputcaps-schema-version` and each snapshot's
-  `schema_version` carry the full version (`1.0.0`).
+  `schema_version` carry the full version (`1.1.0`; 1.1.0 added `library_version`, the unknown reason
+  `internal` and the finding code `SANDBOX_PERMISSION_MISSING`, and made the CEC physical address a
+  number: 1.0.0 was never published, so that one change of type stays within v1).
 - The schema is a draft until InputCaps 1.0. From 1.0, changes within v1 are **additive only**: new
   optional fields, new enum variants, new finding codes. Consumers must ignore unknown fields and treat
   unknown enum values as "other".

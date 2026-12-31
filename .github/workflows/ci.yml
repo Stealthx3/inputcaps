@@ -1,38 +1,46 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
-# Checks for pull requests and main. Linux: format, clippy and every test that needs no device.
-# Windows: the same without the captured Linux fixtures, then the package and its own checks. The
-# full quality bar (cargo-deny, fuzz targets, simulated devices, sandboxes) stays in the lab
-# (scripts/gate*.sh, docs/LAB.md).
-name: CI
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Adapted from DisplayCaps main (commit c3c7bac) .github/workflows/ci.yml: no system libraries (InputCaps
+# links only glibc on Linux), --locked so the lock file is what CI builds, and InputCaps' Windows steps.
+# Rust checks for pull requests and main: formatting, clippy with warnings as errors, and the
+# workspace tests (fixtures only: the runners have no input devices to simulate). The full
+# quality bar (cargo-deny, fuzz targets, passive checks, simulated devices) runs in the lab with
+# scripts/gate.sh; see docs/LAB.md.
+name: Rust
 on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  group: rust-${{ github.ref }}
   cancel-in-progress: true
-env:
-  CARGO_TERM_COLOR: never
 jobs:
-  linux:
-    name: Linux
-    runs-on: ubuntu-24.04
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Toolchain (rust-toolchain.toml)
+      - name: Toolchain (from rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace
+      - name: C header is current
+        run: bash scripts/gen-header.sh --check
   windows:
-    name: Windows
+    name: Windows (MSVC)
     runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
     steps:
-      # The fixtures hold Linux paths with ':', which Windows can't create: Git may index them, but
-      # they stay out of the working tree. The tests that read them run on Linux.
+      # The lab captures hold sysfs paths with ':', which can't exist on Windows, so they're left out
+      # of the checkout; the job above replays them. protectNTFS off: Git then reads those paths into
+      # the index instead of refusing the tree.
       - run: git config --global core.protectNTFS false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -40,14 +48,21 @@ jobs:
           sparse-checkout: |
             /*
             !*:*
-      - name: Toolchain (rust-toolchain.toml)
-        shell: bash
+      - name: Toolchain (from rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p inputcaps-cli -p inputcaps-ffi
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows.ps1
-      - uses: actions/upload-artifact@v4
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Release build
+        run: cargo build --release --locked -p inputcaps-cli -p inputcaps-ffi
+      # The zip, checked: no Visual C++ runtime needed and the CLI alone from Command Prompt and
+      # PowerShell.
+      - name: Package
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: inputcaps-windows-x86_64-dev
           path: |

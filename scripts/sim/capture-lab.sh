@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # capture-lab.sh — the lab guest's committed fixtures (PLAN 1.6, 2.6). Runs inside the guest only.
 # Usage: scripts/lab.sh run 'bash scripts/sim/capture-lab.sh'
 #   lab-base  the guest with no simulated device (QEMU's own keyboard, tablet and mouse; rc-loopback; vivid)

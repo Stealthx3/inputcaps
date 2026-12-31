@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # gate-enum.sh — the phase 2 gate (PLAN 2.6). Runs inside the guest only:
 #   scripts/lab.sh run 'bash scripts/gate-enum.sh'
 # With every simulated device plugged in, compares a live probe with /proc/bus/input/devices,
