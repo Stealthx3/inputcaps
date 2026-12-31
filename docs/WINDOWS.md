@@ -94,7 +94,8 @@ through a real runtime proves it, and that is on the hardware list.
 
 ## What doesn't work yet
 
-- Findings on Windows (the W2 checks below) and `explain`.
+- A finding for Steam Input (the W2 checks below).
+- `explain` hasn't been tried on Windows yet.
 - `capture`, and `import` of a Linux capture (its symbolic links and `:` file names don't fit Windows).
 - Remappers, LIRC and CEC layers. Windows has no LIRC and no CEC interface of its own.
 
@@ -108,7 +109,7 @@ through a real runtime proves it, and that is on the hardware list.
    paths. Done: Raw Input's devices (part 1) and the paths per API (part 2).
 3. ~~Hotplug~~ Done: `WM_DEVICECHANGE` on a hidden window, as DisplayCaps does (instead of
    `CM_Register_Notification`, which would need an interface class per device kind).
-4. HID report descriptors, driver names, battery and link, as on Linux where Windows says so.
+4. ~~HID report descriptors, driver names, battery and link, as on Linux where Windows says so.~~ Done.
 5. GameInput's device list, only when an app has brought the runtime: written, not yet proven with a
    real runtime of version 3 or later.
 
@@ -121,8 +122,7 @@ through a real runtime proves it, and that is on the hardware list.
 - **Double input.** An `IG_` interface read through Raw Input and XInput gives everything twice.
 - **Background input.** No finding: whether a pad's input arrives while another app is in front depends
   on the API and on how the app uses it, which InputCaps can't see, so a finding would show on every
-  pad or on none. What is documented per API is in [consumers.md](consumers.md), and what isn't is to
-  be measured.
+  pad or on none. What is documented or measured per API is in [consumers.md](consumers.md).
 
 ### W3 Simulation and packaging
 - Simulated pads in the Windows 11 dev guest. Lead option: real USB HID gadgets from icesuite-lab's device
@@ -155,6 +155,7 @@ through a real runtime proves it, and that is on the hardware list.
 | Every system | The facts' types, id parsing, address masking, sightings, the Windows environment |
 | GitHub's Windows runner (MSVC) | clippy, the tests that need no Linux fixture, each source answering on its own, then the package: imports, the exe alone from both shells, the DLL through its C interface. The runner has a signed-in desktop: its run of 31 Dec 2026 was the first live Raw Input reading (2 devices), with XInput and Windows.Gaming.Input read too. A live probe there lists its devices: Hyper-V's synthetic keyboard and mouse as two devices on VMBus (transport `other: vmbus`), with no findings |
 | The Windows 11 lab guest (MSVC, over SSH) | The same checks. An SSH login runs in session 0, where Raw Input lists no devices, so there it says `unavailable`; XInput, Windows.Gaming.Input and the GameInput check answer |
-| Not yet | A real or simulated controller on Windows. The runner has none, so nothing here shows that a pad is described correctly |
+| The same guest's signed-in desktop | Two simulated USB pads: devices, driver, HID summary, paths, replugging under a watch ([RELEASE.md](RELEASE.md)) |
+| Not yet | A real controller on Windows |
 
 The Linux fixtures hold paths with `:`, so their tests run on Linux only.

@@ -1,8 +1,10 @@
 <!-- SPDX-License-Identifier: LGPL-2.1-or-later -->
 # Release 1.2.0 (Linux and Windows): the gate
 
-Status, 31 December 2026: **not ready.** Windows phases 7.1 to 7.5 are merged (the tool, the facts,
-devices in snapshots with their paths per API, the watch); 7.6 to 7.9 remain. Nothing for 1.2 is
+Status, 31 December 2026: **not ready.** 7.1 to 7.6 are merged, and 7.7 except Steam Input,
+which needs the owner's hardware. Left are 7.8 (capture and the examples on Windows) and 7.9 (the comparison
+with Windows' own tools, the release notes). The short version for the owner is
+[WINDOWS-GATE.md](WINDOWS-GATE.md). Nothing for 1.2 is
 tagged or released. The tag and the release are the owner's, through the coordinating session.
 
 Previous releases (Linux):
@@ -30,9 +32,9 @@ Where each piece can be proved:
 
 - **Runner**: GitHub's Windows runner, in CI on every push. It has a signed-in desktop (so Raw
   Input lists devices) but only Hyper-V's synthetic keyboard and mouse, no controller.
-- **Windows guest**: the Windows 11 lab guest, through the shared slot. Today only over SSH, in
-  session 0, where Raw Input lists nothing and broadcasts don't arrive; with a signed-in desktop
-  (the auto sign-in is waiting for the owner in DisplayCaps' session) it can host simulated pads.
+- **Windows guest**: the Windows 11 lab guest, through the shared slot, with a signed-in
+  desktop since 31 Dec 2026 (`win desktop` in icesuite-lab). SSH alone is session 0, where Raw Input lists
+  nothing and broadcasts don't arrive. Simulated USB pads reach it over usbredir.
 - **Linux guest**: `lab-inputcaps-main`, through the shared slot: the Linux gates, and the
   Windows-target type check (`clippy --target x86_64-pc-windows-msvc`).
 - **Owner's hardware**: real controllers on a real PC (`testing/HARDWARE-CHECKS.md` in the
@@ -48,8 +50,8 @@ Where each piece can be proved:
 | **7.7 Double input** (written) | An `IG_` unit read through Raw Input and XInput: the finding `SEVERAL_INPUT_APIS` | Rule and end-to-end tests on made-up facts; that Windows offers such a pad both ways is from Microsoft's page [DirectInput and XUSB Devices](https://learn.microsoft.com/windows/win32/xinput/directinput-and-xusb-devices), not seen here | A simulated XInput pad | An Xbox pad |
 | **7.7 Four-controller ceiling** (written) | More Xbox-style units than XInput's four slots: the finding `XINPUT_SLOTS_EXCEEDED`. The four are from [Microsoft's XInput guide](https://learn.microsoft.com/windows/win32/xinput/getting-started-with-xinput). Several pads behind one Xbox 360 receiver count as one, so there it stays silent | Rule and end-to-end tests on made-up facts; untested on hardware | Five simulated pads | Five pads |
 | **7.7 Steam Input** | How Steam's virtual pad and the hidden real one look in each API, without looking into Steam's process | — | — (decided: owner's hardware only) | A pad with Steam's Big Picture running |
-| **7.7 Background input** (table written) | No finding, as it depends on the app: a table per API in `docs/consumers.md` | — | XInput and Windows.Gaming.Input to be measured with a small test program and the USB pad, on the signed-in desktop | XInput, if the generic USB pad can't show it |
-| **7.8 Simulated pads** | Controllers the guest's Windows sees as real: USB HID gadgets from icesuite-lab's device guest over usbredir (decided; nothing installed in Windows) | — | Needs icesuite-lab's gadgets (a proposal to the coordinating session) | — |
+| **7.7 Background input** (table written) | No finding, as it depends on the app: a table per API in `docs/consumers.md` | — | Windows.Gaming.Input measured on 31 Dec: presses arrive. XInput doesn't list the USB pad | XInput, with `scripts/sim/focus-test.cpp` |
+| **7.8 Simulated pads** | Controllers the guest's Windows sees as real: USB HID gadgets from icesuite-lab's device guest over usbredir (decided; nothing installed in Windows) | — | Two USB pads done (`scripts/sim/usb-pad.sh`) | — |
 | **7.8 Capture on Windows** | `inputcaps capture` writes the facts and Plug and Play places as a fixture that replays on every OS, redacted as Linux captures are | Captures the runner | Captures the guest | One capture per hardware check |
 | **7.8 Examples on Windows** | The C example built with MSVC against the zip and run; Python with `ctypes`; .NET | All of it | — | — |
 | **7.9 Oracles** | Each simulated pad described as Windows' own tools describe it: `Get-PnpDevice` and its properties, the Game Controllers panel's list, XInput's slots | Hyper-V devices against `Get-PnpDevice` | Every simulated pad | Every hardware check |
@@ -82,14 +84,13 @@ Where each piece can be proved:
    would need the owner's account.
 4. **Signing** (coordinating session): unsigned, with the SmartScreen note, until the suite has a
    certificate.
-5. **The guest's auto sign-in**: chosen by the owner, to be typed in DisplayCaps' session; work here
-   doesn't wait for it.
+5. **The guest's auto sign-in**: chosen by the owner; in place since 31 Dec 2026.
 
 ## Release gate
 
 | Check | Where | Status |
 | --- | --- | --- |
-| Phase 7 tasks 7.1–7.9 met (`docs/PLAN.md`) | — | 5 of 9; 7.6 in part |
+| Phase 7 tasks 7.1–7.9 met (`docs/PLAN.md`) | — | 6 of 9; 7.7 and 7.8 in part |
 | `scripts/gate.sh` (fmt, clippy, tests, cargo-deny and the fuzz workspace's, fuzz build, SPDX and provenance) | Linux guest | passes on `main` |
 | `clippy --target x86_64-pc-windows-msvc --workspace --all-targets -D warnings` | Linux guest | passes on `main` |
 | CI: Linux job; Windows job (fmt, clippy, tests, both release builds, the checked zip, the live probe on the runner's desktop) | Runner | green on `main` |
@@ -98,7 +99,7 @@ Where each piece can be proved:
 | `scripts/package-release.sh` (Linux tarball) and `scripts/package-windows.ps1 -Release` (Windows zip) | Linux guest; runner | to run on the release commit |
 | The HID summary (7.6) read from a real HID collection, compared with the pad's known descriptor. **No version with Windows support is tagged before this** (coordinating session, 31 Dec) | Windows guest, a usbredir pad (7.7) | **passed** on 31 Dec 2026 at e1f39fa, Windows 11 build 26200 (results below). Run it again if the HID reader changes |
 | Windows oracles (7.9) for every simulated pad | Windows guest | not started |
-| Owner's hardware checks in `testing/HARDWARE-CHECKS.md` | Owner | three listed (a ViGEm pad, an Xbox 360 wireless receiver with two pads, a renamed Bluetooth pad) |
+| Owner's hardware checks in `testing/HARDWARE-CHECKS.md` | Owner | listed, none run yet; Steam Input and five Xbox pads still to be added |
 | PII scan of the tree and history; `scripts/scan-history.sh` | Host | clean |
 
 ## Steps to cut the release
