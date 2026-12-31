@@ -16,7 +16,7 @@
 
 use inputcaps_model::redact::stable_hash;
 use inputcaps_model::{
-    AppApi, Availability, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass, DeviceId,
+    AppApi, Availability, Battery, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass, DeviceId,
     DeviceIdentity, DeviceName, DriverInfo, FieldGroup, HidDescriptor, HidReport, HidReportKind,
     Hop, InputPath, LayerKind, LayerState, Origin, ProbeScope, Provenance, Sensitive,
     SensitiveKind, Source, Transport, UnknownReason, Value, VirtualVia,
@@ -27,7 +27,7 @@ use super::{
     software_enumerator,
 };
 
-/// What the controller APIs answered, when they were asked (only for the paths of a pad).
+/// What the controller APIs answered, when they were asked (only for a pad's paths and battery).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ControllerApis<'a> {
     /// XInput's slots.
@@ -46,6 +46,15 @@ pub fn wants_controller_apis(raw: &[RawDevice], scope: &ProbeScope) -> bool {
                 DeviceClass::Gamepad | DeviceClass::Joystick
             )
         })
+}
+
+/// Whether XInput is worth asking: a unit has an XInput interface, and its paths or its battery are
+/// in scope. XInput answers at once, so a battery alone doesn't wait for Windows.Gaming.Input.
+pub fn wants_xinput(raw: &[RawDevice], scope: &ProbeScope) -> bool {
+    wants_controller_apis(raw, scope)
+        || (scope.layers.includes(&LayerKind::Device)
+            && scope.fields.includes(&FieldGroup::Battery)
+            && raw.iter().any(|d| d.xinput_interface))
 }
 
 fn transport_label(t: Option<&Transport>) -> String {
@@ -381,6 +390,72 @@ fn hex(s: Option<&str>) -> Option<u16> {
     u16::from_str_radix(s?, 16).ok()
 }
 
+/// An Xbox-style unit's battery, from XInput. XInput names no ids, so a slot's battery is this
+/// unit's only when there is one such unit and one connected slot, and even then that is inferred.
+/// `None` when the slot has no battery (a wired pad), as on Linux.
+fn xinput_battery_of(
+    apis: &ControllerApis,
+    units: &[Unit],
+    provenance: Provenance,
+) -> Option<Value<Battery>> {
+    let facts = match apis.xinput? {
+        Answer::Read { facts } => facts,
+        Answer::Unavailable { detail } => {
+            return Some(Value::unknown(
+                UnknownReason::ReadError,
+                Some(detail.clone()),
+            ));
+        }
+    };
+    let xbox = units.iter().filter(|u| u.xinput).count();
+    let slots: Vec<_> = facts.slots.iter().filter(|s| s.connected).collect();
+    let slot = match (xbox, slots.as_slice()) {
+        (1, [slot]) => slot,
+        (_, []) => {
+            return Some(Value::unknown(
+                UnknownReason::NotExposed,
+                Some("no XInput slot is connected for this unit".to_string()),
+            ));
+        }
+        (u, s) => {
+            return Some(Value::unknown(
+                UnknownReason::NotExposed,
+                Some(format!(
+                    "{u} Xbox-style units and {} connected XInput slots: XInput names no ids, so \
+                     whose battery is whose can't be told",
+                    s.len()
+                )),
+            ));
+        }
+    };
+    let b = slot.controller.as_ref()?.battery.as_ref()?;
+    if b.kind == "wired" {
+        return None;
+    }
+    // The kernel's words, so a level means the same on both systems (and to the rules).
+    let level = match b.level.as_deref() {
+        Some("empty") => "Critical",
+        Some("low") => "Low",
+        Some("medium") => "Normal",
+        Some("full") => "Full",
+        _ => {
+            return Some(Value::unknown(
+                UnknownReason::NotExposed,
+                Some("XInput knows the pad has a battery, but not its level".to_string()),
+            ));
+        }
+    };
+    Some(Value::inferred(
+        Battery {
+            capacity_percent: None,
+            capacity_level: Some(level.to_string()),
+            status: None,
+            present: Some(true),
+        },
+        provenance,
+    ))
+}
+
 /// A unit's HID summary from its collections' capabilities, in Linux's terms. Windows gives one
 /// size per report kind, so with several report ids of one kind each gets that largest size and
 /// the summary is inferred; with one report per kind it is what the device declares.
@@ -705,7 +780,17 @@ pub fn devices(
             }),
             mapping: None,
             leds: None,
-            battery: None,
+            battery: (units[n].xinput
+                && layer(LayerKind::Device)
+                && field(FieldGroup::Battery))
+            .then(|| {
+                xinput_battery_of(
+                    apis,
+                    &units,
+                    prov(LayerKind::Device, "XInput", "XInputGetBatteryInformation"),
+                )
+            })
+            .flatten(),
             link: None,
             keyboard: None,
             ir: None,
@@ -1540,6 +1625,89 @@ mod tests {
                 (HidReportKind::Feature, 0x05)
             ]
         );
+    }
+
+    /// One slot connected, with this battery.
+    fn slot_with(kind: &str, level: Option<&str>) -> Answer<XInputFacts> {
+        let mut a = xinput(&[0]);
+        if let Answer::Read { facts } = &mut a {
+            facts.slots[0].controller = Some(crate::windows::XInputController {
+                battery: Some(crate::windows::XInputBattery {
+                    kind: kind.into(),
+                    level: level.map(String::from),
+                }),
+                ..Default::default()
+            });
+        }
+        a
+    }
+
+    fn pad_battery(raw: &[RawDevice], x: &Answer<XInputFacts>) -> Option<Value<Battery>> {
+        let apis = ControllerApis {
+            xinput: Some(x),
+            gaming_input: None,
+        };
+        let devs = devices(raw, &apis, &ProbeScope::everything(), 9);
+        by_class(&devs, DeviceClass::Gamepad)[0].battery.clone()
+    }
+
+    #[test]
+    fn a_lone_xbox_pad_gets_its_slots_battery_as_inferred() {
+        for (xinput_level, ours) in [
+            ("empty", "Critical"),
+            ("low", "Low"),
+            ("medium", "Normal"),
+            ("full", "Full"),
+        ] {
+            let b = pad_battery(&machine(), &slot_with("nimh", Some(xinput_level))).unwrap();
+            assert!(matches!(
+                b,
+                Value::Known {
+                    confidence: Confidence::Inferred,
+                    ..
+                }
+            ));
+            assert_eq!(b.known().unwrap().capacity_level.as_deref(), Some(ours));
+        }
+    }
+
+    #[test]
+    fn no_battery_is_none_and_no_level_is_unknown() {
+        assert!(pad_battery(&machine(), &slot_with("wired", None)).is_none());
+        assert!(pad_battery(&machine(), &xinput(&[0])).is_none());
+        let unknown = |x| pad_battery(&machine(), x).unwrap().known().is_none();
+        assert!(unknown(&slot_with("unknown", None)));
+        assert!(unknown(&xinput(&[])));
+        assert!(unknown(&Answer::Unavailable {
+            detail: "no XInput".into()
+        }));
+    }
+
+    #[test]
+    fn a_battery_is_never_guessed_between_two_pads() {
+        let x = slot_with("nimh", Some("low"));
+        let mut raw = machine();
+        let mut second = raw[0].clone();
+        second.pnp.as_mut().unwrap().container_id =
+            Some("99999999-8888-4777-8666-555555555555".into());
+        raw.push(second);
+        assert!(pad_battery(&raw, &x).unwrap().known().is_none());
+        // One pad, but a second slot that some other program's virtual pad could hold.
+        let mut two = x.clone();
+        if let Answer::Read { facts } = &mut two {
+            facts.slots[1].connected = true;
+        }
+        assert!(pad_battery(&machine(), &two).unwrap().known().is_none());
+    }
+
+    #[test]
+    fn a_battery_alone_asks_xinput_but_not_gaming_input() {
+        let mut scope = ProbeScope::everything();
+        scope.fields = inputcaps_model::Selection::Only(vec![FieldGroup::Battery]);
+        assert!(wants_xinput(&machine(), &scope));
+        assert!(!wants_controller_apis(&machine(), &scope));
+        scope.fields = inputcaps_model::Selection::Only(vec![FieldGroup::Identity]);
+        assert!(!wants_xinput(&machine(), &scope));
     }
 
     #[test]

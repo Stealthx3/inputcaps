@@ -143,14 +143,12 @@ pub(super) fn devices(
             },
         ),
         Ok(list) => {
-            use super::devices::{ControllerApis, devices, wants_controller_apis};
+            use super::devices::{ControllerApis, devices, wants_controller_apis, wants_xinput};
             let raw: Vec<RawDevice> = list.iter().map(raw_device).collect();
-            // The controller APIs only for a pad's paths: Windows.Gaming.Input takes up to 2 s.
-            let (x, g) = if wants_controller_apis(&raw, scope) {
-                (Some(xinput()), Some(gaming_input(gaming_wait)))
-            } else {
-                (None, None)
-            };
+            // Windows.Gaming.Input only for a pad's paths, as it takes up to 2 s; XInput for an
+            // Xbox-style pad's battery too.
+            let x = wants_xinput(&raw, scope).then(xinput);
+            let g = wants_controller_apis(&raw, scope).then(|| gaming_input(gaming_wait));
             let apis = ControllerApis {
                 xinput: x.as_ref(),
                 gaming_input: g.as_ref(),
