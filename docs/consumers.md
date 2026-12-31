@@ -87,6 +87,9 @@ if the system directory has none, and `GameInputRedist.dll` beside your executab
 beside your executable is never loaded. **Say `true` only if you control what lies beside your
 executable:** a tool that people run from a downloads folder would load whatever carries that name there.
 
+If several copies are loaded, InputCaps asks the one with the highest version that has the function it
+needs; one that is too old is passed over, and not tried again in that process.
+
 If your app loads GameInput only after the first probe, or if only Windows' own `GameInput.dll` is
 loaded, InputCaps can't tell your copy from one that another API brought in; say `true` then. Once
 InputCaps has used a copy, later probes use the same one, also without `true`. When GameInput is asked:
@@ -97,7 +100,7 @@ InputCaps has used a copy, later probes use the same one, also without `true`. W
 - If GameInput doesn't answer by the deadline, the probe goes on without it. The call's thread stays
   until the call returns, and no second one runs meanwhile.
 - GameInput then stays loaded for the life of your process, as with Microsoft's own loader. A library
-  without the function InputCaps needs is let go, so it is loaded briefly again with each probe.
+  without the function InputCaps needs is let go at once and not loaded again.
 - `inputcaps.dll` stays loaded too, even if you unload it: a thread of its own may still be waiting for
   GameInput.
 - If you ship GameInput, you answer for Microsoft's licence terms.

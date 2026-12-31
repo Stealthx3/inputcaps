@@ -601,15 +601,31 @@ pub(super) fn runtime_files() -> Result<Vec<(GameInputRuntime, PathBuf)>, String
         .ok()
         .and_then(|exe| exe.parent().map(PathBuf::from));
     let redist = redistributable_directory();
-    let modules = loaded_modules()?;
+    // Only names that can be one of the two, also in their short form: a look at every module's file
+    // would cost too much.
+    let modules: Vec<(PathBuf, PathBuf)> = loaded_modules()?
+        .into_iter()
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("gamein"))
+        })
+        .map(|p| (real_path(&p), p))
+        .collect();
+    let text = |p: &Path| real_path(p).to_string_lossy().into_owned();
+    let (system_text, app_text, redist_text) = (
+        text(&system),
+        app.as_deref().map(text),
+        redist.as_deref().map(text),
+    );
     let mut out: Vec<(GameInputRuntime, PathBuf)> = vec![];
     for file in GAMEINPUT_FILES {
         let loaded: Vec<&PathBuf> = modules
             .iter()
-            .filter(|p| {
-                p.file_name()
+            .filter(|(real, _)| {
+                real.file_name()
                     .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(file))
             })
+            .map(|(_, p)| p)
             .collect();
         let mut paths: Vec<PathBuf> = [Some(&system), redist.as_ref(), app.as_ref()]
             .into_iter()
@@ -622,6 +638,9 @@ pub(super) fn runtime_files() -> Result<Vec<(GameInputRuntime, PathBuf)>, String
             if out.iter().any(|(_, p)| same_path(p, &path)) {
                 continue;
             }
+            // A loaded one by the path Windows knows it by.
+            let in_use = loaded.iter().find(|l| same_path(l, &path));
+            let path = in_use.map_or(path, |l| (*l).clone());
             let (version, version_error) = match module_version(&path) {
                 Ok(v) => (Some(v), None),
                 Err(e) => (None, Some(e)),
@@ -629,12 +648,12 @@ pub(super) fn runtime_files() -> Result<Vec<(GameInputRuntime, PathBuf)>, String
             let runtime = GameInputRuntime {
                 file: file.into(),
                 place: runtime_place(
-                    &path.parent().unwrap_or(&path).to_string_lossy(),
-                    app.as_ref().map(|a| a.to_string_lossy()).as_deref(),
-                    &system.to_string_lossy(),
-                    redist.as_ref().map(|r| r.to_string_lossy()).as_deref(),
+                    &text(path.parent().unwrap_or(&path)),
+                    app_text.as_deref(),
+                    &system_text,
+                    redist_text.as_deref(),
                 ),
-                loaded: loaded.iter().any(|l| same_path(l, &path)),
+                loaded: in_use.is_some(),
                 version,
                 version_error,
             };
@@ -685,9 +704,17 @@ pub(super) fn newly_loaded(before: &[GameInputRuntime]) -> Option<Vec<String>> {
     Some(new)
 }
 
-/// Windows' paths don't tell upper from lower case.
+/// Whether two paths name the same file: short names, a `\\?\` prefix and links count as what they
+/// stand for, and Windows' paths don't tell upper from lower case.
 pub(super) fn same_path(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    let key = |p: &Path| real_path(p).to_string_lossy().to_lowercase();
+    a == b || key(a) == key(b)
+}
+
+/// The one full path of an existing file or folder; the path itself when that can't be read. Only to
+/// compare: a library is loaded by the path it was found with.
+fn real_path(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.into())
 }
 
 /// The paths of every library this process has loaded. Listed rather than asked for by name, as two

@@ -39,6 +39,9 @@ const LONGEST: Duration = Duration::from_secs(5);
 static ENTRY: OnceLock<GameInputInitialize> = OnceLock::new();
 /// Whether a call is running, perhaps one that a probe has given up on.
 static BUSY: Mutex<bool> = Mutex::new(false);
+/// The copies found to lack `GameInputInitialize`, by path and version, so that none is loaded and
+/// let go again on every probe.
+static TOO_OLD: Mutex<Vec<(PathBuf, Option<String>)>> = Mutex::new(vec![]);
 /// Told when a call ends.
 static FREE: Condvar = Condvar::new();
 /// The copies loaded before InputCaps first asked another controller API, which might load one by
@@ -135,10 +138,11 @@ fn start(allowed: GameInputUse) -> State {
         return State::Settled(GameInputAnswer::Off);
     }
     // One taken earlier is used again, so nothing is chosen any more.
+    let said = allowed == GameInputUse::Brought;
     let source = if ENTRY.get().is_some() {
         None
     } else {
-        match choose(allowed == GameInputUse::Brought) {
+        match choose(said) {
             Ok(s) => Some(s),
             Err(a) => return State::Settled(a),
         }
@@ -153,7 +157,7 @@ fn start(allowed: GameInputUse) -> State {
     let spawned = std::thread::Builder::new()
         .name("inputcaps-gameinput".into())
         .spawn(move || {
-            let a = match entry(source.as_ref()) {
+            let a = match first_usable(source, said) {
                 // SAFETY: the export of that name of a library named as GameInput's runtime.
                 Ok(init) => unsafe { controllers(init) },
                 Err(a) => a,
@@ -169,8 +173,10 @@ fn start(allowed: GameInputUse) -> State {
 }
 
 /// A copy to use: its file, and whether the process already has it loaded.
+#[derive(Debug)]
 struct Chosen {
     path: PathBuf,
+    version: Option<String>,
     loaded: bool,
 }
 
@@ -188,16 +194,54 @@ fn choose(said: bool) -> Result<Chosen, GameInputAnswer> {
                     .is_none_or(|b| b.iter().any(|b| same_path(b, p)))
         })
         .collect();
+    let too_old: Vec<bool> = {
+        let known = locked(&TOO_OLD);
+        files
+            .iter()
+            .map(|(r, p)| known.iter().any(|(k, v)| *v == r.version && same_path(k, p)))
+            .collect()
+    };
     let copies: Vec<GameInputRuntime> = files.iter().map(|(r, _)| r.clone()).collect();
-    let (i, loaded) = match brought(&copies, &by_app, said) {
+    let (i, loaded) = match brought(&copies, &by_app, &too_old, said) {
         Brought::Loaded(i) => (i, true),
         Brought::ToLoad(i) => (i, false),
-        Brought::No { detail } => return Err(GameInputAnswer::NotBrought { detail }),
+        // Nothing but copies that were tried is something else than nothing at all.
+        Brought::No { detail } => {
+            return Err(match brought(&copies, &by_app, &[], said) {
+                Brought::No { .. } => GameInputAnswer::NotBrought { detail },
+                _ => no_export(),
+            });
+        }
     };
+    let (runtime, path) = &files[i];
     Ok(Chosen {
-        path: files[i].1.clone(),
+        path: path.clone(),
+        version: runtime.version.clone(),
         loaded,
     })
+}
+
+/// The export of the first copy that has it: one that is too old is noted, and the next one chosen.
+fn first_usable(
+    mut source: Option<Chosen>,
+    said: bool,
+) -> Result<GameInputInitialize, GameInputAnswer> {
+    loop {
+        match (entry(source.as_ref()), source) {
+            (Err(GameInputAnswer::TooOld { .. }), Some(tried)) => {
+                // Noted, so it isn't chosen again and this ends: each round uses up a copy.
+                locked(&TOO_OLD).push((tried.path, tried.version));
+                source = Some(choose(said)?);
+            }
+            (result, _) => return result,
+        }
+    }
+}
+
+fn no_export() -> GameInputAnswer {
+    GameInputAnswer::TooOld {
+        detail: "the runtime has no GameInputInitialize".into(),
+    }
 }
 
 impl Asked {
@@ -256,7 +300,7 @@ fn entry(source: Option<&Chosen>) -> Result<GameInputInitialize, GameInputAnswer
     if let Some(e) = ENTRY.get() {
         return Ok(*e);
     }
-    let Some(Chosen { path, loaded }) = source else {
+    let Some(Chosen { path, loaded, .. }) = source else {
         return Err(GameInputAnswer::Failed {
             detail: "no runtime was chosen".into(),
         });
@@ -266,9 +310,7 @@ fn entry(source: Option<&Chosen>) -> Result<GameInputInitialize, GameInputAnswer
     let Some(f) = (unsafe { GetProcAddress(module, s!("GameInputInitialize")) }) else {
         // SAFETY: gives back the use taken above; nothing in it was called or kept.
         let _ = unsafe { FreeLibrary(module) };
-        return Err(GameInputAnswer::TooOld {
-            detail: "the runtime has no GameInputInitialize".into(),
-        });
+        return Err(no_export());
     };
     // SAFETY: the export has this signature in every version that has it (Microsoft's header).
     let f = unsafe {
@@ -337,6 +379,23 @@ mod tests {
             .any(|(r, _)| r.loaded && r.place == RuntimePlace::App)
     }
 
+    fn forget_too_old() {
+        locked(&TOO_OLD).clear();
+    }
+
+    #[test]
+    fn a_file_has_one_path() {
+        let system = system_directory().unwrap();
+        let prefixed = PathBuf::from(format!(r"\\?\{}", system.display()));
+        assert!(same_path(&system, &prefixed));
+        assert!(!same_path(&system, system.parent().unwrap()));
+        // Not every volume has short names.
+        let short = Path::new(r"C:\PROGRA~1");
+        if short.exists() {
+            assert!(same_path(short, Path::new(r"c:\program files")));
+        }
+    }
+
     /// One test, in order: the steps share the folder of the test's executable and the process.
     #[test]
     fn only_a_runtime_the_app_brought_is_loaded() {
@@ -359,15 +418,29 @@ mod tests {
         let a = ask(Brought, WAIT).answer();
         assert!(matches!(a, GameInputAnswer::TooOld { .. }), "{a:?}");
         assert!(!loaded_beside(), "let go again");
+        // It was passed over for the next one, if Windows has one, and noted: nothing of it is tried
+        // again, and the reason stays.
+        let known = locked(&TOO_OLD).clone();
+        assert!(known.iter().any(|(p, _)| same_path(p, &redist)), "{known:?}");
+        let inbox = system_directory().unwrap().join("GameInput.dll");
+        if inbox.exists() && ENTRY.get().is_none() {
+            assert!(known.iter().any(|(p, _)| same_path(p, &inbox)), "{known:?}");
+        }
+        assert!(matches!(choose(true), Err(GameInputAnswer::TooOld { .. })));
+        let a = ask(Brought, WAIT).answer();
+        assert!(matches!(a, GameInputAnswer::TooOld { .. }), "{a:?}");
+        assert_eq!(locked(&TOO_OLD).len(), known.len());
 
         // Loaded by the app itself, before any other API was asked: used without its word.
         let held = hold(&redist, false).unwrap();
+        forget_too_old();
         *locked(&BEFORE_OTHERS) = None;
         let a = ask(IfLoaded, WAIT).answer();
         assert!(matches!(a, GameInputAnswer::TooOld { .. }), "{a:?}");
         assert!(loaded_beside(), "the app's own use stays");
         // Loaded after another API was asked: only with its word.
         *locked(&BEFORE_OTHERS) = Some(vec![]);
+        forget_too_old();
         let a = ask(IfLoaded, WAIT).answer();
         assert!(
             matches!(&a, GameInputAnswer::NotBrought { detail } if detail.contains("can't be told")),
@@ -380,6 +453,7 @@ mod tests {
         assert!(!loaded_beside());
 
         // An earlier call still runs: the next probe waits for it, and says so past its deadline.
+        forget_too_old();
         let turn = Turn::take().unwrap();
         let a = ask(Brought, Some(Duration::from_millis(50))).answer();
         assert!(
@@ -408,6 +482,7 @@ mod tests {
         // A GameInput.dll beside the app is never loaded, not even with the app's word. What Windows
         // has installed is asked instead, if anything; that answer depends on the machine.
         std::fs::copy(&stand_in, &plain).unwrap();
+        forget_too_old();
         let a = ask(Brought, WAIT).answer();
         assert!(!loaded_beside());
         eprintln!("the installed GameInput, as if the app brings it: {a:?}");

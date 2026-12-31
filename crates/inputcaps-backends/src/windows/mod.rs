@@ -564,15 +564,22 @@ pub enum Brought {
 }
 
 /// Which of `copies` a probe may use. `by_app` says of each whether the process had it loaded before
-/// InputCaps asked any controller API; `said` is whether the app says that it brings GameInput.
+/// InputCaps asked any controller API, `too_old` whether it was tried and lacks what InputCaps calls;
+/// `said` is whether the app says that it brings GameInput. One that is too old is passed over, so
+/// that Windows' own copy, loaded by something else, can't hide the app's.
 ///
 /// - Without the app's word only a copy it loaded itself counts. One that turned up later may have come
 ///   with another API, and so may Windows' own copy at any time.
-/// - With it, any loaded copy will do, so that no second one is loaded. If there is none, the choice is
+/// - With it, any loaded copy will do, so that no second one is loaded. If none is left, the choice is
 ///   that of Microsoft's own loader (`lib/GameInput.cpp`, v3.5.283): the highest version, and at a tie
 ///   the redistributable's before Windows' own and the one beside the app before both. A
 ///   `GameInput.dll` beside the app is never loaded.
-pub fn brought(copies: &[GameInputRuntime], by_app: &[bool], said: bool) -> Brought {
+pub fn brought(
+    copies: &[GameInputRuntime],
+    by_app: &[bool],
+    too_old: &[bool],
+    said: bool,
+) -> Brought {
     use RuntimePlace::{App, Redistributable, System};
     let [inbox, redist] = GAMEINPUT_FILES;
     let is = |r: &GameInputRuntime, file: &str, place| r.file == file && r.place == place;
@@ -582,14 +589,17 @@ pub fn brought(copies: &[GameInputRuntime], by_app: &[bool], said: bool) -> Brou
             .max_by_key(|i| version_key(copies[*i].version.as_deref()))
     };
     let loaded = (0..copies.len())
-        .filter(|i| copies[*i].loaded)
+        .filter(|i| copies[*i].loaded && too_old.get(*i) != Some(&true))
         .filter(|i| said || (by_app.get(*i) == Some(&true) && !is(&copies[*i], inbox, System)))
         .collect();
     if let Some(i) = newest(loaded) {
         return Brought::Loaded(i);
     }
     let detail = if said {
-        let find = |file: &str, place| copies.iter().position(|r| is(r, file, place));
+        let find = |file: &str, place| {
+            (0..copies.len())
+                .find(|i| is(&copies[*i], file, place) && too_old.get(*i) != Some(&true))
+        };
         // The redistributable's own folder only when the system directory has none.
         let places = [
             find(inbox, System),
@@ -1138,6 +1148,10 @@ mod tests {
             loaded: true,
             ..copy(file, place, version)
         };
+        // None is known to be too old, unless a case says so.
+        let brought = |c: &[GameInputRuntime], by_app: &[bool], said| {
+            super::brought(c, by_app, &[], said)
+        };
         let no = |b: Brought| matches!(b, Brought::No { .. });
         let inbox = copy(0, System, "0.2309.26100.5074");
         assert!(no(brought(&[], &[], false)) && no(brought(&[], &[], true)));
@@ -1196,6 +1210,24 @@ mod tests {
         ];
         assert_eq!(brought(&same, &[false, true], false), Brought::Loaded(1));
         assert_eq!(brought(&same, &[true; 2], false), Brought::Loaded(0));
+
+        // Windows' own copy, loaded by something else and with the higher version, is too old: the
+        // app's loaded one is next.
+        let own_newer = [
+            loaded(0, System, "10.0.26100.1"),
+            loaded(1, Elsewhere, "3.5.283.0"),
+        ];
+        let by_app = [false, true];
+        assert_eq!(brought(&own_newer, &by_app, true), Brought::Loaded(0));
+        let next = |c: &[GameInputRuntime], old: &[bool]| super::brought(c, &by_app, old, true);
+        assert_eq!(next(&own_newer, &[true, false]), Brought::Loaded(1));
+        assert!(no(next(&own_newer, &[true, true])));
+        // The app's isn't loaded yet: then it is chosen among the files.
+        let to_load = [loaded(0, System, "10.0.26100.1"), copy(1, App, "3.5.283.0")];
+        assert_eq!(next(&to_load, &[true, false]), Brought::ToLoad(1));
+        assert!(no(next(&to_load, &[true, true])));
+        // The redistributable in the system directory is too old: its own folder is next.
+        assert_eq!(next(&both, &[false, true]), Brought::ToLoad(0));
     }
 
     #[test]
