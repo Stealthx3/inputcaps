@@ -536,6 +536,7 @@ pub(crate) fn devices(
                     DriverInfo {
                         name: name.clone(),
                         module: None,
+                        version: None,
                         // A fallback when the quirk pack names another driver for this id; a
                         // specific driver otherwise; unknown for hid-generic on an id the pack
                         // doesn't know.

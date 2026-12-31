@@ -26,6 +26,8 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   and XInput (Xbox-style units), each saying whether it reaches the app and, where it can, which slot
   or controller. Windows.Gaming.Input is watched only until its own deadline (the new backend
   `GamingInput`, the C option `gaming_input_ms`); a pad not listed by then says `timeout`.
+- Device depth on Windows (PLAN 7.6, part 1): the driver service and its version (`DriverInfo.version`,
+  schema 1.2), and a HID summary from the preparsed data Raw Input holds (no device opened).
 - Hotplug on Windows (PLAN 7.5): `watch` and `inc_watch_new` re-probe when a device comes, goes or
   changes, heard through `WM_DEVICECHANGE` on a hidden window whose class belongs to the library's
   own module.

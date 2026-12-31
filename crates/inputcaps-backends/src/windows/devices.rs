@@ -17,13 +17,13 @@
 use inputcaps_model::redact::stable_hash;
 use inputcaps_model::{
     AppApi, Availability, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass, DeviceId,
-    DeviceIdentity, DeviceName, FieldGroup, Hop, InputPath, LayerKind, LayerState, Origin,
+    DeviceIdentity, DeviceName, DriverInfo, FieldGroup, HidDescriptor, HidReport, HidReportKind, Hop, InputPath, LayerKind, LayerState, Origin,
     ProbeScope, Provenance, Sensitive, SensitiveKind, Source, Transport, UnknownReason, Value,
     VirtualVia,
 };
 
 use super::{
-    Answer, GamingInputFacts, NULL_CONTAINER, RawDevice, RawKind, XInputFacts, hex4,
+    Answer, GamingInputFacts, HidCaps, NULL_CONTAINER, RawDevice, RawKind, XInputFacts, hex4,
     software_enumerator,
 };
 
@@ -270,7 +270,12 @@ fn paths(
 }
 
 /// The layers a Windows device answers itself; the rest say why they aren't read.
-fn layer_state(layer: LayerKind, transport_known: bool, partial: bool) -> Option<Availability> {
+fn layer_state(
+    layer: LayerKind,
+    transport_known: bool,
+    partial: bool,
+    driver_known: bool,
+) -> Option<Availability> {
     let not_yet = |what: &str| Availability::Unknown {
         reason: UnknownReason::NotImplemented,
         detail: Some(format!("{what} isn't read on Windows yet")),
@@ -281,7 +286,11 @@ fn layer_state(layer: LayerKind, transport_known: bool, partial: bool) -> Option
         LayerKind::Device => Availability::Read,
         LayerKind::Transport if transport_known => Availability::Read,
         LayerKind::Transport => Availability::Partial,
-        LayerKind::KernelDriver => not_yet("the driver"),
+        LayerKind::KernelDriver if driver_known => Availability::Read,
+        LayerKind::KernelDriver => Availability::Unknown {
+            reason: UnknownReason::NotExposed,
+            detail: Some("Plug and Play names no driver service for this unit".into()),
+        },
         LayerKind::Nodes => Availability::Unknown {
             reason: UnknownReason::NotExposed,
             detail: Some("Windows has no device nodes; each API reaches the device itself".into()),
@@ -367,6 +376,54 @@ fn unit_key(d: &RawDevice) -> String {
 
 fn hex(s: Option<&str>) -> Option<u16> {
     u16::from_str_radix(s?, 16).ok()
+}
+
+/// A unit's HID summary from its collections' capabilities, in Linux's terms. Windows gives one
+/// size per report kind, so with several report ids of one kind each gets that largest size and
+/// the summary is inferred; with one report per kind it is what the device declares.
+fn hid_descriptor(caps: &[&HidCaps], provenance: Provenance) -> Value<HidDescriptor> {
+    let mut reports = vec![];
+    let mut several = false;
+    for c in caps {
+        for (kind, bytes, ids) in [
+            (HidReportKind::Input, c.input_bytes, &c.input_ids),
+            (HidReportKind::Output, c.output_bytes, &c.output_ids),
+            (HidReportKind::Feature, c.feature_bytes, &c.feature_ids),
+        ] {
+            if bytes == 0 {
+                continue;
+            }
+            several |= ids.len() > 1;
+            // The length counts the report id byte, used or not.
+            let payload = u32::from(bytes).saturating_sub(1);
+            let ids: Vec<u8> = if ids.is_empty() { vec![0] } else { ids.clone() };
+            for id in ids {
+                let r = HidReport { kind, id, bytes: payload };
+                if !reports.contains(&r) {
+                    reports.push(r);
+                }
+            }
+        }
+    }
+    let summary = HidDescriptor {
+        applications: caps
+            .iter()
+            .map(|c| {
+                inputcaps_parse::hid::application_name(&inputcaps_parse::hid::Application {
+                    usage_page: c.usage_page,
+                    usage: c.usage,
+                })
+                .to_string()
+            })
+            .collect(),
+        reports,
+        vendor_defined: caps.iter().any(|c| c.vendor_defined),
+    };
+    if several {
+        Value::inferred(summary, provenance)
+    } else {
+        Value::measured(summary, provenance)
+    }
 }
 
 /// Builds the devices in scope from Raw Input's entries, sorted by id.
@@ -548,12 +605,19 @@ pub fn devices(
             });
         }
         let partial = raw_error.is_some() || pnp_error.is_some();
+        // The driver: the HID collection's, else any interface's.
+        let driver = g
+            .iter()
+            .filter(|d| d.kind == RawKind::Hid)
+            .chain(g.iter())
+            .find_map(|d| d.pnp.as_ref().filter(|p| p.driver.is_some()));
+        let hid_caps: Vec<&HidCaps> = g.iter().filter_map(|d| d.hid_caps.as_ref()).collect();
         let layers = LayerKind::ALL
             .iter()
             .copied()
             .filter(|l| layer(*l))
             .filter_map(|l| {
-                layer_state(l, transport_v.is_some(), partial).map(|availability| LayerState {
+                layer_state(l, transport_v.is_some(), partial, driver.is_some()).map(|availability| LayerState {
                     layer: l,
                     availability,
                 })
@@ -574,8 +638,35 @@ pub fn devices(
                 None => pnp_unknown(&pnp_error, "Plug and Play names no enumerator"),
             },
             nodes: vec![],
-            driver: None,
-            hid: None,
+            driver: (layer(LayerKind::KernelDriver) && field(FieldGroup::Driver)).then(|| {
+                match driver {
+                    Some(p) => Value::measured(
+                        DriverInfo {
+                            name: p.driver.clone().unwrap_or_default(),
+                            module: None,
+                            // Windows has no generic fallback the way Linux's hid-generic is one.
+                            fallback: None,
+                            version: p.driver_version.clone(),
+                        },
+                        prov(LayerKind::KernelDriver, "CfgMgr32", &cm("DEVPKEY_Device_Service")),
+                    ),
+                    None => pnp_unknown(&pnp_error, "Plug and Play names no driver service"),
+                }
+            }),
+            hid: (layer(LayerKind::Device) && field(FieldGroup::Capabilities)).then(|| {
+                if hid_caps.is_empty() {
+                    Value::unknown(
+                        UnknownReason::NotExposed,
+                        Some(
+                            "Raw Input keeps HID capabilities for HID collections only; this \
+                             unit's keyboard or mouse comes through its own driver"
+                                .to_string(),
+                        ),
+                    )
+                } else {
+                    hid_descriptor(&hid_caps, prov(LayerKind::Device, "hid.dll", "HidP_GetCaps"))
+                }
+            }),
             mapping: None,
             leds: None,
             battery: None,
@@ -1192,6 +1283,69 @@ mod tests {
                 .any(|k| matches!(k.id, CorrelationId::Bluetooth { .. }))
         );
         assert_eq!(pad.transport.known(), Some(&Transport::Bluetooth));
+    }
+
+    #[test]
+    fn driver_and_hid_summary_from_the_facts() {
+        let mut p = place(PAD_CONTAINER, "USB", Some("Controller")).unwrap();
+        p.driver = Some("HidUsb".into());
+        p.driver_version = Some("10.0.26100.1".into());
+        let mut pad = hid(0x01, 0x05, "054c", "0ce6", Some(p));
+        pad.hid_caps = Some(HidCaps {
+            usage_page: 0x01,
+            usage: 0x05,
+            input_bytes: 64,
+            output_bytes: 48,
+            ..HidCaps::default()
+        });
+        let mut kbd = RawDevice::from_interface(RawKind::Keyboard, Some(r"\\?\HID#VID_046D&PID_C31C#1"));
+        kbd.pnp = place(KBD_CONTAINER, "USB", None);
+        let devs = devices(&[pad, kbd], &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let pad = by_class(&devs, DeviceClass::Gamepad)[0];
+        let drv = pad.driver.as_ref().unwrap().known().unwrap();
+        assert_eq!((drv.name.as_str(), drv.version.as_deref()), ("HidUsb", Some("10.0.26100.1")));
+        let state = |d: &Device, l| d.layers.iter().find(|x| x.layer == l).unwrap().availability.clone();
+        assert_eq!(state(pad, LayerKind::KernelDriver), Availability::Read);
+        let hid = pad.hid.as_ref().unwrap();
+        assert!(matches!(hid, Value::Known { confidence: Confidence::Measured, .. }));
+        let hid = hid.known().unwrap();
+        assert_eq!(hid.applications, ["gamepad"]);
+        assert_eq!(
+            hid.reports,
+            [
+                HidReport { kind: HidReportKind::Input, id: 0, bytes: 63 },
+                HidReport { kind: HidReportKind::Output, id: 0, bytes: 47 },
+            ]
+        );
+        // A keyboard: no HID caps from Raw Input, and no driver named.
+        let kbd = by_class(&devs, DeviceClass::Keyboard)[0];
+        assert!(matches!(kbd.hid, Some(Value::Unknown { reason: UnknownReason::NotExposed, .. })));
+        assert!(matches!(state(kbd, LayerKind::KernelDriver), Availability::Unknown { .. }));
+    }
+
+    #[test]
+    fn several_report_ids_make_the_summary_inferred() {
+        let mut pad = hid(0x01, 0x05, "054c", "0ce6", place(PAD_CONTAINER, "USB", None));
+        pad.hid_caps = Some(HidCaps {
+            usage_page: 0x01,
+            usage: 0x05,
+            input_bytes: 78,
+            input_ids: vec![0x01, 0x31],
+            feature_bytes: 64,
+            feature_ids: vec![0x05],
+            vendor_defined: true,
+            ..HidCaps::default()
+        });
+        let devs = devices(&[pad], &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let hid = devs[0].hid.as_ref().unwrap();
+        assert!(matches!(hid, Value::Known { confidence: Confidence::Inferred, .. }));
+        let hid = hid.known().unwrap();
+        assert!(hid.vendor_defined);
+        let ids: Vec<(HidReportKind, u8)> = hid.reports.iter().map(|r| (r.kind, r.id)).collect();
+        assert_eq!(
+            ids,
+            [(HidReportKind::Input, 0x01), (HidReportKind::Input, 0x31), (HidReportKind::Feature, 0x05)]
+        );
     }
 
     #[test]

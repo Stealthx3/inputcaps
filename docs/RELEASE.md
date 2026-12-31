@@ -15,8 +15,8 @@ Previous release: 1.1.0 (Linux), published 2026-12-30 as
 | `inputcaps-1.2.0-linux-x86_64.tar.gz` (+ `.sha256`) | As 1.1.0: `libinputcaps.so.1`, `inputcaps.h`, the `inputcaps` tool, the schema, the packs, docs and examples. Built by `scripts/build-portable.sh` and checked by `scripts/package-release.sh` |
 | `inputcaps-1.2.0-windows-x86_64.zip` (+ `.sha256`) | `inputcaps.exe`, `inputcaps.dll`, `inputcaps.lib`, `inputcaps.h`, the schema, `WINDOWS.md`, the changelog, licence and notice. The C runtime is linked in, so nothing needs installing. Built and checked by `scripts/package-windows.ps1 -Release` |
 
-The Windows binaries aren't code-signed, so SmartScreen may ask before the first run (an open
-question for the owner, below).
+The Windows binaries aren't code-signed, so SmartScreen may ask before the first run; they stay
+unsigned until the suite has a certificate.
 
 ## What is left before the gate, and what can show it
 
@@ -34,37 +34,44 @@ Where each piece can be proved:
 
 | Task | What it needs | Runner | Windows guest | Owner's hardware |
 | --- | --- | --- | --- | --- |
-| **7.6 Driver** | The function driver's service and version per unit (Configuration Manager, read only) | Proves it for Hyper-V's keyboard and mouse | QEMU's USB tablet and keyboard | A pad on `xusb22`, `HidUsb`, a vendor driver |
-| **7.6 HID descriptor summary** | `HidP_GetCaps` from a HID collection opened with no access rights (attributes only; nothing read or written) | Hyper-V's mouse collection | QEMU's USB tablet | Pads (usages, buttons, axes) |
+| **7.6 Driver** (done) | The driver service and version per unit (Configuration Manager, read only) | Proves it for Hyper-V's keyboard and mouse | QEMU's USB tablet and keyboard | A pad on `xusb22`, `HidUsb`, a vendor driver |
+| **7.6 HID descriptor summary** (done) | `HidP_GetCaps` on the preparsed data Raw Input holds for a HID collection: no device opened, nothing read or written | Hyper-V's mouse collection | QEMU's USB tablet | Pads (usages, buttons, axes) |
 | **7.6 Battery** | XInput's battery (in the facts already) into the device; Bluetooth LE battery service | — | — | Wireless Xbox pad; a Bluetooth pad |
 | **7.6 Link** | USB speed and polling interval: Windows exposes neither without talking to the hub, so these say `not_exposed` | Unit test | — | — |
-| **7.6 GameInput's devices** | Loading GameInput when an app has brought it. **Owner:** whether loading it is allowed (it may start its service), and the redistributable's licence terms | — | With the owner's yes | A pad seen through GameInput |
+| **7.6 GameInput's devices** | Loading GameInput only when the app has brought it (decided), after its terms are read and sent; an option to turn it off | — | With an app that brings it | A pad seen through GameInput |
 | **7.7 Double input** | An `IG_` unit read through Raw Input and XInput: a finding naming both APIs | Rule test on made-up facts | A simulated XInput pad | An Xbox pad |
 | **7.7 Four-controller ceiling** | More Xbox-style units than XInput's four slots: a finding | Rule test | Five simulated pads | Five pads |
-| **7.7 Steam Input** | How Steam's virtual pad and the hidden real one look in each API, without looking into Steam's process | — | Steam installed in the guest (**owner's yes**) | A pad with Steam's Big Picture running |
+| **7.7 Steam Input** | How Steam's virtual pad and the hidden real one look in each API, without looking into Steam's process | — | — (decided: owner's hardware only) | A pad with Steam's Big Picture running |
 | **7.7 Background input loss** | Windows.Gaming.Input and GameInput read neutral when the app isn't in front; Raw Input without `RIDEV_INPUTSINK` too: a loss on those paths, naming the API, not a device | Rule and path tests | — | — |
-| **7.8 Simulated pads** | Controllers the guest's Windows sees as real. Options: USB HID gadgets from icesuite-lab's device guest over usbredir (no driver to install), or a virtual-bus driver such as ViGEmBus (**owner's yes** to install a driver) | — | Needs one of the two | — |
+| **7.8 Simulated pads** | Controllers the guest's Windows sees as real: USB HID gadgets from icesuite-lab's device guest over usbredir (decided; nothing installed in Windows) | — | Needs icesuite-lab's gadgets (a proposal to the coordinating session) | — |
 | **7.8 Capture on Windows** | `inputcaps capture` writes the facts and Plug and Play places as a fixture that replays on every OS, redacted as Linux captures are | Captures the runner | Captures the guest | One capture per hardware check |
 | **7.8 Examples on Windows** | The C example built with MSVC against the zip and run; Python with `ctypes`; .NET | All of it | — | — |
 | **7.9 Oracles** | Each simulated pad described as Windows' own tools describe it: `Get-PnpDevice` and its properties, the Game Controllers panel's list, XInput's slots | Hyper-V devices against `Get-PnpDevice` | Every simulated pad | Every hardware check |
 | **7.9 Release notes** | `docs/release-notes-1.2.md` | — | — | — |
 
-## Questions for the owner
+## Decisions on the open questions (31 Dec 2026)
 
-1. **GameInput**: may InputCaps load GameInput when an app has brought it (it may start the
-   GameInput service), and may an app ship the redistributable with InputCaps' guidance?
-2. **Simulated pads in the guest**: usbredir gadgets from icesuite-lab (preferred: nothing installed
-   in Windows), or a virtual-bus driver installed in the guest?
-3. **Steam in the guest** for the Steam Input check, or that check on the owner's hardware only?
-4. **Code signing** for the Windows zip, or unsigned with the SmartScreen note?
-5. **The guest's auto sign-in** (asked in DisplayCaps' session): needed for any live Raw Input
-   reading or watch event in the guest.
+1. **GameInput** (the owner): loaded only when the app has brought it, that is, when GameInput is
+   already loaded in the calling app or shipped with it; never from the command-line tool on its
+   own, never installed or fetched. The docs and the path's reason say that loading may start the
+   GameInput service, and apps get an option to turn it off. Before the loading code, Microsoft's
+   terms for GameInput and its redistributable are read and sent to the coordinating session;
+   anything unclear goes back to the owner.
+2. **Simulated pads** (coordinating session): usbredir HID gadgets from icesuite-lab's device guest;
+   nothing installed in Windows. Changes icesuite-lab needs go to the coordinating session as a
+   proposal.
+3. **Steam Input** (coordinating session): checked on the owner's hardware only; Steam in the guest
+   would need the owner's account.
+4. **Signing** (coordinating session): unsigned, with the SmartScreen note, until the suite has a
+   certificate.
+5. **The guest's auto sign-in**: chosen by the owner, to be typed in DisplayCaps' session; work here
+   doesn't wait for it.
 
 ## Release gate
 
 | Check | Where | Status |
 | --- | --- | --- |
-| Phase 7 tasks 7.1–7.9 met (`docs/PLAN.md`) | — | 5 of 9 |
+| Phase 7 tasks 7.1–7.9 met (`docs/PLAN.md`) | — | 5 of 9; 7.6 in part |
 | `scripts/gate.sh` (fmt, clippy, tests, cargo-deny and the fuzz workspace's, fuzz build, SPDX and provenance) | Linux guest | passes on `main` |
 | `clippy --target x86_64-pc-windows-msvc --workspace --all-targets -D warnings` | Linux guest | passes on `main` |
 | CI: Linux job; Windows job (fmt, clippy, tests, both release builds, the checked zip, the live probe on the runner's desktop) | Runner | green on `main` |

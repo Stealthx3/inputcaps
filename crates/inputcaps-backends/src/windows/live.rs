@@ -28,13 +28,13 @@ use windows::Win32::UI::Input::XboxController::{
 };
 use windows::Win32::UI::Input::{
     GetRawInputDeviceInfoW, GetRawInputDeviceList, RAW_INPUT_DEVICE_INFO_COMMAND,
-    RAWINPUTDEVICELIST, RID_DEVICE_INFO, RIDI_DEVICEINFO, RIDI_DEVICENAME, RIM_TYPEKEYBOARD,
-    RIM_TYPEMOUSE,
+    RAWINPUTDEVICELIST, RID_DEVICE_INFO, RIDI_DEVICEINFO, RIDI_DEVICENAME, RIDI_PREPARSEDDATA,
+    RIM_TYPEKEYBOARD, RIM_TYPEMOUSE,
 };
 use windows::core::{PCSTR, s, w};
 
 use super::{
-    Answer, GameInputFacts, GamingController, GamingInputFacts, KeyboardFacts, MouseFacts,
+    Answer, GameInputFacts, GamingController, GamingInputFacts, HidCaps, KeyboardFacts, MouseFacts,
     OsVersion, RawDevice, RawInputFacts, RawKind, SystemFacts, XInputController, XInputFacts,
     XInputSlot, hex4, raw_list_hidden, usage_name, xinput_battery, xinput_subtype,
 };
@@ -265,9 +265,77 @@ fn raw_device(entry: &RAWINPUTDEVICELIST) -> RawDevice {
             d.usage_page = Some(h.usUsagePage);
             d.usage = Some(h.usUsage);
             d.usage_name = usage_name(h.usUsagePage, h.usUsage).map(String::from);
+            d.hid_caps = hid_caps(entry.hDevice);
         }
     }
     d
+}
+
+/// A HID collection's capabilities from the preparsed data Raw Input keeps for it: no device is
+/// opened, so nothing can be refused and nothing reaches the device.
+fn hid_caps(device: HANDLE) -> Option<HidCaps> {
+    use windows::Win32::Devices::HumanInterfaceDevice::{
+        HIDP_BUTTON_CAPS, HIDP_CAPS, HIDP_REPORT_TYPE, HIDP_STATUS_SUCCESS, HIDP_VALUE_CAPS,
+        HidP_Feature, HidP_GetButtonCaps, HidP_GetCaps, HidP_GetValueCaps, HidP_Input,
+        HidP_Output, PHIDP_PREPARSED_DATA,
+    };
+    // The size of this query is in bytes.
+    let mut n = 0u32;
+    raw_info(device, RIDI_PREPARSEDDATA, std::ptr::null_mut(), &mut n);
+    if n == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; n as usize];
+    if !raw_info(device, RIDI_PREPARSEDDATA, buf.as_mut_ptr().cast(), &mut n) {
+        return None;
+    }
+    let pp = PHIDP_PREPARSED_DATA(buf.as_ptr() as isize);
+    let mut caps = HIDP_CAPS::default();
+    // SAFETY: `pp` points at the preparsed data Windows just wrote, alive for this function.
+    if unsafe { HidP_GetCaps(pp, &mut caps) } != HIDP_STATUS_SUCCESS {
+        return None;
+    }
+    let mut vendor = caps.UsagePage >= 0xFF00;
+    let mut ids = |kind: HIDP_REPORT_TYPE, buttons: u16, values: u16| -> Vec<u8> {
+        let mut out = vec![];
+        let mut b = vec![HIDP_BUTTON_CAPS::default(); buttons as usize];
+        let mut bn = buttons;
+        // SAFETY: `b` holds `bn` entries; `pp` as above.
+        if bn > 0 && unsafe { HidP_GetButtonCaps(kind, b.as_mut_ptr(), &mut bn, pp) } == HIDP_STATUS_SUCCESS {
+            for c in &b[..bn as usize] {
+                out.push(c.ReportID);
+                vendor |= c.UsagePage >= 0xFF00;
+            }
+        }
+        let mut v = vec![HIDP_VALUE_CAPS::default(); values as usize];
+        let mut vn = values;
+        // SAFETY: `v` holds `vn` entries; `pp` as above.
+        if vn > 0 && unsafe { HidP_GetValueCaps(kind, v.as_mut_ptr(), &mut vn, pp) } == HIDP_STATUS_SUCCESS {
+            for c in &v[..vn as usize] {
+                out.push(c.ReportID);
+                vendor |= c.UsagePage >= 0xFF00;
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        // Report id 0 means the collection uses no ids.
+        out.retain(|id| *id != 0);
+        out
+    };
+    let input_ids = ids(HidP_Input, caps.NumberInputButtonCaps, caps.NumberInputValueCaps);
+    let output_ids = ids(HidP_Output, caps.NumberOutputButtonCaps, caps.NumberOutputValueCaps);
+    let feature_ids = ids(HidP_Feature, caps.NumberFeatureButtonCaps, caps.NumberFeatureValueCaps);
+    Some(HidCaps {
+        usage_page: caps.UsagePage,
+        usage: caps.Usage,
+        input_bytes: caps.InputReportByteLength,
+        output_bytes: caps.OutputReportByteLength,
+        feature_bytes: caps.FeatureReportByteLength,
+        input_ids,
+        output_ids,
+        feature_ids,
+        vendor_defined: vendor,
+    })
 }
 
 type GetCapabilities = unsafe extern "system" fn(u32, u32, *mut XINPUT_CAPABILITIES) -> u32;
@@ -488,15 +556,22 @@ mod pnp {
     };
     use windows::Win32::Devices::Properties::{
         DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_ContainerId,
-        DEVPKEY_Device_EnumeratorName, DEVPKEY_Device_InstanceId, DEVPROP_TYPE_GUID,
-        DEVPROP_TYPE_STRING, DEVPROPTYPE,
+        DEVPKEY_Device_DriverVersion, DEVPKEY_Device_EnumeratorName, DEVPKEY_Device_InstanceId,
+        DEVPKEY_Device_Service, DEVPROP_TYPE_GUID, DEVPROP_TYPE_STRING, DEVPROPTYPE,
     };
     use windows::Win32::Foundation::DEVPROPKEY;
     use windows::core::PCWSTR;
 
     use crate::windows::{
-        NULL_CONTAINER, PnpPlace, bluetooth_address_in_instance, serial_in_instance,
+        GENERIC_HID_SERVICES, NULL_CONTAINER, PnpPlace, bluetooth_address_in_instance,
+        serial_in_instance,
     };
+
+    /// The driver service of a device node, unless it is one of the generic HID class layers.
+    fn driver_of(dev: u32) -> Option<String> {
+        node_text(dev, &DEVPKEY_Device_Service)
+            .filter(|s| !GENERIC_HID_SERVICES.iter().any(|g| s.eq_ignore_ascii_case(g)))
+    }
 
     /// How far up the tree a unit is looked for (a USB composite pad is three or four levels).
     const MAX_UP: usize = 8;
@@ -624,6 +699,8 @@ mod pnp {
         let null = own.as_deref().is_none_or(|c| c == NULL_CONTAINER);
         let mut top = dev;
         let mut bus_name = node_text(dev, &DEVPKEY_Device_BusReportedDeviceDesc);
+        // The driver nearest the interface, up through the unit.
+        let mut driver = driver_of(dev).map(|s| (s, dev));
         for _ in 0..MAX_UP {
             let Some(p) = parent(top) else { break };
             // A unit of its own: up while the container stays the same. A part of the computer
@@ -643,6 +720,9 @@ mod pnp {
             top = p;
             if bus_name.is_none() {
                 bus_name = node_text(top, &DEVPKEY_Device_BusReportedDeviceDesc);
+            }
+            if driver.is_none() {
+                driver = driver_of(top).map(|s| (s, top));
             }
         }
         let top_enum = enumerator(top);
@@ -671,6 +751,10 @@ mod pnp {
                 .map(|i| inputcaps_model::redact::stable_hash(&i.to_ascii_uppercase())),
             enumerator: top_enum,
             bus_name,
+            driver_version: driver
+                .as_ref()
+                .and_then(|(_, at)| node_text(*at, &DEVPKEY_Device_DriverVersion)),
+            driver: driver.map(|(s, _)| s),
             error,
         }
     }

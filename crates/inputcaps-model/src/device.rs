@@ -316,6 +316,10 @@ pub struct DriverInfo {
     /// one; `None` when not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<bool>,
+    /// The driver's version, where the system states one (Windows: the driver package's
+    /// `DriverVersion`). Added in 1.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// The link from a virtual device to the physical one it mirrors.
