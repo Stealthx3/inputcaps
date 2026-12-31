@@ -23,8 +23,8 @@ use inputcaps_model::{
 };
 
 use super::{
-    Answer, GamingInputFacts, HidCaps, NULL_CONTAINER, RawDevice, RawKind, XInputFacts, hex4,
-    software_enumerator,
+    Answer, GameInputAnswer, GamingInputFacts, HidCaps, NULL_CONTAINER, RawDevice, RawKind,
+    XInputFacts, hex4, software_enumerator,
 };
 
 /// What the controller APIs answered, when they were asked (only for a pad's paths and battery).
@@ -34,6 +34,8 @@ pub struct ControllerApis<'a> {
     pub xinput: Option<&'a Answer<XInputFacts>>,
     /// Windows.Gaming.Input's controllers.
     pub gaming_input: Option<&'a Answer<GamingInputFacts>>,
+    /// GameInput's controllers, or why it wasn't asked.
+    pub gameinput: Option<&'a GameInputAnswer>,
 }
 
 /// Whether the controller APIs are worth asking: paths are in scope and Raw Input lists a pad or
@@ -82,6 +84,7 @@ fn not_exposed(detail: String) -> Availability {
 /// One unit, as the paths need to see every unit (not only those in scope).
 struct Unit {
     ids: Option<(u16, u16)>,
+    container: Option<String>,
     xinput: bool,
 }
 
@@ -222,8 +225,111 @@ fn gaming_reach(
     }
 }
 
+/// GameInput's reach for a unit, matched by container id and, where GameInput names a container no
+/// unit has, by vendor and product id; and the hop's label.
+fn gameinput_reach(apis: &ControllerApis, units: &[Unit], unit: &Unit) -> (Availability, String) {
+    let mut label = "GameInput".to_string();
+    let unknown = |reason, detail: String| Availability::Unknown {
+        reason,
+        detail: Some(detail),
+    };
+    // What an app should know before it brings a runtime.
+    let terms = "loading GameInput may start its service, and whoever ships it answers for \
+                 Microsoft's licence terms";
+    let list = match apis.gameinput {
+        Some(GameInputAnswer::Read { controllers }) => controllers,
+        other => {
+            let a = match other {
+                None | Some(GameInputAnswer::Read { .. }) => {
+                    unknown(UnknownReason::NotRequested, "GameInput wasn't asked".into())
+                }
+                Some(GameInputAnswer::Off) => unknown(
+                    UnknownReason::NotRequested,
+                    format!("the app turned GameInput off for this probe ({terms})"),
+                ),
+                Some(GameInputAnswer::NotBrought { detail }) => {
+                    unknown(UnknownReason::LibraryMissing, format!("{detail} ({terms})"))
+                }
+                Some(GameInputAnswer::TooOld { detail }) => unknown(
+                    UnknownReason::NotExposed,
+                    format!("GameInput's runtime is too old for version 3 of its API: {detail}"),
+                ),
+                Some(GameInputAnswer::TimedOut { detail }) => {
+                    unknown(UnknownReason::Timeout, detail.clone())
+                }
+                Some(GameInputAnswer::Failed { detail }) => {
+                    unknown(UnknownReason::ReadError, detail.clone())
+                }
+            };
+            return (a, label);
+        }
+    };
+    let listed = |u: &Unit| {
+        u.container
+            .as_ref()
+            .is_some_and(|c| list.iter().any(|g| g.container_id == *c))
+    };
+    if listed(unit) {
+        return (Availability::Read, label);
+    }
+    let Some((v, p)) = unit.ids else {
+        return (
+            not_exposed(
+                "GameInput lists no controller in the unit's container, and the unit has no \
+                         vendor and product id to match"
+                    .into(),
+            ),
+            label,
+        );
+    };
+    // Controllers of this model that belong to no unit's container, for units not found by theirs.
+    let loose = list
+        .iter()
+        .filter(|g| (g.vendor_id, g.product_id) == (v, p))
+        .filter(|g| {
+            !units
+                .iter()
+                .any(|u| u.container.as_deref() == Some(g.container_id.as_str()))
+        })
+        .count();
+    let open = units
+        .iter()
+        .filter(|u| u.ids == unit.ids && !listed(u))
+        .count();
+    // Nameless ones could be any unit.
+    let nameless = list
+        .iter()
+        .filter(|g| (g.vendor_id, g.product_id) == (0, 0))
+        .count();
+    let a = if loose == 0 && nameless > 0 {
+        not_exposed(format!(
+            "GameInput gave no vendor and product id for {nameless} of its controllers, so whether \
+             it lists {}:{} can't be told",
+            hex4(v),
+            hex4(p)
+        ))
+    } else if loose == 0 {
+        not_exposed(format!(
+            "GameInput listed no controller {}:{}",
+            hex4(v),
+            hex4(p)
+        ))
+    } else if loose >= open {
+        // Weaker than a match by container, so the hop says it.
+        label = format!("GameInput (matched by model and count: {loose} listed, {open} present)");
+        Availability::Read
+    } else {
+        not_exposed(format!(
+            "GameInput listed {loose} of the {open} units {}:{}; which ones can't be told",
+            hex4(v),
+            hex4(p)
+        ))
+    };
+    (a, label)
+}
+
 /// A device's paths: Raw Input for every device; for a pad or joystick also XInput (Xbox-style
-/// units only) and Windows.Gaming.Input. Hops: the transport, then the API.
+/// units only), Windows.Gaming.Input and GameInput. Hops: the transport, then the API.
 fn paths(
     d: &Device,
     unit: &Unit,
@@ -274,6 +380,9 @@ fn paths(
             AppApi::GamingInput,
             gaming_reach(apis, units, unit.ids),
         ));
+    }
+    if pad && scope.app_apis.includes(&AppApi::GameInput) {
+        out.push(path(AppApi::GameInput, gameinput_reach(apis, units, unit)));
     }
     out
 }
@@ -564,6 +673,10 @@ pub fn devices(
                 ids: with_ids.and_then(|d| {
                     Some((hex(d.vendor_id.as_deref())?, hex(d.product_id.as_deref())?))
                 }),
+                container: g
+                    .iter()
+                    .find_map(|d| d.pnp.as_ref()?.container_id.clone())
+                    .filter(|c| c != NULL_CONTAINER),
                 xinput: g.iter().any(|d| d.xinput_interface),
             }
         })
@@ -1138,15 +1251,21 @@ mod tests {
         let apis = ControllerApis {
             xinput: Some(&x),
             gaming_input: Some(&g),
+            gameinput: None,
         };
         let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         let apis_of = |d: &Device| d.paths.iter().map(|p| p.app_api).collect::<Vec<_>>();
         assert_eq!(
             apis_of(pad),
-            [AppApi::RawInput, AppApi::XInput, AppApi::GamingInput]
+            [
+                AppApi::RawInput,
+                AppApi::XInput,
+                AppApi::GamingInput,
+                AppApi::GameInput
+            ]
         );
-        for p in &pad.paths {
+        for p in pad.paths.iter().filter(|p| p.app_api != AppApi::GameInput) {
             assert_eq!(p.reaches_app, Availability::Read, "{p:?}");
             assert_eq!(p.hops[0].label, "usb");
         }
@@ -1175,6 +1294,7 @@ mod tests {
         let apis = ControllerApis {
             xinput: Some(&x),
             gaming_input: Some(&g),
+            gameinput: None,
         };
         let devs = devices(&raw, &apis, &ProbeScope::everything(), 9);
         let pads = by_class(&devs, DeviceClass::Gamepad);
@@ -1196,6 +1316,7 @@ mod tests {
         let apis = ControllerApis {
             xinput: Some(&x),
             gaming_input: Some(&g),
+            gameinput: None,
         };
         let devs = devices(&raw, &apis, &ProbeScope::everything(), 9);
         let xi = reach(by_class(&devs, DeviceClass::Gamepad)[0], AppApi::XInput).unwrap();
@@ -1212,7 +1333,7 @@ mod tests {
             9,
         );
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
-        for api in [AppApi::XInput, AppApi::GamingInput] {
+        for api in [AppApi::XInput, AppApi::GamingInput, AppApi::GameInput] {
             assert!(matches!(
                 reach(pad, api).unwrap().reaches_app,
                 Availability::Unknown {
@@ -1228,6 +1349,7 @@ mod tests {
         let apis = ControllerApis {
             xinput: Some(&broken),
             gaming_input: Some(&g),
+            gameinput: None,
         };
         let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
@@ -1256,6 +1378,7 @@ mod tests {
         let apis = ControllerApis {
             xinput: Some(&x),
             gaming_input: Some(&g),
+            gameinput: None,
         };
         let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
@@ -1269,6 +1392,120 @@ mod tests {
             reach(pad, AppApi::XInput).unwrap().reaches_app,
             Availability::Read
         );
+    }
+
+    fn gameinput_paths(raw: &[RawDevice], a: &GameInputAnswer) -> Vec<Availability> {
+        let apis = ControllerApis {
+            gameinput: Some(a),
+            ..Default::default()
+        };
+        by_class(
+            &devices(raw, &apis, &ProbeScope::everything(), 9),
+            DeviceClass::Gamepad,
+        )
+        .iter()
+        .map(|d| reach(d, AppApi::GameInput).unwrap().reaches_app.clone())
+        .collect()
+    }
+
+    #[test]
+    fn each_reason_gameinput_gives_nothing_is_its_own() {
+        let detail = || "why".to_string();
+        for (a, want) in [
+            (GameInputAnswer::Off, UnknownReason::NotRequested),
+            (
+                GameInputAnswer::NotBrought { detail: detail() },
+                UnknownReason::LibraryMissing,
+            ),
+            (
+                GameInputAnswer::TooOld { detail: detail() },
+                UnknownReason::NotExposed,
+            ),
+            (
+                GameInputAnswer::TimedOut { detail: detail() },
+                UnknownReason::Timeout,
+            ),
+            (
+                GameInputAnswer::Failed { detail: detail() },
+                UnknownReason::ReadError,
+            ),
+        ] {
+            let got = gameinput_paths(&machine(), &a);
+            assert!(
+                matches!(&got[0], Availability::Unknown { reason, detail: Some(_) } if *reason == want),
+                "{a:?}: {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn gameinput_tells_units_apart_by_their_container() {
+        let mut raw = machine();
+        let first = raw[0].pnp.as_ref().unwrap().container_id.clone().unwrap();
+        let other = "99999999-8888-4777-8666-555555555555";
+        let mut second = raw[0].clone();
+        second.pnp.as_mut().unwrap().container_id = Some(other.into());
+        raw.push(second);
+        let listed = |containers: &[&str]| GameInputAnswer::Read {
+            controllers: containers
+                .iter()
+                .map(|c| crate::windows::GameInputController {
+                    vendor_id: 0x045e,
+                    product_id: 0x028e,
+                    container_id: (*c).into(),
+                })
+                .collect(),
+        };
+        let read = |a: &GameInputAnswer| {
+            gameinput_paths(&raw, a)
+                .iter()
+                .filter(|r| **r == Availability::Read)
+                .count()
+        };
+        assert_eq!(read(&listed(&[&first, other])), 2);
+        // One of two units of a model: its container says which.
+        assert_eq!(read(&listed(&[other])), 1);
+        assert_eq!(read(&listed(&[])), 0);
+        // Containers no unit has: by count, as Windows.Gaming.Input.
+        let strange = "77777777-6666-4555-8444-333333333333";
+        assert_eq!(read(&listed(&[strange])), 0);
+        assert_eq!(read(&listed(&[strange, NULL_CONTAINER])), 2);
+        assert_eq!(read(&listed(&[&first, strange])), 2);
+        // Which way it was matched shows in the hop.
+        let labels = |a: &GameInputAnswer| -> Vec<String> {
+            let apis = ControllerApis {
+                gameinput: Some(a),
+                ..Default::default()
+            };
+            by_class(
+                &devices(&raw, &apis, &ProbeScope::everything(), 9),
+                DeviceClass::Gamepad,
+            )
+            .iter()
+            .flat_map(|d| reach(d, AppApi::GameInput).unwrap().hops.clone())
+            .map(|h| h.label)
+            .filter(|l| l.starts_with("GameInput"))
+            .collect()
+        };
+        assert_eq!(labels(&listed(&[&first, other])), ["GameInput"; 2]);
+        let by_count = labels(&listed(&[&first, strange]));
+        assert_eq!(
+            by_count.iter().filter(|l| l.contains("by model")).count(),
+            1,
+            "{by_count:?}"
+        );
+        // One without ids could be either unit: not "not listed".
+        let nameless = GameInputAnswer::Read {
+            controllers: vec![crate::windows::GameInputController {
+                vendor_id: 0,
+                product_id: 0,
+                container_id: strange.into(),
+            }],
+        };
+        assert!(gameinput_paths(&raw, &nameless).iter().all(|a| matches!(
+            a,
+            Availability::Unknown { detail: Some(d), .. } if d.contains("can't be told")
+        )));
     }
 
     #[test]
@@ -1678,6 +1915,7 @@ mod tests {
         let apis = ControllerApis {
             xinput: Some(x),
             gaming_input: None,
+            gameinput: None,
         };
         let devs = devices(raw, &apis, &ProbeScope::everything(), 9);
         by_class(&devs, DeviceClass::Gamepad)[0].battery.clone()
@@ -1770,6 +2008,7 @@ mod tests {
         let apis = ControllerApis {
             xinput: Some(x),
             gaming_input: None,
+            gameinput: None,
         };
         snap.devices = devices(raw, &apis, &ProbeScope::everything(), 9);
         snap.findings.clear();

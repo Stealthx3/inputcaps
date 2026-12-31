@@ -20,7 +20,7 @@ Command Prompt or PowerShell, in the folder it is in:
 | `raw_input` | Every keyboard, mouse and HID collection: vendor, product and version, usage, buttons or keys, whether the interface is an XInput controller too (`IG_` in its name), whether it is Bluetooth, and where it sits in Plug and Play (container id, outermost enumerator, the name the device reports on its bus) | A device's own name; one device often has several entries |
 | `xinput` | The four slots: subtype, rumble motors, buttons, wireless, battery | Any name or id; a fifth controller |
 | `gaming_input` | Windows.Gaming.Input's `RawGameController` list: name, ids, axes, buttons, switches, wireless, motors | It starts empty and fills within a second or two, so it is watched for up to two seconds; an empty list means none appeared in that time |
-| `gameinput` | Which copies of GameInput's runtime are in the system directory, beside the app's executable or loaded in the process, with the file's version. Nothing is loaded for it | Devices. A copy installed elsewhere is only seen when the process has loaded it |
+| `gameinput` | Which copies of GameInput's runtime are in the system directory, in the redistributable's registered folder, beside the app's executable or loaded in the process, with the file's version. Nothing is loaded for it | Devices. A copy installed elsewhere is only seen when the process has loaded it |
 
 - **No primary source.** Each is asked on its own, and answers aren't merged. `sightings` counts where
   the same vendor and product id turns up. That is the same *model*, not proof of the same unit, and
@@ -82,8 +82,15 @@ LED or other output. The library hands over interface names as Windows gives the
 what the app asks for and leaves censoring to the app or icereport (owner, 30 Dec). `windows-facts`, as
 an app, masks those addresses in what it prints: any 12-hex-digit part of a name, which is how a
 Bluetooth LE interface carries its address. A classic Bluetooth HID interface names none (only an
-instance hash); where Windows names one, on the Bluetooth device itself, it has the same form. GameInput is
-never loaded.
+instance hash); where Windows names one, on the Bluetooth device itself, it has the same form.
+
+GameInput is loaded only when the app says that it brings it, otherwise used only if the app has loaded it
+itself, and never loaded by `inputcaps.exe`. What that means for an app is in [consumers.md](consumers.md). InputCaps calls the library's `GameInputInitialize` directly.
+Microsoft's documentation describes only the way through its static library `gameinput.lib` and says
+nothing about a direct call; the source of that static library, which is under the MIT License, makes
+the same call. The declarations are our own, after Microsoft's MIT-licensed header for version 3
+(`NOTICE`). Their layout is checked at compile time against what the header says; only a pad seen
+through a real runtime proves it, and that is on the hardware list.
 
 ## What doesn't work yet
 
@@ -102,8 +109,8 @@ never loaded.
 3. ~~Hotplug~~ Done: `WM_DEVICECHANGE` on a hidden window, as DisplayCaps does (instead of
    `CM_Register_Notification`, which would need an interface class per device kind).
 4. HID report descriptors, driver names, battery and link, as on Linux where Windows says so.
-5. GameInput's device list, only when an app has brought the runtime. Open: the redistributable's licence
-   terms. Its Microsoft page says PC games must include it in their installer.
+5. GameInput's device list, only when an app has brought the runtime: written, not yet proven with a
+   real runtime of version 3 or later.
 
 ### W2 Checks
 - **Steam Input.** Steam can give a game a virtual controller and hide the real one, so an app sees one

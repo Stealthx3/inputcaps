@@ -305,8 +305,7 @@ pub(crate) fn probe_inner(
         _ => vec![],
     };
     #[cfg(windows)]
-    let win_read = (win && wants_devices)
-        .then(|| crate::windows::live_devices(scope, now, opts.deadline(Backend::GamingInput)));
+    let win_read = (win && wants_devices).then(|| crate::windows::live_devices(scope, now, opts));
     #[cfg(not(windows))]
     let win_read: Option<(Vec<inputcaps_model::Device>, Availability)> = None;
     let win_availability = win_read.map(|(d, a)| {

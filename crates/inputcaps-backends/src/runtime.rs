@@ -60,11 +60,14 @@ pub enum Backend {
     /// empty and fills by itself within up to two seconds; it is watched only until this backend's
     /// deadline, and a list cut short says so (`timeout`) instead of "not listed".
     GamingInput,
+    /// GameInput's controller list, for a pad's paths on Windows, when the app has brought its
+    /// runtime. Past the deadline the call is left to finish on its own thread.
+    GameInput,
 }
 
 impl Backend {
     /// Every backend.
-    pub const ALL: [Backend; 8] = [
+    pub const ALL: [Backend; 9] = [
         Self::Sysfs,
         Self::Evdev,
         Self::Environment,
@@ -73,7 +76,24 @@ impl Backend {
         Self::Cec,
         Self::Drift,
         Self::GamingInput,
+        Self::GameInput,
     ];
+}
+
+/// What a probe may do with Microsoft's GameInput on Windows. Asking it may start its service, and the
+/// library then stays loaded until the process ends. An app that ships GameInput answers for
+/// Microsoft's licence terms.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GameInputUse {
+    /// Ask it only if the app has loaded it itself. InputCaps loads nothing.
+    #[default]
+    IfLoaded,
+    /// The app says that it brings GameInput. InputCaps uses a loaded copy or else loads one, chosen
+    /// as Microsoft's own loader does: the highest version among the system directory, the
+    /// redistributable's folder and a `GameInputRedist.dll` beside the app's executable.
+    Brought,
+    /// Neither load nor ask it.
+    Never,
 }
 
 /// Probe options.
@@ -88,6 +108,8 @@ pub struct ProbeOptions {
     /// Opt-in: sample a pad's axes for this long to check stick drift. Never applies to keyboards
     /// or mice. Off by default.
     pub drift_sample: Option<Duration>,
+    /// Windows: whether GameInput is asked too, and whether InputCaps may load it.
+    pub gameinput: GameInputUse,
     /// Extra quirk-pack directories from the application's bundle; they override the bundled
     /// pack and the system directories.
     pub quirk_dirs: Vec<std::path::PathBuf>,
@@ -118,6 +140,7 @@ impl ProbeOptions {
             deadlines: vec![],
             cec: false,
             drift_sample: None,
+            gameinput: GameInputUse::IfLoaded,
             quirk_dirs: vec![],
             rule_dirs: vec![],
             mappings: vec![],
@@ -145,6 +168,19 @@ impl ProbeOptions {
             self.deadlines
                 .push((Backend::Drift, length + Duration::from_secs(1)));
         }
+        self
+    }
+
+    /// Says that the app brings GameInput (Windows), so that InputCaps may load it: see
+    /// [`GameInputUse::Brought`].
+    pub fn with_gameinput(mut self) -> Self {
+        self.gameinput = GameInputUse::Brought;
+        self
+    }
+
+    /// Turns GameInput off (Windows): it is neither loaded nor asked.
+    pub fn without_gameinput(mut self) -> Self {
+        self.gameinput = GameInputUse::Never;
         self
     }
 
@@ -188,6 +224,7 @@ impl ProbeOptions {
             .iter()
             .filter(|b| **b != Backend::Cec || self.cec)
             .filter(|b| **b != Backend::Drift || self.drift_sample.is_some())
+            .filter(|b| **b != Backend::GameInput || self.gameinput != GameInputUse::Never)
             .map(|b| self.deadline(*b))
             .try_fold(Duration::ZERO, |acc, d| d.map(|d| acc.max(d)))
     }
