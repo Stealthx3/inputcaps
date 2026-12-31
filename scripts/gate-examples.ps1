@@ -89,9 +89,10 @@ $snap = ($probe.Lines -join "`n") | ConvertFrom-Json
 $r = Run 'inputcaps.exe explain'
 Write-Output ($r.Lines | ForEach-Object { "      $_" })
 $missing = @($snap.devices | Where-Object { $r.Lines -notcontains "  id      $($_.id)" })
-$paths = @($snap.devices | ForEach-Object { $_.paths }).Count
+# An empty or missing list comes through as one $null, which counts as 1: leave it out.
+$paths = @($snap.devices | ForEach-Object { $_.paths } | Where-Object { $_ }).Count
 $shown = @($r.Lines -match '^  path ').Count
-$end = "$(@($snap.devices).Count) device(s), $(@($snap.findings).Count) finding(s)."
+$end = "$(@($snap.devices).Count) device(s), $(@($snap.findings | Where-Object { $_ }).Count) finding(s)."
 Report ($r.Code -eq 0 -and $missing.Count -eq 0 -and $shown -eq $paths -and $r.Lines[-1] -eq $end) "explain names every device and its $paths path(s): $($r.Lines[-1])" "expected: $end"
 
 if ($script:failed) { Write-Output "examples: $($script:failed) check(s) failed"; exit 1 }
