@@ -109,7 +109,9 @@ fn xinput_reach(apis: &ControllerApis, units: &[Unit]) -> (Availability, String)
     let units = units.iter().filter(|u| u.xinput).count();
     match (units, slots.len()) {
         (_, 0) => (
-            not_exposed("no XInput slot is connected, though the unit has an XInput interface".into()),
+            not_exposed(
+                "no XInput slot is connected, though the unit has an XInput interface".into(),
+            ),
             label,
         ),
         (1, 1) => (Availability::Read, format!("XInput slot {}", slots[0])),
@@ -117,7 +119,10 @@ fn xinput_reach(apis: &ControllerApis, units: &[Unit]) -> (Availability, String)
             let list: Vec<String> = slots.iter().map(u32::to_string).collect();
             (
                 Availability::Read,
-                format!("XInput, one of slots {} (XInput names no ids)", list.join(", ")),
+                format!(
+                    "XInput, one of slots {} (XInput names no ids)",
+                    list.join(", ")
+                ),
             )
         }
         (u, s) => (
@@ -131,7 +136,11 @@ fn xinput_reach(apis: &ControllerApis, units: &[Unit]) -> (Availability, String)
 }
 
 /// Windows.Gaming.Input's reach for a unit, matched by vendor and product id, and the hop's label.
-fn gaming_reach(apis: &ControllerApis, units: &[Unit], ids: Option<(u16, u16)>) -> (Availability, String) {
+fn gaming_reach(
+    apis: &ControllerApis,
+    units: &[Unit],
+    ids: Option<(u16, u16)>,
+) -> (Availability, String) {
     let label = "Windows.Gaming.Input".to_string();
     let facts = match apis.gaming_input {
         None => {
@@ -164,7 +173,10 @@ fn gaming_reach(apis: &ControllerApis, units: &[Unit], ids: Option<(u16, u16)>) 
     let seen: Vec<_> = facts
         .controllers
         .iter()
-        .filter(|c| c.vendor_id.as_deref() == Some(vh.as_str()) && c.product_id.as_deref() == Some(ph.as_str()))
+        .filter(|c| {
+            c.vendor_id.as_deref() == Some(vh.as_str())
+                && c.product_id.as_deref() == Some(ph.as_str())
+        })
         .collect();
     let same_model = units.iter().filter(|u| u.ids == Some((v, p))).count();
     if facts.cut_short && seen.len() < same_model {
@@ -244,13 +256,19 @@ fn paths(
     );
     let mut out = vec![];
     if scope.app_apis.includes(&AppApi::RawInput) {
-        out.push(path(AppApi::RawInput, (Availability::Read, "Raw Input".into())));
+        out.push(path(
+            AppApi::RawInput,
+            (Availability::Read, "Raw Input".into()),
+        ));
     }
     if pad && unit.xinput && scope.app_apis.includes(&AppApi::XInput) {
         out.push(path(AppApi::XInput, xinput_reach(apis, units)));
     }
     if pad && scope.app_apis.includes(&AppApi::GamingInput) {
-        out.push(path(AppApi::GamingInput, gaming_reach(apis, units, unit.ids)));
+        out.push(path(
+            AppApi::GamingInput,
+            gaming_reach(apis, units, unit.ids),
+        ));
     }
     out
 }
@@ -396,7 +414,9 @@ pub fn devices(
                 .find(|d| d.kind == RawKind::Hid && d.vendor_id.is_some())
                 .or_else(|| g.iter().find(|d| d.vendor_id.is_some()));
             Unit {
-                ids: with_ids.and_then(|d| Some((hex(d.vendor_id.as_deref())?, hex(d.product_id.as_deref())?))),
+                ids: with_ids.and_then(|d| {
+                    Some((hex(d.vendor_id.as_deref())?, hex(d.product_id.as_deref())?))
+                }),
                 xinput: g.iter().any(|d| d.xinput_interface),
             }
         })
@@ -593,7 +613,10 @@ mod tests {
 
     /// The id's location part for a container: its hash.
     fn win(container: &str) -> String {
-        format!("win-{}", stable_hash(container).trim_start_matches("sha256:"))
+        format!(
+            "win-{}",
+            stable_hash(container).trim_start_matches("sha256:")
+        )
     }
 
     fn place(container: &str, enumerator: &str, name: Option<&str>) -> Option<PnpPlace> {
@@ -665,7 +688,12 @@ mod tests {
 
     #[test]
     fn interfaces_of_one_unit_are_one_device() {
-        let devs = devices(&machine(), &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         assert_eq!(
             devs.len(),
             5,
@@ -708,7 +736,12 @@ mod tests {
 
     #[test]
     fn a_pad_is_a_gamepad_with_its_ids() {
-        let devs = devices(&machine(), &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         assert!(matches!(
             pad.class,
@@ -725,7 +758,12 @@ mod tests {
 
     #[test]
     fn the_null_container_and_software_devices() {
-        let devs = devices(&machine(), &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let laptop = devs
             .iter()
             .find(|d| d.id.0.starts_with("input:win-unit-"))
@@ -794,7 +832,12 @@ mod tests {
             ),
         );
         kbd.pnp = vmbus("e0870d391765db97");
-        let devs = devices(&[mouse, kbd], &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &[mouse, kbd],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let ids: Vec<_> = devs.iter().map(|d| d.id.0.as_str()).collect();
         assert_eq!(
             ids,
@@ -845,7 +888,7 @@ mod tests {
         }
     }
 
-    fn reach<'a>(d: &'a Device, api: AppApi) -> Option<&'a InputPath> {
+    fn reach(d: &Device, api: AppApi) -> Option<&InputPath> {
         d.paths.iter().find(|p| p.app_api == api)
     }
 
@@ -859,12 +902,18 @@ mod tests {
         let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         let apis_of = |d: &Device| d.paths.iter().map(|p| p.app_api).collect::<Vec<_>>();
-        assert_eq!(apis_of(pad), [AppApi::RawInput, AppApi::XInput, AppApi::GamingInput]);
+        assert_eq!(
+            apis_of(pad),
+            [AppApi::RawInput, AppApi::XInput, AppApi::GamingInput]
+        );
         for p in &pad.paths {
             assert_eq!(p.reaches_app, Availability::Read, "{p:?}");
             assert_eq!(p.hops[0].label, "usb");
         }
-        assert_eq!(reach(pad, AppApi::XInput).unwrap().hops[1].label, "XInput slot 0");
+        assert_eq!(
+            reach(pad, AppApi::XInput).unwrap().hops[1].label,
+            "XInput slot 0"
+        );
         assert_eq!(
             reach(pad, AppApi::GamingInput).unwrap().hops[1].label,
             "Windows.Gaming.Input: Controller (Xbox 360)"
@@ -878,7 +927,8 @@ mod tests {
     fn two_pads_of_one_model_are_told_apart_only_by_count() {
         let mut raw = machine();
         let mut second = raw[0].clone();
-        second.pnp.as_mut().unwrap().container_id = Some("99999999-8888-4777-8666-555555555555".into());
+        second.pnp.as_mut().unwrap().container_id =
+            Some("99999999-8888-4777-8666-555555555555".into());
         raw.push(second);
         let (x, g) = (xinput(&[1]), gaming(&[("045e", "028e")]));
         let apis = ControllerApis {
@@ -890,9 +940,15 @@ mod tests {
         assert_eq!(pads.len(), 2);
         for pad in pads {
             let xi = reach(pad, AppApi::XInput).unwrap();
-            assert!(matches!(&xi.reaches_app, Availability::Unknown { reason: UnknownReason::NotExposed, detail: Some(d) } if d.contains("2 Xbox-style units and 1")), "{xi:?}");
+            assert!(
+                matches!(&xi.reaches_app, Availability::Unknown { reason: UnknownReason::NotExposed, detail: Some(d) } if d.contains("2 Xbox-style units and 1")),
+                "{xi:?}"
+            );
             let gi = reach(pad, AppApi::GamingInput).unwrap();
-            assert!(matches!(&gi.reaches_app, Availability::Unknown { detail: Some(d), .. } if d.contains("1 of the 2")), "{gi:?}");
+            assert!(
+                matches!(&gi.reaches_app, Availability::Unknown { detail: Some(d), .. } if d.contains("1 of the 2")),
+                "{gi:?}"
+            );
         }
         // Two slots for two units: both reach the app, but which slot is whose isn't known.
         let x = xinput(&[0, 2]);
@@ -908,10 +964,21 @@ mod tests {
 
     #[test]
     fn unasked_or_unreadable_apis_say_why() {
-        let devs = devices(&machine(), &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         for api in [AppApi::XInput, AppApi::GamingInput] {
-            assert!(matches!(reach(pad, api).unwrap().reaches_app, Availability::Unknown { reason: UnknownReason::NotRequested, .. }));
+            assert!(matches!(
+                reach(pad, api).unwrap().reaches_app,
+                Availability::Unknown {
+                    reason: UnknownReason::NotRequested,
+                    ..
+                }
+            ));
         }
         let broken = Answer::Unavailable {
             detail: "RoInitialize failed".into(),
@@ -923,8 +990,16 @@ mod tests {
         };
         let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
-        assert!(matches!(reach(pad, AppApi::XInput).unwrap().reaches_app, Availability::Unknown { reason: UnknownReason::ReadError, .. }));
-        assert!(matches!(&reach(pad, AppApi::GamingInput).unwrap().reaches_app, Availability::Unknown { reason: UnknownReason::NotExposed, detail: Some(d) } if d.contains("045e:028e")));
+        assert!(matches!(
+            reach(pad, AppApi::XInput).unwrap().reaches_app,
+            Availability::Unknown {
+                reason: UnknownReason::ReadError,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&reach(pad, AppApi::GamingInput).unwrap().reaches_app, Availability::Unknown { reason: UnknownReason::NotExposed, detail: Some(d) } if d.contains("045e:028e"))
+        );
     }
 
     #[test]
@@ -944,9 +1019,15 @@ mod tests {
         let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         let gi = reach(pad, AppApi::GamingInput).unwrap();
-        assert!(matches!(&gi.reaches_app, Availability::Unknown { reason: UnknownReason::Timeout, detail: Some(d) } if d.contains("150 ms")), "{gi:?}");
+        assert!(
+            matches!(&gi.reaches_app, Availability::Unknown { reason: UnknownReason::Timeout, detail: Some(d) } if d.contains("150 ms")),
+            "{gi:?}"
+        );
         // The other paths don't wait for it.
-        assert_eq!(reach(pad, AppApi::XInput).unwrap().reaches_app, Availability::Read);
+        assert_eq!(
+            reach(pad, AppApi::XInput).unwrap().reaches_app,
+            Availability::Read
+        );
     }
 
     #[test]
@@ -956,7 +1037,11 @@ mod tests {
         let devs = devices(&machine(), &ControllerApis::default(), &scope, 9);
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         assert_eq!(pad.paths.len(), 1);
-        assert!(by_class(&devs, DeviceClass::Keyboard).iter().all(|k| k.paths.is_empty()));
+        assert!(
+            by_class(&devs, DeviceClass::Keyboard)
+                .iter()
+                .all(|k| k.paths.is_empty())
+        );
         assert!(wants_controller_apis(&machine(), &ProbeScope::everything()));
         let no_pads: Vec<_> = machine().into_iter().skip(1).collect();
         assert!(!wants_controller_apis(&no_pads, &ProbeScope::everything()));
@@ -966,19 +1051,33 @@ mod tests {
     fn a_receiver_with_a_keyboard_and_a_mouse_names_both() {
         // One container, no reliable sign to split: one device that lists both classes.
         let rx = "0b0b0b0b-1c1c-4d4d-8e8e-9f9f9f9f9f9f";
-        let mut kbd = hid(0x01, 0x06, "046d", "c52b", place(rx, "USB", Some("USB Receiver")));
+        let mut kbd = hid(
+            0x01,
+            0x06,
+            "046d",
+            "c52b",
+            place(rx, "USB", Some("USB Receiver")),
+        );
         kbd.kind = RawKind::Keyboard;
         let mut mouse = hid(0x01, 0x02, "046d", "c52b", place(rx, "USB", None));
         mouse.kind = RawKind::Mouse;
         let raw = [kbd, mouse];
-        let devs = devices(&raw, &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &raw,
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         assert_eq!(devs.len(), 1);
         assert_eq!(devs[0].class.known(), Some(&DeviceClass::Keyboard));
         assert_eq!(devs[0].other_classes, [DeviceClass::Mouse]);
         // A scope asking for mice only still gets the receiver.
         let mut scope = ProbeScope::everything();
         scope.device_classes = inputcaps_model::Selection::Only(vec![DeviceClass::Mouse]);
-        assert_eq!(devices(&raw, &ControllerApis::default(), &scope, 9).len(), 1);
+        assert_eq!(
+            devices(&raw, &ControllerApis::default(), &scope, 9).len(),
+            1
+        );
     }
 
     #[test]
@@ -988,9 +1087,20 @@ mod tests {
         p.parent_enumerator = Some("ROOT".into());
         let mut pad = hid(0x01, 0x05, "045e", "028e", Some(p));
         pad.xinput_interface = true;
-        let devs = devices(&[pad], &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &[pad],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let d = &devs[0];
-        assert!(matches!(d.origin, Origin::Virtual { via: VirtualVia::Software, .. }));
+        assert!(matches!(
+            d.origin,
+            Origin::Virtual {
+                via: VirtualVia::Software,
+                ..
+            }
+        ));
         assert_eq!(d.transport.known(), Some(&Transport::Virtual));
         assert!(d.identity.bustype.known().is_none());
     }
@@ -1002,19 +1112,52 @@ mod tests {
             error: Some("CM_Locate_DevNodeW: CONFIGRET 0xd".into()),
             ..PnpPlace::default()
         });
-        let mut half = hid(0x01, 0x05, "045e", "028e", place(PAD_CONTAINER, "USB", None));
+        let mut half = hid(
+            0x01,
+            0x05,
+            "045e",
+            "028e",
+            place(PAD_CONTAINER, "USB", None),
+        );
         half.vendor_id = None;
         half.product_id = None;
         half.error = Some("GetRawInputDeviceInfo: Access is denied. (0x80070005)".into());
-        let devs = devices(&[lost, half], &ControllerApis::default(), &ProbeScope::everything(), 9);
-        let state = |d: &Device, l| d.layers.iter().find(|x| x.layer == l).unwrap().availability.clone();
+        let devs = devices(
+            &[lost, half],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
+        let state = |d: &Device, l| {
+            d.layers
+                .iter()
+                .find(|x| x.layer == l)
+                .unwrap()
+                .availability
+                .clone()
+        };
         for d in &devs {
-            assert_eq!(state(d, LayerKind::Device), Availability::Partial, "{}", d.id.0);
+            assert_eq!(
+                state(d, LayerKind::Device),
+                Availability::Partial,
+                "{}",
+                d.id.0
+            );
         }
-        let lost = devs.iter().find(|d| d.id.0.starts_with("input:win-if-")).unwrap();
-        assert!(matches!(&lost.transport, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0xd")));
-        let half = devs.iter().find(|d| d.id.0.contains(&win(PAD_CONTAINER))).unwrap();
-        assert!(matches!(&half.identity.vendor, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0x80070005")));
+        let lost = devs
+            .iter()
+            .find(|d| d.id.0.starts_with("input:win-if-"))
+            .unwrap();
+        assert!(
+            matches!(&lost.transport, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0xd"))
+        );
+        let half = devs
+            .iter()
+            .find(|d| d.id.0.contains(&win(PAD_CONTAINER)))
+            .unwrap();
+        assert!(
+            matches!(&half.identity.vendor, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0x80070005"))
+        );
     }
 
     #[test]
@@ -1026,20 +1169,48 @@ mod tests {
         p.bluetooth_address = Some("00:00:5e:00:53:03".into());
         let mut bt = hid(0x01, 0x05, "054c", "0ce6", Some(p));
         bt.bluetooth = true;
-        let devs = devices(&[usb, bt], &ControllerApis::default(), &ProbeScope::everything(), 9);
-        let kbd = devs.iter().find(|d| d.id.0.contains(&win(KBD_CONTAINER))).unwrap();
+        let devs = devices(
+            &[usb, bt],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
+        let kbd = devs
+            .iter()
+            .find(|d| d.id.0.contains(&win(KBD_CONTAINER)))
+            .unwrap();
         let uniq = kbd.identity.uniq.as_ref().unwrap();
         assert_eq!(uniq.kind, SensitiveKind::Serial);
-        let pad = devs.iter().find(|d| d.id.0.contains(&win(PAD_CONTAINER))).unwrap();
-        assert_eq!(pad.identity.uniq.as_ref().unwrap().kind, SensitiveKind::BluetoothAddress);
-        assert!(pad.correlation.iter().any(|k| matches!(k.id, CorrelationId::Bluetooth { .. })));
+        let pad = devs
+            .iter()
+            .find(|d| d.id.0.contains(&win(PAD_CONTAINER)))
+            .unwrap();
+        assert_eq!(
+            pad.identity.uniq.as_ref().unwrap().kind,
+            SensitiveKind::BluetoothAddress
+        );
+        assert!(
+            pad.correlation
+                .iter()
+                .any(|k| matches!(k.id, CorrelationId::Bluetooth { .. }))
+        );
         assert_eq!(pad.transport.known(), Some(&Transport::Bluetooth));
     }
 
     #[test]
     fn ids_are_stable_and_unique() {
-        let a = devices(&machine(), &ControllerApis::default(), &ProbeScope::everything(), 1);
-        let b = devices(&machine(), &ControllerApis::default(), &ProbeScope::everything(), 2);
+        let a = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            1,
+        );
+        let b = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            2,
+        );
         let ids: Vec<_> = a.iter().map(|d| &d.id).collect();
         assert_eq!(ids, b.iter().map(|d| &d.id).collect::<Vec<_>>());
         let mut uniq = ids.clone();

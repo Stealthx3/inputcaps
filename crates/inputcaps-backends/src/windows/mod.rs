@@ -744,6 +744,7 @@ mod tests {
                 ..GamingController::default()
             }],
             watched_ms: 300,
+            cut_short: false,
         };
         let xinput = XInputFacts {
             library: "xinput1_4.dll".into(),

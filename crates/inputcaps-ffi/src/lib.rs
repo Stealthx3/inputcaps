@@ -758,12 +758,12 @@ mod tests {
         assert!(parse_options(None).unwrap().default_deadline.is_some());
         let o = parse_options(Some(r#"{"deadline_ms":0,"cec":true,"redact":false}"#)).unwrap();
         assert!(o.cec && o.default_deadline.is_none());
+        assert_eq!(o.redaction, Some(RedactionPolicy::keep_all()));
         let o = parse_options(Some(r#"{"gaming_input_ms":0}"#)).unwrap();
         assert_eq!(
             o.deadline(inputcaps_backends::runtime::Backend::GamingInput),
             Some(Duration::from_secs(2))
         );
-        assert_eq!(o.redaction, Some(RedactionPolicy::keep_all()));
         assert!(parse_options(Some(r#"{"nope":1}"#)).is_err());
         assert_eq!(parse_scope(Some("{}")).unwrap(), ProbeScope::everything());
         let s = parse_scope(Some(
