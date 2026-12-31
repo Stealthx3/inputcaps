@@ -23,11 +23,12 @@ cmd=(inputcaps capture --out "$out" --label "$label")
 # shellcheck disable=SC2206
 [ -n "${PASSIVE_CMD:-}" ] && cmd=($PASSIVE_CMD)
 strace -f -qq -e trace=openat,ioctl,read,readv,write,writev,close -o "$trace.named" "${cmd[@]}" >"$trace.out" || cmd_rc=$?
+# A command that failed or never ran leaves nothing to check, which must not pass.
+[ "${cmd_rc:-0}" -eq 0 ] || { echo "passive check: FAIL, the traced command exited ${cmd_rc}: ${cmd[*]}" >&2; rm -f "$trace" "$trace.out" "$trace.named"; exit 1; }
 allow=()
 for n in ${PASSIVE_ALLOW_READS:-}; do allow+=(--allow-reads "$n"); done
 rc=0
 python3 scripts/sim/check-passive.py "$trace.named" "${allow[@]}" || rc=$?
 [ $rc -eq 0 ] || { rm -f "$trace" "$trace.out" "$trace.named"; exit 1; }
-[ "${cmd_rc:-0}" -eq 0 ] || echo "note: the traced command exited ${cmd_rc}"
 cat "$trace.out"
 rm -f "$trace" "$trace.out" "$trace.named"
