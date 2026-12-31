@@ -210,7 +210,7 @@ pub enum DistroFamily {
     Arch,
     /// openSUSE and SUSE.
     Suse,
-    /// Microsoft Windows (schema 1.1).
+    /// Microsoft Windows (schema 1.2).
     Windows,
     /// Anything else (generic hints).
     Other,
@@ -240,7 +240,7 @@ pub enum Sandbox {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         missing: Vec<PermissionGap>,
     },
-    /// A Windows AppContainer: an MSIX or UWP app (schema 1.1).
+    /// A Windows AppContainer: an MSIX or UWP app (schema 1.2).
     AppContainer,
 }
 

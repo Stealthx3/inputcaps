@@ -11,7 +11,8 @@ drift from the code. Print it with `inputcaps schema`.
 - The file name carries the **major** version; `x-inputcaps-schema-version` and each snapshot's
   `schema_version` carry the full version (`1.1.0`; 1.1.0 added `library_version`, the unknown reason
   `internal` and the finding code `SANDBOX_PERMISSION_MISSING`, and made the CEC physical address a
-  number: 1.0.0 was never published, so that one change of type stays within v1).
+  number: 1.0.0 was never published, so that one change of type stays within v1; 1.2.0 adds the distro
+  family `windows` and the sandbox `app_container`).
 - The schema is a draft until InputCaps 1.0. From 1.0, changes within v1 are **additive only**: new
   optional fields, new enum variants, new finding codes. Consumers must ignore unknown fields and treat
   unknown enum values as "other".

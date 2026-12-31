@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! The reads behind [`super`]. Lists and capabilities only: see the parent module for what is never
 //! done here.
 
@@ -18,8 +18,9 @@ use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppConta
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, OSVERSIONINFOW};
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 use windows::Win32::UI::Input::XboxController::{
     XINPUT_BATTERY_INFORMATION, XINPUT_CAPABILITIES, XINPUT_CAPS_FFB_SUPPORTED,
@@ -35,7 +36,7 @@ use windows::core::{PCSTR, s, w};
 use super::{
     Answer, GameInputFacts, GamingController, GamingInputFacts, KeyboardFacts, MouseFacts,
     OsVersion, RawDevice, RawInputFacts, RawKind, SystemFacts, XInputController, XInputFacts,
-    XInputSlot, hex4, usage_name, xinput_battery, xinput_subtype,
+    XInputSlot, hex4, raw_list_hidden, usage_name, xinput_battery, xinput_subtype,
 };
 
 /// What a user32 raw-input call returns when it fails.
@@ -88,8 +89,20 @@ fn app_container() -> Option<bool> {
     r.ok().map(|()| value != 0)
 }
 
+/// The Remote Desktop session this process runs in (0 for services and SSH logins).
+fn session_id() -> Option<u32> {
+    let mut id = 0u32;
+    // SAFETY: writes one u32 for this process's own id.
+    unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut id) }
+        .ok()
+        .map(|()| id)
+}
+
 pub(super) fn raw_input() -> Answer<RawInputFacts> {
     match raw_list() {
+        Ok(list) if let Some(detail) = raw_list_hidden(list.len(), session_id()) => {
+            Answer::Unavailable { detail }
+        }
         Ok(list) => Answer::Read {
             facts: RawInputFacts {
                 devices: list.iter().map(raw_device).collect(),

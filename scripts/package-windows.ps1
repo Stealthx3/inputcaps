@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Puts a Windows build into one zip and checks it as a user would meet it. Run on Windows, from the
 # repository root, after:
 #   cargo build --release --locked -p inputcaps-cli -p inputcaps-ffi
@@ -24,7 +24,8 @@ if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 $versionLine = & "$built\inputcaps.exe" --version
 if ($versionLine -notmatch '^inputcaps (\S+) \(snapshot schema (\S+)\)$') { throw "unexpected version line: $versionLine" }
 $version, $schema = $Matches[1], $Matches[2]
-$name = if ($Release) { "inputcaps-$version-windows-x86_64" } else { "inputcaps-$version-dev-windows-x86_64" }
+# A version that already names a pre-release (1.2.0-dev) isn't marked twice.
+$name = if ($Release -or $version -match '-') { "inputcaps-$version-windows-x86_64" } else { "inputcaps-$version-dev-windows-x86_64" }
 $folder = New-Item -ItemType Directory -Force (Join-Path $work $name)
 
 # Flat: everything a terminal user needs is next to the exe.
@@ -36,8 +37,7 @@ $contents = [ordered]@{
     'schema\inputcaps-snapshot-v1.schema.json'      = 'inputcaps-snapshot-v1.schema.json'
     'docs\WINDOWS.md'                               = 'WINDOWS.md'
     'docs\CHANGELOG.md'                             = 'CHANGELOG.md'
-    'LICENSE-MIT'                                   = 'LICENSE-MIT.txt'
-    'LICENSE-APACHE'                                = 'LICENSE-APACHE.txt'
+    'LICENSE'                                       = 'LICENSE.txt'
     'NOTICE'                                        = 'NOTICE.txt'
 }
 foreach ($from in $contents.Keys) { Copy-Item $from (Join-Path $folder $contents[$from]) }
@@ -78,7 +78,9 @@ try {
                 $says = "Windows build $($json.environment.os.value.version_id)"
             } else {
                 $good = $exit -eq 0 -and $json.raw_input -and $json.xinput -and $json.gaming_input -and $json.gameinput
-                $says = "raw_input=$($json.raw_input.status) ($(@($json.raw_input.facts.devices).Count) devices), xinput=$($json.xinput.status), " +
+                # A count only for a list that was read: an unavailable source has none.
+                $raw = if ($json.raw_input.status -eq 'read') { "read ($(@($json.raw_input.facts.devices).Count) devices)" } else { $json.raw_input.status }
+                $says = "raw_input=$raw, xinput=$($json.xinput.status), " +
                     "gaming_input=$($json.gaming_input.status) $($json.gaming_input.detail), gameinput inbox=$($json.gameinput.facts.inbox_runtime)"
             }
             Report $good "alone from ${shell}: $command -> $says" ($text -split "`n")

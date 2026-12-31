@@ -1,4 +1,4 @@
-# InputCaps on Windows (WS5, 1.1)
+# InputCaps on Windows (WS5, 1.2)
 
 Status, 30 December 2026: **the first step is in, the port is not finished.** `inputcaps.exe` runs on
 Windows and prints what four of Windows' input APIs report. Devices, hotplug and diagnostics in
@@ -26,15 +26,20 @@ Command Prompt or PowerShell, in the folder it is in:
   the same vendor and product id turns up. That is the same *model*, not proof of the same unit, and
   XInput's slots have no ids to match at all.
 - **A source that can't be read** says `unavailable` with the reason. That is not "no devices".
+  Raw Input is one: in session 0 (a service, or an SSH login such as the lab's) Windows lists no
+  raw-input devices at all, so an empty list there says `unavailable` instead of none. It needs a
+  signed-in desktop session.
 - **`probe`** gives the environment (Windows' build, whether the process is in an AppContainer). Its
   other layers say `unknown` (`not_implemented`), with the reason.
 - **The C library** (`inputcaps.dll`, `inputcaps.lib`, `inputcaps.h`) is the same API. It returns what
-  `probe` does. `windows-facts` has no C function yet: its layout may change before 1.1.
+  `probe` does. `windows-facts` has no C function yet: its layout may change before 1.2.
 
 ### What it never does
 
 It doesn't register for raw input, read key presses, mouse movement or controller state, or send rumble,
-LED or other output. Bluetooth addresses that Windows puts in device names are masked. GameInput is
+LED or other output. The library hands over interface names as Windows gives them, Bluetooth addresses included: it collects
+what the app asks for and leaves censoring to the app or icereport (owner, 30 Dec). `windows-facts`, as
+an app, masks those addresses in what it prints. GameInput is
 never loaded.
 
 ## What doesn't work yet

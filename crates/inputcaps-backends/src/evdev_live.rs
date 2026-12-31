@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! The evdev layer's system calls (Linux): the ioctls, the drift sample and the permission checks.
 //! What they may and may not do is in the parent module.
 

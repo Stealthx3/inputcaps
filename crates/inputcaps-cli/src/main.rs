@@ -226,7 +226,7 @@ fn cmd_probe(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_windows_facts(args: &[String]) -> Result<(), String> {
-    use inputcaps_backends::windows::{Source, read_live};
+    use inputcaps_backends::windows::{Answer, Source, mask_addresses, read_live};
     let mut sources = vec![];
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -244,7 +244,14 @@ fn cmd_windows_facts(args: &[String]) -> Result<(), String> {
     if sources.is_empty() {
         sources = Source::ALL.to_vec();
     }
-    let facts = read_live(&sources)?;
+    let mut facts = read_live(&sources)?;
+    // The library hands over interface names as Windows gives them; this tool, like any app,
+    // censors what it prints: Bluetooth addresses are masked (owner, 30 Dec).
+    if let Some(Answer::Read { facts: raw }) = facts.raw_input.as_mut() {
+        for d in &mut raw.devices {
+            d.interface = d.interface.as_deref().map(mask_addresses);
+        }
+    }
     println!(
         "{}",
         serde_json::to_string_pretty(&facts).map_err(|e| e.to_string())?

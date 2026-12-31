@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! What Windows' input APIs report, one API at a time.
 //!
 //! Windows has several input APIs that see different devices and say different things about them.
@@ -155,7 +155,9 @@ pub enum RawKind {
 pub struct RawDevice {
     /// Kind.
     pub kind: RawKind,
-    /// The device interface's name, with Bluetooth addresses masked ([`mask_addresses`]).
+    /// The device interface's name, as Windows gives it. It can hold a Bluetooth address: the
+    /// library collects and the app censors (owner, 30 Dec), as `windows-facts` does with
+    /// [`mask_addresses`] before printing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface: Option<String>,
     /// Vendor id, four hex digits. From the HID attributes, or for keyboards and mice from the
@@ -200,7 +202,7 @@ impl RawDevice {
         let upper = name.map(str::to_ascii_uppercase).unwrap_or_default();
         Self {
             kind,
-            interface: name.map(mask_addresses),
+            interface: name.map(str::to_owned),
             vendor_id: ids.map(|i| hex4(i.0)),
             product_id: ids.map(|i| hex4(i.1)),
             version: None,
@@ -412,6 +414,17 @@ pub fn sightings(
 /// The class ids of the Bluetooth HID services (classic and low energy) in interface names.
 const BLUETOOTH_HID: [&str; 2] = ["{00001124-", "{00001812-"];
 
+/// Why an empty Raw Input list can't be taken as "no devices": Windows lists raw-input devices only
+/// to processes of an interactive session, so in session 0 (services, and SSH logins) the list comes
+/// back empty with a keyboard and mouse attached. `None` when an empty list can be believed.
+pub fn raw_list_hidden(devices: usize, session: Option<u32>) -> Option<String> {
+    (devices == 0 && session == Some(0)).then(|| {
+        "the list is empty in session 0 (a service or SSH login): Raw Input lists devices only to \
+         processes of a signed-in desktop session"
+            .into()
+    })
+}
+
 /// An id as four hex digits.
 pub fn hex4(id: u16) -> String {
     format!("{id:04x}")
@@ -547,6 +560,14 @@ pub fn read_live(sources: &[Source]) -> Result<WindowsFacts, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_empty_raw_list_in_session_0_is_unavailable() {
+        assert!(super::raw_list_hidden(0, Some(0)).is_some());
+        assert!(super::raw_list_hidden(0, Some(1)).is_none());
+        assert!(super::raw_list_hidden(3, Some(0)).is_none());
+        assert!(super::raw_list_hidden(0, None).is_none());
+    }
+
     use super::*;
 
     const USB_PAD: &str =

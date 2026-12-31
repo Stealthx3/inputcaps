@@ -213,9 +213,9 @@ Open research (binding): the GameInput redistributable's licence terms; simulati
 *[assumption]* The lead option for simulation is icesuite-lab's device guest (real USB HID gadgets
 over usbredir reach a Windows guest as real USB devices).
 
-### Phase 7 — Windows (WS5, release 1.1)
+### Phase 7 — Windows (WS5, release 1.2)
 
-- [x] **7.1** Builds on Windows: Linux readers kept to Linux, Linux paths never read elsewhere, schema 1.1 (`windows`, `app_container`), the environment, a Windows CI job
+- [x] **7.1** Builds on Windows: Linux readers kept to Linux, Linux paths never read elsewhere, schema 1.2 (`windows`, `app_container`), the environment, a Windows CI job
 - [x] **7.2** What each API reports as facts, each queryable, none primary: Raw Input, XInput, Windows.Gaming.Input, and whether GameInput's runtime is there (`inputcaps windows-facts`)
 - [x] **7.3** The tool runs by itself from Command Prompt and PowerShell; a checked zip (`scripts/package-windows.ps1`)
 - [ ] **7.4** Devices in snapshots, grouped by physical unit, with their paths per API
