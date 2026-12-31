@@ -41,7 +41,7 @@ Where each piece can be proved:
 | Task | What it needs | Runner | Windows guest | Owner's hardware |
 | --- | --- | --- | --- | --- |
 | **7.6 Driver** (done) | The driver service and version per unit (Configuration Manager, read only) | Proves it for Hyper-V's keyboard and mouse | QEMU's USB tablet and keyboard | A pad on `xusb22`, `HidUsb`, a vendor driver |
-| **7.6 HID descriptor summary** (done, not seen live) | `HidP_GetCaps` on the preparsed data Raw Input holds for a HID collection: no device opened, nothing read or written | **Can't show it:** its mouse and keyboard are listed as mouse and keyboard, which have no preparsed data (seen in the live probe of 31 Dec). Unit tests on made-up facts only | Only with a simulated pad: QEMU's USB tablet is a mouse to Windows too | Pads (usages, reports) |
+| **7.6 HID descriptor summary** (done, seen live) | `HidP_GetCaps` on the preparsed data Raw Input holds for a HID collection: no device opened, nothing read or written | **Can't show it:** its mouse and keyboard are listed as mouse and keyboard, which have no preparsed data (seen in the live probe of 31 Dec). Unit tests on made-up facts only | Only with a simulated pad: QEMU's USB tablet is a mouse to Windows too | Pads (usages, reports) |
 | **7.6 Battery** (done) | XInput's level for a lone Xbox-style pad. A Bluetooth LE pad's own battery service is left out: reading it talks to the device | Unit tests on made-up facts | — | A wireless Xbox pad, near empty and full |
 | **7.6 Link** | USB speed and polling interval: Windows exposes neither without talking to the hub, so these say `not_exposed` | Unit test | — | — |
 | **7.6 GameInput's devices** | Loaded only when the app says that it brings it; without its word only a copy the app loaded itself is asked (the owner's decision of 31 Dec, below, tightened after the outside review). Own declarations after Microsoft's MIT-licensed v3 header; an outside review of the unsafe part before a tag | On Windows: beside the app but not said to be brought, turned off, loaded by the app, too old, not a library, an earlier call still running. Windows.Gaming.Input doesn't load GameInput by itself (build 26200, with a pad) | A pad seen through a real runtime of version 3 or later (owner's hardware) | A pad seen through GameInput with a runtime of version 3 or later |
@@ -96,7 +96,7 @@ Where each piece can be proved:
 | `scripts/gate-examples.sh`, `gate-diag.sh`, `gate-enum.sh`, `gate-depth.sh`, `gate-remotes.sh` (Linux unchanged by Windows) | Linux guest | to rerun on the release commit |
 | `scripts/gate-sandbox.sh`: Flatpak and strict snap | Linux guests | to rerun on the release commit |
 | `scripts/package-release.sh` (Linux tarball) and `scripts/package-windows.ps1 -Release` (Windows zip) | Linux guest; runner | to run on the release commit |
-| The HID summary (7.6) read from a real HID collection, compared with the pad's known descriptor. **No version with Windows support is tagged before this** (coordinating session, 31 Dec) | Windows guest, a usbredir pad (7.7) | not started |
+| The HID summary (7.6) read from a real HID collection, compared with the pad's known descriptor. **No version with Windows support is tagged before this** (coordinating session, 31 Dec) | Windows guest, a usbredir pad (7.7) | **passed** on 31 Dec 2026 at e1f39fa, Windows 11 build 26200 (results below). Run it again if the HID reader changes |
 | Windows oracles (7.9) for every simulated pad | Windows guest | not started |
 | Owner's hardware checks in `testing/HARDWARE-CHECKS.md` | Owner | three listed (a ViGEm pad, an Xbox 360 wireless receiver with two pads, a renamed Bluetooth pad) |
 | PII scan of the tree and history; `scripts/scan-history.sh` | Host | clean |
@@ -109,3 +109,25 @@ Where each piece can be proved:
 3. The Linux tarball is rebuilt from the tag in the lab, and the Windows zip by the tag's CI run
    (`-Release`); both with their `.sha256`, attached to the GitHub release with the notes. Published
    by the coordinating session.
+
+## The HID summary's gate (31 Dec 2026)
+
+Two simulated USB pads (`scripts/sim/usb-pad.sh`), each read on Linux from its report descriptor and on
+the signed-in desktop of Windows 11 (build 26200) by InputCaps at e1f39fa, compared with
+`scripts/sim/compare_hid.py`:
+
+```
+hid summary 1209:0005: ok (gamepad; 1 reports, measured)
+hid summary 1209:0006: ok (gamepad; 4 reports, inferred)
+```
+
+| Pad | Linux, from the descriptor | Windows, from `HidP_GetCaps` |
+| --- | --- | --- |
+| `plain` 1209:0005 | gamepad; input report without an id, 7 bytes | the same, `measured` |
+| `ids` 1209:0006 | gamepad, vendor-defined part; input 1: 6 and 2: 62 bytes, output 3: 47, feature 5: 40 | input 1 and 2: 62 bytes each, output 3: 47, feature 5: 40, vendor-defined part; `inferred` |
+
+Windows gives only the largest size per kind of report, so a pad with several reports of one kind shows
+that size for each, marked inferred. That is the expected difference (input 1).
+
+In the same visit `inputcaps watch` on the desktop reported two plugs and two unplugs of the plain pad as
+exactly four updates, 178 to 367 ms each, and the pad came back with the same id.
