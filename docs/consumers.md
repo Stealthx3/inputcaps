@@ -158,6 +158,21 @@ libraries to follow:
   computer itself, is never a key: it would join a laptop's keyboard, touchpad and speakers.
 - A Bluetooth unit also carries a `bluetooth` key with its address, as on Linux.
 
+## Reading a pad while your app isn't in front (Windows)
+
+Whether input still arrives depends on the API and on how your app uses it. InputCaps can't see the
+second, so it gives no finding for this. As of 31 December 2026:
+
+| API | While another app is in front | Source |
+| --- | --- | --- |
+| Raw Input | Nothing arrives, unless the app registered with `RIDEV_INPUTSINK` and a target window (`RIDEV_EXINPUTSINK`: only what the app in front doesn't take) | Documented: [RAWINPUTDEVICE](https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-rawinputdevice) |
+| GameInput | Nothing arrives by default on a PC. From GameInput v4 `EnableBackgroundInput` changes that, before it `SetFocusPolicy` | Documented: [GameInput fundamentals](https://docs.xbox.com/build/core-features/common/input/overviews/input-fundamentals), no date on the page. An older copy of it, still in Microsoft's search results on 31 December, says that every process gets input: that is outdated |
+| XInput | Unclear. Windows 10 and later switch controller input by window focus, according to Microsoft, but a developer measured that button presses still arrive | Documented: [XInputEnable](https://learn.microsoft.com/windows/win32/api/xinput/nf-xinput-xinputenable). Against it: [Microsoft Q&A](https://learn.microsoft.com/answers/a/12803981). **Not measured by us** |
+| Windows.Gaming.Input | Not documented: the pages of [Gamepad](https://learn.microsoft.com/uwp/api/windows.gaming.input.gamepad.getcurrentreading) and [RawGameController](https://learn.microsoft.com/uwp/api/windows.gaming.input.rawgamecontroller.getcurrentreading) don't mention it | **Not measured by us** |
+
+If your app needs a pad in the background, test it with the API you use, on the Windows version you
+support.
+
 ## Sandboxes
 
 InputCaps never fails in a sandbox. What the sandbox hides is `unknown` with reason `not_granted`;
