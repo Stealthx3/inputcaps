@@ -29,7 +29,7 @@ pub(crate) fn is_change(msg: u32, wparam: usize) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::{Source, start};
+pub(crate) use imp::start;
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -192,8 +192,13 @@ mod imp {
             // SAFETY: posts to the window this test created.
             unsafe {
                 PostMessageW(Some(hwnd), 0x0400, WPARAM(0), LPARAM(0)).expect("post");
-                PostMessageW(Some(hwnd), super::super::WM_DEVICECHANGE, WPARAM(0x0007), LPARAM(0))
-                    .expect("post");
+                PostMessageW(
+                    Some(hwnd),
+                    super::super::WM_DEVICECHANGE,
+                    WPARAM(0x0007),
+                    LPARAM(0),
+                )
+                .expect("post");
             }
             assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok());
             assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
