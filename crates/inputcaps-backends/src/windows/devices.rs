@@ -780,13 +780,27 @@ pub fn devices(
             }),
             mapping: None,
             leds: None,
-            battery: (units[n].xinput && layer(LayerKind::Device) && field(FieldGroup::Battery))
+            battery: (layer(LayerKind::Device) && field(FieldGroup::Battery))
                 .then(|| {
-                    xinput_battery_of(
-                        apis,
-                        &units,
-                        prov(LayerKind::Device, "XInput", "XInputGetBatteryInformation"),
-                    )
+                    if units[n].xinput {
+                        xinput_battery_of(
+                            apis,
+                            &units,
+                            prov(LayerKind::Device, "XInput", "XInputGetBatteryInformation"),
+                        )
+                    } else {
+                        // Only a wireless device is known to have one; a cabled one isn't asked.
+                        bluetooth.then(|| {
+                            Value::unknown(
+                                UnknownReason::NotExposed,
+                                Some(
+                                    "Windows gives a battery level only for XInput pads without \
+                                     talking to the device"
+                                        .to_string(),
+                                ),
+                            )
+                        })
+                    }
                 })
                 .flatten(),
             link: None,
@@ -1681,6 +1695,38 @@ mod tests {
         assert!(unknown(&Answer::Unavailable {
             detail: "no XInput".into()
         }));
+    }
+
+    #[test]
+    fn a_bluetooth_device_without_xinput_says_why_it_has_no_level() {
+        let mut pad = hid(
+            0x01,
+            0x05,
+            "054c",
+            "0ce6",
+            place(PAD_CONTAINER, "BTHENUM", None),
+        );
+        pad.bluetooth = true;
+        let of = |raw: RawDevice| {
+            devices(
+                &[raw],
+                &ControllerApis::default(),
+                &ProbeScope::everything(),
+                9,
+            )
+            .remove(0)
+            .battery
+        };
+        assert!(matches!(
+            of(pad.clone()),
+            Some(Value::Unknown {
+                reason: UnknownReason::NotExposed,
+                ..
+            })
+        ));
+        pad.bluetooth = false;
+        pad.pnp = place(PAD_CONTAINER, "USB", None);
+        assert_eq!(of(pad), None);
     }
 
     #[test]

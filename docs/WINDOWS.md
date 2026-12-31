@@ -51,7 +51,8 @@ Command Prompt or PowerShell, in the folder it is in:
   a summary with several report ids of one kind is marked inferred, and a keyboard or mouse that
   Raw Input lists as such has none. An Xbox-style pad's battery comes from XInput, as a level (`Critical`, `Low`, `Normal`, `Full`,
   the kernel's words) and never a percentage. XInput names no ids, so it is given only when there is
-  one such pad and one connected slot, and is marked inferred; other pads have none yet. Link speed
+  one such pad and one connected slot, and is marked inferred; a Bluetooth device without
+  XInput says `not_exposed`, because reading its own battery service would talk to it. Link speed
   and polling interval say `not_exposed`. Mapping and
   remapper layers
   say `not_implemented`; nodes and seats are Linux's. In session 0 the device layer says

@@ -5,8 +5,14 @@ Status, 31 December 2026: **not ready.** Windows phases 7.1 to 7.5 are merged (t
 devices in snapshots with their paths per API, the watch); 7.6 to 7.9 remain. Nothing for 1.2 is
 tagged or released. The tag and the release are the owner's, through the coordinating session.
 
-Previous release: 1.1.0 (Linux), published 2026-12-30 as
-[`v1.1.0`](https://github.com/Stealthx3/inputcaps/releases/tag/v1.1.0).
+Previous releases (Linux):
+
+- [x] 1.1.1, published 2026-12-31 as
+  [`v1.1.1`](https://github.com/Stealthx3/inputcaps/releases/tag/v1.1.1) (tag on `3834794`, on
+  `release/1.1.x`; the tarball's SHA-256 is
+  `04a3bbed4b63731cbd48592b93bbfcca9725d1c8af69e7fbf5cd8e684ed3980f`). Its fix is on `main` too.
+- [x] 1.1.0, published 2026-12-30 as
+  [`v1.1.0`](https://github.com/Stealthx3/inputcaps/releases/tag/v1.1.0).
 
 ## What ships
 
