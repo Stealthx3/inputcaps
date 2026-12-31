@@ -306,9 +306,13 @@ fn cmd_watch(args: &[String]) -> Result<(), String> {
     let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
     let (tx, rx) = std::sync::mpsc::channel();
     let _watch = rt
-        .watch(&scope, &ProbeOptions::default().without_gameinput(), move |u| {
-            let _ = tx.send(u);
-        })
+        .watch(
+            &scope,
+            &ProbeOptions::default().without_gameinput(),
+            move |u| {
+                let _ = tx.send(u);
+            },
+        )
         .map_err(|e| e.to_string())?;
     eprintln!("watching; plug or unplug a device");
     for (seen, u) in rx.iter().enumerate() {

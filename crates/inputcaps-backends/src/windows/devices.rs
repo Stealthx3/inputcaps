@@ -23,8 +23,8 @@ use inputcaps_model::{
 };
 
 use super::{
-    Answer, GameInputAnswer, GamingInputFacts, HidCaps, NULL_CONTAINER, RawDevice, RawKind, XInputFacts, hex4,
-    software_enumerator,
+    Answer, GameInputAnswer, GamingInputFacts, HidCaps, NULL_CONTAINER, RawDevice, RawKind,
+    XInputFacts, hex4, software_enumerator,
 };
 
 /// What the controller APIs answered, when they were asked (only for a pad's paths and battery).
@@ -227,11 +227,7 @@ fn gaming_reach(
 
 /// GameInput's reach for a unit, matched by container id and, where GameInput names a container no
 /// unit has, by vendor and product id; and the hop's label.
-fn gameinput_reach(
-    apis: &ControllerApis,
-    units: &[Unit],
-    unit: &Unit,
-) -> (Availability, String) {
+fn gameinput_reach(apis: &ControllerApis, units: &[Unit], unit: &Unit) -> (Availability, String) {
     let label = "GameInput".to_string();
     let unknown = |reason, detail: String| Availability::Unknown {
         reason,
@@ -251,10 +247,9 @@ fn gameinput_reach(
                     UnknownReason::NotRequested,
                     format!("the app turned GameInput off for this probe ({terms})"),
                 ),
-                Some(GameInputAnswer::NotBrought { detail }) => unknown(
-                    UnknownReason::LibraryMissing,
-                    format!("{detail} ({terms})"),
-                ),
+                Some(GameInputAnswer::NotBrought { detail }) => {
+                    unknown(UnknownReason::LibraryMissing, format!("{detail} ({terms})"))
+                }
                 Some(GameInputAnswer::TooOld { detail }) => unknown(
                     UnknownReason::NotExposed,
                     format!("GameInput's runtime is too old for version 3 of its API: {detail}"),
@@ -279,8 +274,11 @@ fn gameinput_reach(
     }
     let Some((v, p)) = unit.ids else {
         return (
-            not_exposed("GameInput lists no controller in the unit's container, and the unit has no \
-                         vendor and product id to match".into()),
+            not_exposed(
+                "GameInput lists no controller in the unit's container, and the unit has no \
+                         vendor and product id to match"
+                    .into(),
+            ),
             label,
         );
     };
@@ -1429,13 +1427,7 @@ mod tests {
     #[test]
     fn gameinput_tells_units_apart_by_their_container() {
         let mut raw = machine();
-        let first = raw[0]
-            .pnp
-            .as_ref()
-            .unwrap()
-            .container_id
-            .clone()
-            .unwrap();
+        let first = raw[0].pnp.as_ref().unwrap().container_id.clone().unwrap();
         let other = "99999999-8888-4777-8666-555555555555";
         let mut second = raw[0].clone();
         second.pnp.as_mut().unwrap().container_id = Some(other.into());
@@ -1461,7 +1453,7 @@ mod tests {
         assert_eq!(read(&listed(&[other])), 1);
         assert_eq!(read(&listed(&[])), 0);
         // Containers no unit has: by count, as Windows.Gaming.Input.
-        let strange = "11111111-2222-4333-8444-555555555555";
+        let strange = "77777777-6666-4555-8444-333333333333";
         assert_eq!(read(&listed(&[strange])), 0);
         assert_eq!(read(&listed(&[strange, NULL_CONTAINER])), 2);
         assert_eq!(read(&listed(&[&first, strange])), 2);

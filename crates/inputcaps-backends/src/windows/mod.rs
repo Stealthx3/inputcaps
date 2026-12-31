@@ -22,6 +22,9 @@ pub(crate) mod events;
 // fields only hold a place.
 #[allow(dead_code)]
 mod gameinput_abi;
+// Likewise, so that the calls are tested everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod gameinput_call;
 #[cfg(windows)]
 mod gameinput_live;
 #[cfg(windows)]
@@ -566,7 +569,8 @@ pub enum Brought {
 /// come with such an API, and so may Windows' own copy at any time (the app may use that API too),
 /// so neither counts as brought.
 pub fn brought(copies: &[GameInputRuntime], first: &[GameInputRuntime]) -> Brought {
-    let inbox = |r: &GameInputRuntime| r.file == GAMEINPUT_FILES[0] && r.place == RuntimePlace::System;
+    let inbox =
+        |r: &GameInputRuntime| r.file == GAMEINPUT_FILES[0] && r.place == RuntimePlace::System;
     let was_first = |r: &GameInputRuntime| {
         first
             .iter()

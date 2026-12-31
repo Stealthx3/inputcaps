@@ -78,9 +78,13 @@ had loaded before it first asked InputCaps about controllers. Windows' own `Game
 system directory doesn't count, loaded or not. If your app counts as having brought it:
 
 - Asking may start the GameInput service.
-- The library then stays loaded until your process ends, as with Microsoft's own loader. If GameInput
-  doesn't answer by the deadline, its thread stays too, until the call returns; no second one is started
-  meanwhile.
+- GameInput then stays loaded for the life of your process, as with Microsoft's own loader. It is loaded
+  once, however often you ask: later probes use the same copy. A library without the function InputCaps
+  needs isn't kept, so it is loaded briefly again with each probe.
+- `inputcaps.dll` stays loaded too, even if you unload it: a thread of its own may still be waiting for
+  GameInput.
+- If GameInput doesn't answer by the deadline, the probe goes on without it. That thread stays until the
+  call returns, and no second one is started meanwhile.
 - If you ship GameInput, you answer for Microsoft's licence terms.
 - `"gameinput": false` (Rust: `ProbeOptions::without_gameinput`) turns it off.
 

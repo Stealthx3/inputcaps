@@ -41,9 +41,8 @@ use windows::core::{HSTRING, PCSTR, PCWSTR, s, w};
 use super::{
     Answer, GAMEINPUT_FILES, GameInputFacts, GameInputRuntime, GamingController, GamingInputFacts,
     HidCaps, KeyboardFacts, MouseFacts, OsVersion, RawDevice, RawInputFacts, RawKind, RuntimePlace,
-    SystemFacts,
-    XInputController, XInputFacts, XInputSlot, file_version, hex4, raw_list_hidden, runtime_place,
-    usage_name, xinput_battery, xinput_subtype,
+    SystemFacts, XInputController, XInputFacts, XInputSlot, file_version, hex4, raw_list_hidden,
+    runtime_place, usage_name, xinput_battery, xinput_subtype,
 };
 
 /// What a user32 raw-input call returns when it fails.

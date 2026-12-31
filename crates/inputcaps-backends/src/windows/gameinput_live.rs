@@ -4,33 +4,31 @@
 //!
 //! - **Loading.** By full path, with the library's own dependencies looked for in its folder and the
 //!   system directory only. A runtime that has been called stays loaded until the process ends, as
-//!   with Microsoft's own loader, which never unloads it either.
+//!   with Microsoft's own loader, which never unloads it either. That happens once: later probes use
+//!   what is loaded.
 //! - **Time.** The listing call has no time limit of its own, so it runs on a thread of its own. Past
 //!   the deadline the probe goes on without it, and the thread is left to finish. Until it has, no
 //!   other call is started, so a runtime that hangs costs one thread, not one per probe.
 
 #![allow(unsafe_code)]
 
-use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
+use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows::Win32::System::LibraryLoader::{
-    GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW, GetProcAddress,
-    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
+    GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows::core::{PCWSTR, s};
 
-use super::gameinput_abi::{
-    BLOCKING_ENUMERATION, CONTROLLER_KINDS, E_NOINTERFACE, GameInput, GameInputDevice,
-    GameInputInitialize, IID_IGAMEINPUT_V3, STATUS_CONNECTED,
-};
+use super::gameinput_abi::GameInputInitialize;
+use super::gameinput_call::controllers;
 use super::live::{described, runtime_files};
-use super::{Brought, GameInputAnswer, GameInputController, GameInputRuntime, brought};
+use super::{Brought, GameInputAnswer, GameInputRuntime, brought};
 
 /// How long a probe without deadlines waits.
 const LONGEST: Duration = Duration::from_secs(5);
@@ -84,6 +82,9 @@ pub(super) fn ask(enabled: bool, wait: Option<Duration>) -> Asked {
             return Asked::Settled(GameInputAnswer::NotBrought { detail });
         }
     };
+    if let Err(detail) = keep_own_code() {
+        return Asked::Settled(GameInputAnswer::Failed { detail });
+    }
     if RUNNING.swap(true, Ordering::AcqRel) {
         return Asked::Settled(GameInputAnswer::TimedOut {
             detail: "an earlier call to GameInput hasn't returned yet".into(),
@@ -93,7 +94,11 @@ pub(super) fn ask(enabled: bool, wait: Option<Duration>) -> Asked {
     let spawned = std::thread::Builder::new()
         .name("inputcaps-gameinput".into())
         .spawn(move || {
-            let a = controllers(&path, loaded);
+            let a = match entry(&path, loaded) {
+                // SAFETY: the export of that name of a library named as GameInput's runtime.
+                Ok(init) => unsafe { controllers(init) },
+                Err(a) => a,
+            };
             RUNNING.store(false, Ordering::Release);
             let _ = tx.send(a);
         });
@@ -133,6 +138,23 @@ impl Asked {
             },
         }
     }
+}
+
+/// Keeps the library this code is in (`inputcaps.dll`, or the app itself) loaded until the process
+/// ends. The reader's thread may outlast the probe and the app's use of InputCaps, and it must not
+/// return into code that is gone.
+fn keep_own_code() -> Result<(), String> {
+    let here = PCWSTR(keep_own_code as *const u16);
+    let mut m = HMODULE::default();
+    // SAFETY: with this flag the "name" is an address in the library asked for; it isn't read.
+    unsafe {
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            here,
+            &mut m,
+        )
+    }
+    .map_err(|e| format!("GetModuleHandleEx: {}", described(&e)))
 }
 
 /// The runtime's export. The library is kept from then on; one without the export is let go.
@@ -179,106 +201,6 @@ fn entry(path: &Path, loaded: bool) -> Result<GameInputInitialize, GameInputAnsw
         std::mem::transmute::<unsafe extern "system" fn() -> isize, GameInputInitialize>(f)
     };
     Ok(*ENTRY.get_or_init(|| f))
-}
-
-/// What the callback collects: the device's own id, to count each once, and what is reported.
-type Found = Mutex<Vec<([u8; 32], GameInputController)>>;
-
-/// Called by the runtime once per connected controller. It must not panic.
-unsafe extern "system" fn on_device(
-    _token: u64,
-    context: *mut c_void,
-    device: *mut GameInputDevice,
-    _timestamp: u64,
-    current_status: u32,
-    _previous_status: u32,
-) {
-    if context.is_null() || device.is_null() || current_status & STATUS_CONNECTED == 0 {
-        return;
-    }
-    let mut info = std::ptr::null();
-    // SAFETY: the runtime hands over a live device for the length of this call; the information
-    // belongs to the device and is copied before returning. `context` is the `Found` given at
-    // registration, which outlives it.
-    unsafe {
-        let hr = ((*(*device).vtbl).get_device_info)(device, &mut info);
-        if hr < 0 || info.is_null() {
-            return;
-        }
-        let info = &*info;
-        let found = &*context.cast::<Found>();
-        let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
-        if found.iter().any(|(seen, _)| *seen == info.device_id) {
-            return;
-        }
-        found.push((
-            info.device_id,
-            GameInputController {
-                vendor_id: info.vendor_id,
-                product_id: info.product_id,
-                container_id: info.container_id.text(),
-            },
-        ));
-    }
-}
-
-/// Lists the connected controllers, then lets go of everything but the library.
-fn controllers(path: &Path, loaded: bool) -> GameInputAnswer {
-    let init = match entry(path, loaded) {
-        Ok(f) => f,
-        Err(a) => return a,
-    };
-    let mut out: *mut c_void = std::ptr::null_mut();
-    // SAFETY: an interface id and a pointer to fill.
-    let hr = unsafe { init(&IID_IGAMEINPUT_V3, &mut out) };
-    if hr == E_NOINTERFACE {
-        return GameInputAnswer::TooOld {
-            detail: format!("GameInputInitialize: {hr:#010x}, no interface of version 3"),
-        };
-    }
-    if hr < 0 || out.is_null() {
-        return GameInputAnswer::Failed {
-            detail: format!("GameInputInitialize: {hr:#010x}"),
-        };
-    }
-    let input: *mut GameInput = out.cast();
-    let context: *mut Found = Box::into_raw(Box::new(Mutex::new(vec![])));
-    let mut token = 0u64;
-    // SAFETY: a live interface of version 3. The context stays valid until the callback has been
-    // unregistered, which waits for calls still running; if that fails it is never freed.
-    let (hr, unregistered) = unsafe {
-        let vtbl = &*(*input).vtbl;
-        let hr = (vtbl.register_device_callback)(
-            input,
-            std::ptr::null_mut(),
-            CONTROLLER_KINDS,
-            STATUS_CONNECTED,
-            BLOCKING_ENUMERATION,
-            context.cast(),
-            on_device,
-            &mut token,
-        );
-        let unregistered = hr < 0 || (vtbl.unregister_callback)(input, token) != 0;
-        (vtbl.release)(input);
-        (hr, unregistered)
-    };
-    // SAFETY: still valid, see above; only shared access, through the lock.
-    let list: Vec<GameInputController> = unsafe { &*context }
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .drain(..)
-        .map(|(_, c)| c)
-        .collect();
-    if unregistered {
-        // SAFETY: from Box::into_raw above, and nothing else can reach it any more.
-        drop(unsafe { Box::from_raw(context) });
-    }
-    if hr < 0 {
-        return GameInputAnswer::Failed {
-            detail: format!("RegisterDeviceCallback: {hr:#010x}"),
-        };
-    }
-    GameInputAnswer::Read { controllers: list }
 }
 
 #[cfg(test)]
@@ -334,6 +256,42 @@ mod tests {
         let a = ask(true, wait).answer();
         RUNNING.store(false, Ordering::Release);
         assert!(matches!(a, GameInputAnswer::TimedOut { .. }), "{a:?}");
+
+        // Windows' own copy, as if the app had brought it. The runner's and the lab's are older than
+        // version 3; a newer one must answer.
+        let inbox = system.join("GameInput.dll");
+        let mut real = "none installed".to_string();
+        if inbox.exists() {
+            std::fs::remove_file(beside()).unwrap();
+            let here = beside().with_file_name("GameInput.dll");
+            std::fs::copy(&inbox, &here).unwrap();
+            let a = ask(true, wait).answer();
+            real = format!("{a:?}");
+            assert!(
+                matches!(
+                    a,
+                    GameInputAnswer::TooOld { .. } | GameInputAnswer::Read { .. }
+                ),
+                "{a:?}"
+            );
+            // It stays loaded when its export was used, and then its file can't be removed.
+            let _ = std::fs::remove_file(&here);
+            std::fs::copy(system.join("version.dll"), beside()).unwrap();
+        }
+        eprintln!("Windows' own GameInput.dll beside the app: {real}");
+
+        // Once an export has been taken, later probes use it: the file beside the app, which has no
+        // such export, isn't loaded again.
+        if ENTRY.set(super::super::gameinput_call::tests::init).is_ok() {
+            for _ in 0..2 {
+                let a = ask(true, wait).answer();
+                assert!(
+                    matches!(&a, GameInputAnswer::Read { controllers } if controllers.len() == 2),
+                    "{a:?}"
+                );
+                assert!(!loaded(), "nothing new is loaded");
+            }
+        }
         std::fs::remove_file(beside()).unwrap();
     }
 }

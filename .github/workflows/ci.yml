@@ -58,7 +58,11 @@ jobs:
       # declare inputcaps.pdb: one cargo command linking both can collide (LNK1201). So no command
       # links both: the CLI is built and tested apart from everything else.
       - name: Tests (all but the CLI)
-        run: cargo test --workspace --exclude inputcaps-cli --locked --no-fail-fast
+        run: |
+          cargo test --workspace --exclude inputcaps-cli --locked --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Again with its output: what Windows' own GameInput.dll answers when an app brings it.
+          cargo test -p inputcaps-backends --lib --locked gameinput_live -- --nocapture
       - name: Tests (CLI)
         run: cargo test -p inputcaps-cli --locked --no-fail-fast
       - name: Release build (library)
