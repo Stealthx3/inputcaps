@@ -804,8 +804,8 @@ pub fn devices(
                         // Bluetooth runs on a battery. A USB pad may be a cabled one, or a wireless
                         // one behind a dongle; an absent battery would claim it has none.
                         let pad = matches!(class, DeviceClass::Gamepad | DeviceClass::Joystick);
-                        let usb = !software
-                            && enumerator.is_some_and(|e| e.eq_ignore_ascii_case("USB"));
+                        let usb =
+                            !software && enumerator.is_some_and(|e| e.eq_ignore_ascii_case("USB"));
                         let why = if bluetooth {
                             Some(
                                 "Windows gives a battery level only for XInput pads without \
@@ -819,9 +819,7 @@ pub fn devices(
                         } else {
                             None
                         };
-                        why.map(|w| {
-                            Value::unknown(UnknownReason::NotExposed, Some(w.to_string()))
-                        })
+                        why.map(|w| Value::unknown(UnknownReason::NotExposed, Some(w.to_string())))
                     }
                 })
                 .flatten(),
