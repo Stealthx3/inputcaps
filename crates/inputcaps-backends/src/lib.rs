@@ -51,3 +51,41 @@ pub(crate) fn serial(s: &str) -> inputcaps_model::Sensitive {
     }
     id
 }
+
+/// A Bluetooth address. A capture masks addresses as RFC 7042's documentation ones, numbered: they are passed on
+/// as they are too. No device has one of these.
+pub(crate) fn address(s: &str) -> inputcaps_model::Sensitive {
+    use inputcaps_model::{Sensitive, SensitiveKind, SensitiveValue};
+    let mut address = Sensitive::new(SensitiveKind::BluetoothAddress, s);
+    let masked = s.len() == 17
+        && s.get(..15)
+            .is_some_and(|p| p.eq_ignore_ascii_case("00:00:5E:00:53:"))
+        && s.bytes().skip(15).all(|b| b.is_ascii_hexdigit());
+    if masked {
+        address.value = SensitiveValue::Redacted(s.to_string());
+    }
+    address
+}
+
+#[cfg(test)]
+mod tests {
+    use inputcaps_model::{RedactionPolicy, SensitiveValue};
+
+    #[test]
+    fn a_captures_addresses_are_passed_on_as_they_are() {
+        let shown = |s: &str| {
+            let mut a = crate::address(s);
+            a.redact(&RedactionPolicy::default());
+            match a.value {
+                SensitiveValue::Redacted(v) => v,
+                SensitiveValue::Clear(v) => panic!("{v} in clear"),
+            }
+        };
+        for masked in ["00:00:5E:00:53:00", "00:00:5e:00:53:1f"] {
+            assert_eq!(shown(masked), masked);
+        }
+        for real in ["AA:BB:CC:00:00:01", "00:00:5E:00:53:0g"] {
+            assert!(shown(real).starts_with("sha256:"), "{real}");
+        }
+    }
+}
