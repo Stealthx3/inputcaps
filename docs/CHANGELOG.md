@@ -26,6 +26,8 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   and XInput (Xbox-style units), each saying whether it reaches the app and, where it can, which slot
   or controller. Windows.Gaming.Input is watched only until its own deadline (the new backend
   `GamingInput`, the C option `gaming_input_ms`); a pad not listed by then says `timeout`.
+- Double input on Windows (PLAN 7.7): the finding `SEVERAL_INPUT_APIS` (info) on a pad that reaches an
+  app through both Raw Input and XInput, with how to read it once.
 - Battery on Windows (PLAN 7.6, part 2): an Xbox-style pad's level from XInput, when it is the only
   such pad and one slot is connected; otherwise it says why not. `LOW_BATTERY` works with it.
 - Device depth on Windows (PLAN 7.6, part 1): the driver service and its version (`DriverInfo.version`,

@@ -55,6 +55,35 @@
       }
     },
     {
+      "code": "SEVERAL_INPUT_APIS",
+      "severity": "info",
+      "layer": "device",
+      "confidence": "inferred",
+      "description": "Windows offers this pad through both Raw Input and XInput. That is normal for an Xbox-style pad and nothing is wrong with it, but an app that reads both APIs gets every press twice.",
+      "when": {
+        "all": [
+          {
+            "contains": [
+              "d.windows.apis",
+              "raw_input"
+            ]
+          },
+          {
+            "contains": [
+              "d.windows.apis",
+              "xinput"
+            ]
+          }
+        ]
+      },
+      "evidence": [
+        "d.windows.apis"
+      ],
+      "hint": {
+        "generic": "This concerns only an app that reads both Raw Input and XInput: it can skip the Raw Input devices whose name contains IG_, which are the ones XInput also reads. An app that reads one of them has nothing to do."
+      }
+    },
+    {
       "code": "UNMAPPED_CONTROLLER",
       "severity": "warning",
       "layer": "mapping",

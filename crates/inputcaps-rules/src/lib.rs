@@ -241,6 +241,30 @@ pub fn device_facts(s: &Snapshot, d: &Device) -> Facts {
             at,
         );
     }
+    // Windows: the input APIs this device's input reaches an app through (from its paths, so
+    // unknown when they aren't in scope).
+    let windows_paths: Vec<_> = d
+        .paths
+        .iter()
+        .filter(|p| {
+            matches!(
+                p.app_api,
+                AppApi::RawInput | AppApi::XInput | AppApi::GamingInput
+            )
+        })
+        .collect();
+    if !windows_paths.is_empty() {
+        f.set(
+            "d.windows.apis",
+            json!(
+                windows_paths
+                    .iter()
+                    .filter(|p| p.reaches_app == Availability::Read)
+                    .map(|p| snake(&p.app_api))
+                    .collect::<Vec<_>>()
+            ),
+        );
+    }
     if let Some(r) = readable(d) {
         f.set("d.readable", json!(r));
     }

@@ -528,6 +528,46 @@
       "fires": [
         "HIDDEN_BY_REMAPPER"
       ]
+    },
+    {
+      "name": "an Xbox-style pad on Windows, through Raw Input and XInput",
+      "facts": {
+        "d.pad": true,
+        "d.windows.apis": [
+          "raw_input",
+          "xinput",
+          "gaming_input"
+        ]
+      },
+      "fires": [
+        "SEVERAL_INPUT_APIS"
+      ]
+    },
+    {
+      "name": "a pad XInput can't read",
+      "facts": {
+        "d.pad": true,
+        "d.windows.apis": [
+          "raw_input",
+          "gaming_input"
+        ]
+      },
+      "fires": [],
+      "silent": [
+        "SEVERAL_INPUT_APIS"
+      ]
+    },
+    {
+      "name": "a keyboard on Windows",
+      "facts": {
+        "d.windows.apis": [
+          "raw_input"
+        ]
+      },
+      "fires": [],
+      "silent": [
+        "SEVERAL_INPUT_APIS"
+      ]
     }
   ]
 }

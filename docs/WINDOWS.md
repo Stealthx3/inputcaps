@@ -52,7 +52,8 @@ Command Prompt or PowerShell, in the folder it is in:
   Raw Input lists as such has none. An Xbox-style pad's battery comes from XInput, as a level (`Critical`, `Low`, `Normal`, `Full`,
   the kernel's words) and never a percentage. XInput names no ids, so it is given only when there is
   one such pad and one connected slot, and is marked inferred; a Bluetooth device without
-  XInput says `not_exposed`, because reading its own battery service would talk to it. Link speed
+  XInput says `not_exposed`, because reading its own battery service would talk to it, and so does a
+  USB pad, which may be cabled or behind a wireless dongle. Link speed
   and polling interval say `not_exposed`. Mapping and
   remapper layers
   say `not_implemented`; nodes and seats are Linux's. In session 0 the device layer says
