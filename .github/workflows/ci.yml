@@ -54,6 +54,10 @@ jobs:
           sparse-checkout: |
             /*
             !*:*
+      # rustc writes the full path of each dependency's source into the binaries: shorten the runner's home
+      # folder in them. This adds to .cargo/config.toml's flags (crt-static); RUSTFLAGS would replace them.
+      - name: No home folder in the binaries
+        run: Add-Content $env:GITHUB_ENV "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=--remap-path-prefix=$env:USERPROFILE=\build"
       - name: Toolchain (from rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - name: Format
@@ -79,6 +83,21 @@ jobs:
       # PowerShell.
       - name: Package
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+      # Both files as they are in the zip, read as ASCII and as UTF-16.
+      - name: Check that no home folder is in them
+        run: |
+          $files = @(Get-ChildItem target\package -Recurse -Include inputcaps.exe, inputcaps.dll)
+          if ($files.Count -ne 2) { "2 files expected, found $($files.Count)"; exit 1 }
+          $bad = 0
+          foreach ($f in $files) {
+            $bytes = [IO.File]::ReadAllBytes($f.FullName)
+            $found = @(foreach ($e in [Text.Encoding]::GetEncoding(28591), [Text.Encoding]::Unicode) {
+              foreach ($skip in 0, 1) { [regex]::Matches($e.GetString($bytes, $skip, $bytes.Length - $skip), '(?i)[a-z]:[\\/]+users[\\/]+[\w.-]+').Value }
+            }) | Where-Object { $_ }
+            "$($f.Name): $(@($found).Count) home folders"
+            if (@($found).Count) { $found | Sort-Object -Unique | Select-Object -First 5; $bad = 1 }
+          }
+          exit $bad
       # The examples against the zip, as an app maker would build them, and `explain`.
       - name: Examples and explain
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\gate-examples.ps1
