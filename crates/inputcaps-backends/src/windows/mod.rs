@@ -267,9 +267,9 @@ pub fn serial_in_instance(enumerator: &str, instance: &str) -> Option<String> {
 /// (`BTHENUM\{…}_VID&…\8&…&0&<address>_C00000000`, `BTHLE\Dev_<address>\…`), as six
 /// lower-case hex pairs joined by `:` (`00:00:5e:00:53:01` for `00005E005301`).
 pub fn bluetooth_address_in_instance(instance: &str) -> Option<String> {
-    let part = instance
-        .split(['\\', '&', '_', '#'])
-        .find(|p| p.len() == 12 && p.bytes().all(|b| b.is_ascii_hexdigit()) && p.bytes().any(|b| b != b'0'))?;
+    let part = instance.split(['\\', '&', '_', '#']).find(|p| {
+        p.len() == 12 && p.bytes().all(|b| b.is_ascii_hexdigit()) && p.bytes().any(|b| b != b'0')
+    })?;
     let lower = part.to_ascii_lowercase();
     let pairs: Vec<&str> = (0..6).map(|i| &lower[i * 2..i * 2 + 2]).collect();
     Some(pairs.join(":"))
@@ -651,7 +651,10 @@ mod tests {
     #[test]
     fn serials_and_addresses_in_instance_ids() {
         use super::{bluetooth_address_in_instance as bt, serial_in_instance as serial};
-        assert_eq!(serial("USB", r"USB\VID_046D&PID_C31C\SN1234").as_deref(), Some("SN1234"));
+        assert_eq!(
+            serial("USB", r"USB\VID_046D&PID_C31C\SN1234").as_deref(),
+            Some("SN1234")
+        );
         // Windows' own last part (no serial) holds `&`.
         assert_eq!(serial("USB", r"USB\VID_046D&PID_C31C\5&1a2b3c4d&0&2"), None);
         assert_eq!(serial("HID", r"HID\VID_046D&PID_C31C\SN1234"), None);
@@ -659,7 +662,10 @@ mod tests {
             bt(r"BTHENUM\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&05c4\8&1a2b3c4d&0&00005E005304_C00000000").as_deref(),
             Some("00:00:5e:00:53:04")
         );
-        assert_eq!(bt(r"BTHLE\Dev_00005e005305\8&1a2b3c4d&0&00005e005305").as_deref(), Some("00:00:5e:00:53:05"));
+        assert_eq!(
+            bt(r"BTHLE\Dev_00005e005305\8&1a2b3c4d&0&00005e005305").as_deref(),
+            Some("00:00:5e:00:53:05")
+        );
         assert_eq!(bt(r"USB\VID_046D&PID_C31C\5&1a2b3c4d&0&2"), None);
         assert!(super::software_enumerator("ROOT") && super::software_enumerator("swd"));
         assert!(!super::software_enumerator("USB"));

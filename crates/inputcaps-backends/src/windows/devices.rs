@@ -465,16 +465,18 @@ pub fn devices(
         };
         let field = |f| scope.fields.includes(&f);
         let layer = |l| scope.layers.includes(&l);
-        let pnp_unknown = |none: &str| match &pnp_error {
-            Some(e) => Value::unknown(UnknownReason::ReadError, Some(e.clone())),
-            None => Value::unknown(UnknownReason::NotExposed, Some(none.to_string())),
-        };
+        fn pnp_unknown<T>(error: &Option<String>, none: &str) -> Value<T> {
+            match error {
+                Some(e) => Value::unknown(UnknownReason::ReadError, Some(e.clone())),
+                None => Value::unknown(UnknownReason::NotExposed, Some(none.to_string())),
+            }
+        }
         let identity = DeviceIdentity {
             // Linux's bus numbers, so a bundle compares them across systems (BUS_USB, BUS_BLUETOOTH).
             bustype: match transport_v {
                 Some(Transport::Usb) => Value::measured(3, enum_prov()),
                 Some(Transport::Bluetooth) => Value::measured(5, enum_prov()),
-                _ => pnp_unknown("no Linux bus number for this enumerator"),
+                _ => pnp_unknown(&pnp_error, "no Linux bus number for this enumerator"),
             },
             vendor: idv(vendor, "vendor id"),
             product: idv(product, "product id"),
@@ -492,7 +494,7 @@ pub fn devices(
                     UnknownReason::NotRequested,
                     Some("the identity field group isn't in scope".to_string()),
                 ),
-                None => pnp_unknown("the device reports no name on its bus"),
+                None => pnp_unknown(&pnp_error, "the device reports no name on its bus"),
             },
             // The serial or address, as Linux's `uniq`: sensitive, for the app to censor.
             uniq: pnp.and_then(|p| match (&p.bluetooth_address, &p.serial) {
@@ -553,7 +555,7 @@ pub fn devices(
             identity,
             transport: match transport_v {
                 Some(t) => Value::measured(t, enum_prov()),
-                None => pnp_unknown("Plug and Play names no enumerator"),
+                None => pnp_unknown(&pnp_error, "Plug and Play names no enumerator"),
             },
             nodes: vec![],
             driver: None,
@@ -697,7 +699,7 @@ mod tests {
             usb.correlation,
             vec![CorrelationKey {
                 id: CorrelationId::PnpContainer {
-                    id: Sensitive::new(SensitiveKind::Serial, KBD_CONTAINER.into())
+                    id: Sensitive::new(SensitiveKind::Serial, KBD_CONTAINER)
                 },
                 confidence: Confidence::Measured
             }]
