@@ -222,7 +222,7 @@ over usbredir reach a Windows guest as real USB devices).
 - [x] **7.5** Hotplug watch on Windows, by callback or event handle (`WM_DEVICECHANGE` on a hidden window)
 - [x] **7.6** Device depth: descriptors, driver, battery and link where Windows says so; GameInput's devices when an app brings the runtime — done; a pad seen through a real GameInput runtime of version 3 or later is on the owner's hardware list
 - [ ] **7.7** Checks: Steam Input (owner's hardware), the four-controller ceiling (`XINPUT_SLOTS_EXCEEDED`), double input (`SEVERAL_INPUT_APIS`). Background input loss became a table for apps in `docs/consumers.md` instead of a finding (31 Dec), with Windows.Gaming.Input measured and XInput left for the owner's hardware. Its gate also runs the HID summary (7.6) once on a real HID collection: a usbredir pad in the Windows guest (passed 31 Dec). Left: Steam Input
-- [ ] **7.8** Simulated controllers in the Windows 11 dev guest; capture on Windows; consumer docs and examples — simulated USB pads done; capture and the examples on Windows to come
+- [ ] **7.8** Simulated controllers in the Windows 11 dev guest; capture on Windows; consumer docs and examples — simulated USB pads done; capture written, a real one from Windows 11 and the examples to come
 - [ ] **7.9** Gate: each simulated pad is described as Windows' own tools do, each check fires in its scenario and stays silent in the clean one; release notes drafted (the tag is the owner's)
 
 ## 7. Schedule

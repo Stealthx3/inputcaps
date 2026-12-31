@@ -42,7 +42,7 @@ pub(crate) fn presence(
     sandboxed: bool,
     at: u64,
 ) -> Result<Vec<RemapperPresence>, (UnknownReason, String)> {
-    if matches!(root, SystemRoot::Live) && !cfg!(target_os = "linux") {
+    if root.other_than_linux() {
         return Err((
             UnknownReason::NotImplemented,
             "remappers (Steam Input and others) are detected on Linux only so far".into(),

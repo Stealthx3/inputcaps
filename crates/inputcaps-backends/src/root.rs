@@ -251,6 +251,14 @@ impl SystemRoot {
         Some((cmd, out))
     }
 
+    /// Whether the system isn't Linux: the running one, or the one a capture was made on.
+    pub(crate) fn other_than_linux(&self) -> bool {
+        match self {
+            Self::Live => !cfg!(target_os = "linux"),
+            Self::Fixture(_) => self.captured_command(crate::windows::CAPTURED).is_some(),
+        }
+    }
+
     /// The probe clock: now for the live system, the capture time for a fixture.
     pub fn now_ms(&self) -> u64 {
         match self {

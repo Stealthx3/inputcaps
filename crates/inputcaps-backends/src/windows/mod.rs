@@ -42,6 +42,72 @@ pub(crate) fn live_devices(
     live::devices(scope, at, opts)
 }
 
+/// The devices of a Windows capture, as [`live_devices`] would describe them. A capture never asks
+/// GameInput for controllers, so its path says that it wasn't asked.
+pub(crate) fn captured_devices(
+    captured: &Result<WindowsFacts, String>,
+    scope: &inputcaps_model::ProbeScope,
+    at: u64,
+) -> (Vec<inputcaps_model::Device>, inputcaps_model::Availability) {
+    use inputcaps_model::{Availability, UnknownReason};
+    let unread = |reason, detail: &str| {
+        let detail = Some(detail.to_string());
+        (vec![], Availability::Unknown { reason, detail })
+    };
+    let facts = match captured {
+        Ok(f) => f,
+        Err(e) => return unread(UnknownReason::ReadError, e),
+    };
+    let raw = match &facts.raw_input {
+        Some(Answer::Read { facts }) => &facts.devices,
+        Some(Answer::Unavailable { detail }) => {
+            let hidden = raw_list_hidden(0, Some(0)).as_ref() == Some(detail);
+            let reason = if hidden {
+                UnknownReason::NoSession
+            } else {
+                UnknownReason::ReadError
+            };
+            return unread(reason, detail);
+        }
+        None => {
+            return unread(
+                UnknownReason::NotExposed,
+                "the capture has no Raw Input list",
+            );
+        }
+    };
+    let apis = devices::ControllerApis {
+        xinput: facts
+            .xinput
+            .as_ref()
+            .filter(|_| devices::wants_xinput(raw, scope)),
+        gaming_input: facts
+            .gaming_input
+            .as_ref()
+            .filter(|_| devices::wants_controller_apis(raw, scope)),
+        gameinput: None,
+    };
+    (devices::devices(raw, &apis, scope, at), Availability::Read)
+}
+
+/// The capture entry (`commands/<name>.json`) that holds [`WindowsFacts`].
+pub const CAPTURED: &str = "inputcaps-windows";
+
+/// The facts of a Windows capture, or why they can't be used; `None` for the running system and for
+/// captures of other systems. Plain data, so a Windows capture replays on every system.
+pub(crate) fn captured(root: &crate::SystemRoot) -> Option<Result<WindowsFacts, String>> {
+    let (cmd, out) = root.captured_command(CAPTURED)?;
+    let Some(bytes) = out else {
+        let why = cmd.skipped;
+        return Some(Err(why.unwrap_or_else(|| "the capture has no facts".into())));
+    };
+    Some(match serde_json::from_slice::<WindowsFacts>(&bytes) {
+        Ok(f) if f.format == FACTS_FORMAT => Ok(f),
+        Ok(f) => Err(format!("{CAPTURED}.json: unknown format {}", f.format)),
+        Err(e) => Err(format!("{CAPTURED}.json: {e}")),
+    })
+}
+
 /// Identifies this document's layout.
 pub const FACTS_FORMAT: &str = "inputcaps-windows-facts-v1";
 

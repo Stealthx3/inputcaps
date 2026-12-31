@@ -8,6 +8,7 @@ mod capture;
 mod explain;
 mod redact;
 mod timefmt;
+mod windows;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -23,7 +24,8 @@ USAGE:
       Print the tool version and the snapshot schema version.
   inputcaps capture [--out DIR] [--label NAME] [--cec]
       Save a redacted, passive capture of this system's input devices as a .tar.gz
-      (default DIR: ./captures). No device node is opened and no event is read.
+      (default DIR: ./captures). No device node is opened and no event is read. On Windows it
+      holds what windows-facts reports, masked, and replays on every system.
   inputcaps import <capture.tar.gz> <fixture-dir>
       Extract a capture into a fixture directory and check its redaction.
   inputcaps check-redaction <fixture-dir>

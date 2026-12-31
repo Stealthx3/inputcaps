@@ -96,7 +96,8 @@ through a real runtime proves it, and that is on the hardware list.
 
 - A finding for Steam Input (the W2 checks below).
 - `explain` hasn't been tried on Windows yet.
-- `capture`, and `import` of a Linux capture (its symbolic links and `:` file names don't fit Windows).
+- `import` of a Linux capture (its symbolic links and `:` file names don't fit Windows). A Windows capture
+  can be imported and replayed on every system.
 - Remappers, LIRC and CEC layers. Windows has no LIRC and no CEC interface of its own.
 
 ## Plan

@@ -180,6 +180,11 @@ stays as it is:
 - On Windows a USB unit's serial (from its Plug and Play instance id) and a Bluetooth unit's address
   are kept in `identity.uniq` as `Sensitive` values, as Linux keeps `uniq`; the address is written as
   six lower-case hex pairs joined by `:`, as Linux writes it.
+- `inputcaps capture`, as an app, censors: a capture holds no serial, address, container id, computer or
+  user name. On Windows the names of Bluetooth units are replaced too, because a user can give them, and
+  container ids become numbers of that capture. So captures can't be joined by container, neither with each
+  other nor with another caps library's. That is on purpose: people attach captures in public. Joining is
+  for live snapshots.
 
 ## Joining devices across the caps libraries on Windows
 
