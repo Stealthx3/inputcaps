@@ -72,7 +72,7 @@ Phases 1–2 (scaffold, enumeration):
 ## Status
 
 Development, Linux first: phase 2 (enumeration) done, awaiting its gate. The roadmap is
-[`docs/PLAN.md`](docs/PLAN.md); Windows follows as 1.1.
+[`docs/PLAN.md`](docs/PLAN.md); Windows follows as 1.2.
 
 ## Building
 

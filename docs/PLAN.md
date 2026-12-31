@@ -36,7 +36,7 @@ stick drift, a slow link, low battery, an IR protocol switched off, CEC keys not
 (The Windows-only checks, the four-controller ceiling and background input loss, come in WS5.)
 
 **Out of scope for 1.0:** remapping, virtual devices, writing to any device (rumble, LEDs, IR
-protocols, CEC), Bluetooth pairing, macOS, Windows (WS5, 1.1).
+protocols, CEC), Bluetooth pairing, macOS, Windows (WS5, 1.2; 1.1.0 was the refinement release).
 
 ## 2. Principles
 
@@ -200,7 +200,7 @@ Goal: a releasable 1.0.
 - [x] **6.4** Flatpak and Snap templates
 - [x] **6.5** Gate: examples give identical output; sandbox release gate (Flatpak on GNOME, Plasma and Sway; strict Snap on Ubuntu); symbol check; release notes drafted (the tag is the owner's) — examples, symbol check, release notes, Flatpak (headless Debian) and strict Snap done; owner accepted the 1.0 gate on 2026-12-18 with the GNOME, Plasma and Sway Flatpak runs moved to a 1.0.x follow-up
 
-## 6. Windows (WS5, weeks 8–9, 1.1 around 22 January)
+## 6. Windows (WS5, weeks 8–9, 1.2 around 22 January)
 
 Three phases [reconstructed], planned in detail after 1.0:
 
