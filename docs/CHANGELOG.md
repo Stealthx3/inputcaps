@@ -69,6 +69,8 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   with 1.1.1 or earlier can hold one.** Serials are now numbered wherever they stand, maker and product stay
   readable, and each file is searched once more before it is written. `inputcaps import` refuses an
   earlier capture that holds one.
+- That search takes a number for a serial no longer. With a serial of digits that is also an ordinary number, such as
+  a stick's range (`32767`), the event devices or the Windows facts were left out of the capture.
 - A Bluetooth address in a capture was missed when a word ending in two hex digits stood before it (`Pad_AA:BB:…`).
 - A replayed capture's `redacted-serial-1`, `container1` and numbered addresses (`00:00:5E:00:53:00`) are passed on as they are. They were hashed, so
   everybody's first unit got the same hash.
