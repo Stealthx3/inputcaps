@@ -30,6 +30,7 @@ as in `Pad_AA:BB:…`.
 
 - The same serial gets the same number everywhere in one capture (`redacted-serial-1`). Maker and product stay
   readable, and a device without a serial keeps its name.
+- A number that happens to equal a serial, such as a stick's range, stays: it says nothing about the device.
 - Each file is searched once more before it is written. One that still holds something is left out, with a note.
 - `inputcaps import` refuses a capture that holds a serial or an address in one of these places.
 

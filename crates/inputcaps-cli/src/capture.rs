@@ -128,6 +128,15 @@ pub struct Options {
     pub cec: bool,
 }
 
+/// Whether this is one of an input device's bitmap files, which the kernel writes as hex numbers.
+fn is_bitmap(path: &Path, data: &[u8]) -> bool {
+    let named = |p: Option<&Path>, n: &str| p.and_then(Path::file_name).is_some_and(|x| x == n);
+    (named(path.parent(), "capabilities") || named(Some(path), "properties"))
+        && data
+            .iter()
+            .all(|b| b.is_ascii_hexdigit() || matches!(b, b' ' | b'\n'))
+}
+
 struct Staging {
     dir: PathBuf,
     redactor: Redactor,
@@ -188,6 +197,9 @@ impl Staging {
             self.redactor
                 .uniq(&String::from_utf8_lossy(&buf))
                 .into_bytes()
+        } else if is_bitmap(live, &buf) {
+            // Only numbers: a serial of digits can equal one of them by chance.
+            buf
         } else if let Ok(text) = std::str::from_utf8(&buf) {
             let text = self.redactor.text(text);
             let left = self.redactor.left(&text);
@@ -251,7 +263,7 @@ impl Staging {
         self.redactor.json(&mut v);
         let mut s = serde_json::to_string_pretty(&v).unwrap_or_default();
         s.push('\n');
-        let left = self.redactor.left(&s);
+        let left = self.redactor.left_in_json(&v);
         if !left.is_empty() {
             rec.exit_code = None;
             rec.skipped = Some(format!(
@@ -573,4 +585,52 @@ fn sanitize(s: &str) -> String {
         })
         .collect();
     if s.is_empty() { "system".into() } else { s }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device whose serial is digits that also stand as ordinary numbers: nothing is left out for it, and no
+    /// number is overwritten.
+    #[test]
+    fn a_serial_that_equals_a_number_costs_no_data() {
+        let dir = std::env::temp_dir().join(format!("inputcaps-numbers-{}", std::process::id()));
+        let live = dir.join("live");
+        fs::create_dir_all(live.join("capabilities")).unwrap();
+        fs::create_dir_all(dir.join("commands")).unwrap();
+        let mut st = Staging {
+            dir: dir.clone(),
+            redactor: Redactor::default(),
+            files: 0,
+            seen: BTreeSet::new(),
+            notes: vec![],
+        };
+        st.redactor.learn("120013");
+        let mut copied = |name: &str, text: &str| {
+            fs::write(live.join(name), text).unwrap();
+            st.copy(&live.join(name));
+            fs::read_to_string(st.dest(&live.join(name))).unwrap()
+        };
+        assert_eq!(copied("capabilities/ev", "120013\n"), "120013\n");
+        assert_eq!(copied("name", "Pad 120013\n"), "Pad redacted-serial-1\n");
+        assert!(st.notes.is_empty(), "{:?}", st.notes);
+
+        let mut rec = CapturedCommand {
+            name: "evdev".into(),
+            argv: vec![],
+            exit_code: Some(0),
+            output_file: None,
+            skipped: None,
+        };
+        st.store(
+            &mut rec,
+            serde_json::json!({"abs": {"value": 120013}, "name": "Pad 120013"}),
+        );
+        assert_eq!(rec.skipped, None);
+        let stored = fs::read_to_string(dir.join("commands/evdev.json")).unwrap();
+        assert!(stored.contains("120013"), "{stored}");
+        assert!(stored.contains("Pad redacted-serial-1"), "{stored}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
