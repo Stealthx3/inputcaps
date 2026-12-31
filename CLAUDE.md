@@ -9,7 +9,8 @@ note in `docs/handoff/` if there is one.
 InputCaps reports which input devices are present, what each can really do, and where input is
 lost, duplicated or relabelled on its way to the app. It observes and explains; it never remaps,
 grabs or creates devices. It is the third caps library after AudioCaps and DisplayCaps and joins
-IceCaps, the combined library. Linux 1.0 first; Windows as 1.1.
+IceCaps, the combined library. Linux 1.0 first, 1.1 the refinement
+release; Windows as 1.2.
 
 ## Settled (do not reopen without the owner)
 
@@ -41,7 +42,8 @@ IceCaps, the combined library. Linux 1.0 first; Windows as 1.1.
 - Phases and gates follow `docs/PLAN.md`. Each phase on its own branch `feat/phase-N-<topic>`; the next
   phase may start on its own branch while the previous gate waits (stacked branches); merges follow gate
   order. Gates are the owner's.
-- No remote yet: hand branches to the coordinating session as a branch and commit range.
+- Remote: github.com/Stealthx3/inputcaps. Hand branches to the coordinating session, which pushes, opens
+  and squash-merges PRs; sessions here don't push, and the local v1.0.0 tag is never pushed.
 - Public identity only (repo-local git config `Stealthx3` with the no-reply address). Commit messages end
   with the Co-Authored-By line. Run `icesuite pii scan` before handing anything over.
 - Build and test only in the lab guest via `scripts/lab.sh`; `scripts/gate.sh` is the quality bar. At
