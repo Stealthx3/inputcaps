@@ -2,7 +2,8 @@
 //! Hotplug: a watch re-probes its scope when input devices appear or disappear, and delivers the
 //! new snapshot with what changed.
 //!
-//! The source is an inotify watch on `/dev/input` (the directory only: no node is opened). A node
+//! The source is an inotify watch on `/dev/input` (the directory only: no node is opened); on
+//! Windows, a hidden window that hears the device-change broadcasts (`windows::events`). A node
 //! appears before udev has finished with it (properties, ACLs), so the watch waits until the
 //! directory has been quiet for [`SETTLE`] (at most [`SETTLE_MAX`] after the first event) and only
 //! then re-probes. Changes outside the watched scope are dropped.
@@ -52,8 +53,53 @@ mod source {
     }
 }
 
-/// Hotplug is read on Linux only so far.
-#[cfg(not(target_os = "linux"))]
+/// Windows: a hidden window hears Windows' device-change broadcasts (`windows::events`).
+#[cfg(windows)]
+mod source {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{self, Receiver};
+    use std::time::Duration;
+
+    pub(super) struct Changes {
+        rx: Receiver<()>,
+        stop: Arc<AtomicBool>,
+        handle: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Changes {
+        pub(super) fn open() -> std::io::Result<Self> {
+            let (tx, rx) = mpsc::channel();
+            let stop = Arc::new(AtomicBool::new(false));
+            let s = crate::windows::events::start(tx, stop.clone(), Duration::from_millis(50))
+                .ok_or_else(|| std::io::Error::other("the watch's hidden window couldn't be made"))?;
+            Ok(Self {
+                rx,
+                stop,
+                handle: Some(s.handle),
+            })
+        }
+
+        /// Waits up to 50 ms; whether something changed. A burst counts once.
+        pub(super) fn wait(&self) -> bool {
+            let got = self.rx.recv_timeout(Duration::from_millis(50)).is_ok();
+            while self.rx.try_recv().is_ok() {}
+            got
+        }
+    }
+
+    impl Drop for Changes {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(h) = self.handle.take() {
+                let _ = h.join();
+            }
+        }
+    }
+}
+
+/// Hotplug is read on Linux and Windows only so far.
+#[cfg(not(any(target_os = "linux", windows)))]
 mod source {
     pub(super) struct Changes(std::convert::Infallible);
 
@@ -61,7 +107,7 @@ mod source {
         pub(super) fn open() -> std::io::Result<Self> {
             Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
-                "hotplug isn't watched on this system yet (Linux only)",
+                "hotplug isn't watched on this system yet (Linux and Windows only)",
             ))
         }
 
