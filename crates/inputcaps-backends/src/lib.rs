@@ -52,16 +52,19 @@ pub(crate) fn serial(s: &str) -> inputcaps_model::Sensitive {
     id
 }
 
-/// A Bluetooth address. A capture masks addresses as RFC 7042's documentation ones, numbered: they are passed on
-/// as they are too. No device has one of these.
+/// Whether this is one of RFC 7042's documentation addresses, which a capture numbers. No device has one.
+pub(crate) fn is_masked_address(s: &str) -> bool {
+    s.len() == 17
+        && s.get(..15)
+            .is_some_and(|p| p.eq_ignore_ascii_case("00:00:5E:00:53:"))
+        && s.bytes().skip(15).all(|b| b.is_ascii_hexdigit())
+}
+
+/// A Bluetooth address. What a capture masked is passed on as it is too.
 pub(crate) fn address(s: &str) -> inputcaps_model::Sensitive {
     use inputcaps_model::{Sensitive, SensitiveKind, SensitiveValue};
     let mut address = Sensitive::new(SensitiveKind::BluetoothAddress, s);
-    let masked = s.len() == 17
-        && s.get(..15)
-            .is_some_and(|p| p.eq_ignore_ascii_case("00:00:5E:00:53:"))
-        && s.bytes().skip(15).all(|b| b.is_ascii_hexdigit());
-    if masked {
+    if is_masked_address(s) {
         address.value = SensitiveValue::Redacted(s.to_string());
     }
     address

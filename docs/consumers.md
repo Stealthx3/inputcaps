@@ -183,6 +183,8 @@ stays as it is:
   six lower-case hex pairs joined by `:`, as Linux writes it.
 - A replayed capture's serials, containers and Bluetooth addresses are `redacted` with that capture's own numbers
   (`redacted-serial-1`, `container1`, `00:00:5E:00:53:00`), whatever the policy: they tell units apart within that capture only.
+- The ids of such devices carry these numbers too (`bluetooth-00-00-5e-00-53-00`, `win-container1`): never match devices of two
+  captures by id.
 - `inputcaps capture`, as an app, censors: a capture holds no serial, address, container id, computer or
   user name. On Windows the names of Bluetooth units are replaced too, because a user can give them, and
   container ids become numbers of that capture. So captures can't be joined by container, neither with each

@@ -70,6 +70,8 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
 - A Bluetooth address in a capture was missed when a word ending in two hex digits stood before it (`Pad_AA:BB:…`).
 - A replayed capture's `redacted-serial-1`, `container1` and numbered addresses (`00:00:5E:00:53:00`) are passed on as they are. They were hashed, so
   everybody's first unit got the same hash.
+- The id of a replayed Bluetooth device shows the capture's number (`bluetooth-00-00-5e-00-53-00`) instead of its
+  hash. Ids on a live system are the same as before.
 
 ### Changed
 
