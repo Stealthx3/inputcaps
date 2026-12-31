@@ -172,6 +172,11 @@ A missing required permission raises `SANDBOX_PERMISSION_MISSING` (severity erro
 AudioCaps and DisplayCaps use too; its hint names the permissions and their fix lines. Optional ones
 appear in `environment.sandbox.missing` only.
 
+In a strict snap with only `joystick`, sysfs refuses a device's addresses, so a Bluetooth device that
+BlueZ carries over uhid (every Bluetooth LE one) is reported as virtual, with an id that changes on
+every reconnect. With `raw-input`, `hardware-observe` and `system-observe` connected too it is
+reported as the physical Bluetooth device it is. Don't hide virtual pads in such a snap.
+
 ## SDL3 notes for IceBreaker and IceFin Player
 
 Both use SDL3 for pads; InputCaps explains what SDL will and won't see. It never changes SDL's
