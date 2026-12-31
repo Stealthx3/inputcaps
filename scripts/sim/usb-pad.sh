@@ -3,6 +3,7 @@
 # usb-pad.sh — a simulated USB gamepad for another lab guest (the Windows one), over usbredir.
 # Runs inside the InputCaps lab guest only:
 #   scripts/lab.sh run 'bash scripts/sim/usb-pad.sh up plain'   # or: up ids
+#   scripts/lab.sh run 'bash scripts/sim/usb-pad.sh press 20'   # button 1 on and off, for 20 seconds
 #   scripts/lab.sh run 'bash scripts/sim/usb-pad.sh down'
 #
 # `up` makes a USB HID gadget on this guest's own simulated bus (dummy_hcd) and offers that one
@@ -22,7 +23,7 @@ UNIT=inputcaps-usbredir
 PORT=47001
 # Every command, `down` included: none of this belongs on a real machine.
 case "$(hostname)" in lab-*) ;; *) echo "usb-pad: runs only inside a lab guest" >&2; exit 1 ;; esac
-usage() { echo "usage: usb-pad.sh up plain|ids | down | status" >&2; exit 2; }
+usage() { echo "usage: usb-pad.sh up plain|ids | press [SECONDS] | down | status" >&2; exit 2; }
 
 address() { # this guest's own address on the lab's (private) network; refused anywhere else
   local a
@@ -94,7 +95,24 @@ up() {
   echo "pad: 1209:$pid offered on $addr:$PORT"
 }
 
+press() { # button 1 pressed for half a second and released for half, over and over (plain pad)
+  local secs="${1:-10}" node i
+  [[ "$secs" =~ ^[0-9]+$ ]] || usage
+  grep -qi 0005 "$G/idProduct" 2>/dev/null || { echo "usb-pad: no plain pad is up" >&2; return 1; }
+  node="$(ls /dev/hidg* 2>/dev/null | head -n1)"
+  [ -n "$node" ] || { echo "usb-pad: no gadget node" >&2; return 1; }
+  # Hat 15 is centred, the axes rest at 128. The write blocks until the host polls, hence timeout.
+  for ((i = 0; i < secs; i++)); do
+    printf '\x01\x00\x0f\x80\x80\x80\x80' | sudo timeout 2 tee "$node" >/dev/null
+    sleep 0.5
+    printf '\x00\x00\x0f\x80\x80\x80\x80' | sudo timeout 2 tee "$node" >/dev/null
+    sleep 0.5
+  done
+  echo "usb-pad: pressed button 1 $secs times"
+}
+
 case "${1:-}" in
+  press) press "${2:-}" ;;
   up) up "${2:-}" ;;
   down) down; sleep 1; gone && echo "usb-pad: down" || { echo "usb-pad: SOMETHING IS LEFT" >&2; exit 1; } ;;
   status) gone && echo "usb-pad: down" || { systemctl is-active "$UNIT" || true; ss -Hltn "sport = :$PORT"; } ;;
