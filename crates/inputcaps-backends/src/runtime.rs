@@ -56,11 +56,15 @@ pub enum Backend {
     Cec,
     /// A short sample of a pad's axes, for stick drift (opt-in).
     Drift,
+    /// Windows.Gaming.Input's controller list, for a pad's paths on Windows. The list starts out
+    /// empty and fills by itself within up to two seconds; it is watched only until this backend's
+    /// deadline, and a list cut short says so (`timeout`) instead of "not listed".
+    GamingInput,
 }
 
 impl Backend {
     /// Every backend.
-    pub const ALL: [Backend; 7] = [
+    pub const ALL: [Backend; 8] = [
         Self::Sysfs,
         Self::Evdev,
         Self::Environment,
@@ -68,6 +72,7 @@ impl Backend {
         Self::Lirc,
         Self::Cec,
         Self::Drift,
+        Self::GamingInput,
     ];
 }
 

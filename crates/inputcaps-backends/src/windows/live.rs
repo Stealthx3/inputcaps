@@ -124,6 +124,7 @@ pub(super) fn raw_input() -> Answer<RawInputFacts> {
 pub(super) fn devices(
     scope: &inputcaps_model::ProbeScope,
     at: u64,
+    gaming_wait: Option<Duration>,
 ) -> (Vec<inputcaps_model::Device>, inputcaps_model::Availability) {
     use inputcaps_model::{Availability, UnknownReason};
     match raw_list() {
@@ -146,7 +147,7 @@ pub(super) fn devices(
             let raw: Vec<RawDevice> = list.iter().map(raw_device).collect();
             // The controller APIs only for a pad's paths: Windows.Gaming.Input takes up to 2 s.
             let (x, g) = if wants_controller_apis(&raw, scope) {
-                (Some(xinput()), Some(gaming_input()))
+                (Some(xinput()), Some(gaming_input(gaming_wait)))
             } else {
                 (None, None)
             };
@@ -355,14 +356,16 @@ fn xinput_slot(slot: u32, caps: GetCapabilities, battery: Option<GetBattery>) ->
 
 /// Runs on its own thread: the app's thread keeps its COM apartment, and a WinRT call that never
 /// returns can't hold it up.
-pub(super) fn gaming_input() -> Answer<GamingInputFacts> {
+/// Windows.Gaming.Input's list, watched for at most `wait` (and never past two seconds).
+pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
+    let wait = wait.map_or(GAMING_WAIT, |w| w.min(GAMING_WAIT));
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("inputcaps-gaming-input".into())
         .spawn(move || {
             // SAFETY: paired with RoUninitialize below when it succeeds.
             let r = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.and_then(|()| {
-                let r = gaming_controllers();
+                let r = gaming_controllers(wait);
                 // SAFETY: the matching call; every WinRT object is gone by now.
                 unsafe { RoUninitialize() };
                 r
@@ -374,10 +377,24 @@ pub(super) fn gaming_input() -> Answer<GamingInputFacts> {
             detail: format!("couldn't start the reader: {e}"),
         };
     }
-    match rx.recv_timeout(GAMING_WAIT + Duration::from_secs(3)) {
+    // A short deadline isn't waited out: past it the list counts as cut short. The thread is
+    // left to finish on its own.
+    let grace = if wait < GAMING_WAIT {
+        Duration::from_millis(50)
+    } else {
+        Duration::from_secs(3)
+    };
+    match rx.recv_timeout(wait + grace) {
         Ok(Ok(facts)) => Answer::Read { facts },
         Ok(Err(e)) => Answer::Unavailable {
             detail: format!("Windows.Gaming.Input: {}", described(&e)),
+        },
+        Err(_) if wait < GAMING_WAIT => Answer::Read {
+            facts: GamingInputFacts {
+                controllers: vec![],
+                watched_ms: wait.as_millis() as u64,
+                cut_short: true,
+            },
         },
         Err(_) => Answer::Unavailable {
             detail: "Windows.Gaming.Input didn't answer in time".into(),
@@ -385,17 +402,19 @@ pub(super) fn gaming_input() -> Answer<GamingInputFacts> {
     }
 }
 
-fn gaming_controllers() -> windows::core::Result<GamingInputFacts> {
+fn gaming_controllers(wait: Duration) -> windows::core::Result<GamingInputFacts> {
     let start = Instant::now();
     let mut count = RawGameController::RawGameControllers()?.Size()?;
     let mut since = start;
-    while start.elapsed() < GAMING_WAIT && (count == 0 || since.elapsed() < GAMING_SETTLE) {
+    while start.elapsed() < wait && (count == 0 || since.elapsed() < GAMING_SETTLE) {
         std::thread::sleep(Duration::from_millis(50));
         let now = RawGameController::RawGameControllers()?.Size()?;
         if now != count {
             (count, since) = (now, Instant::now());
         }
     }
+    // Stopped by the deadline rather than by the list settling (or the full two seconds).
+    let cut_short = wait < GAMING_WAIT && (count == 0 || since.elapsed() < GAMING_SETTLE);
     let list = RawGameController::RawGameControllers()?;
     let watched_ms = start.elapsed().as_millis() as u64;
     let mut controllers = vec![];
@@ -420,6 +439,7 @@ fn gaming_controllers() -> windows::core::Result<GamingInputFacts> {
     Ok(GamingInputFacts {
         controllers,
         watched_ms,
+        cut_short,
     })
 }
 

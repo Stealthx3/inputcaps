@@ -24,7 +24,8 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   `windows-facts` shows each interface's Plug and Play place.
 - Input paths on Windows (PLAN 7.4, part 2): Raw Input for every device, and for a pad Windows.Gaming.Input
   and XInput (Xbox-style units), each saying whether it reaches the app and, where it can, which slot
-  or controller.
+  or controller. Windows.Gaming.Input is watched only until its own deadline (the new backend
+  `GamingInput`, the C option `gaming_input_ms`); a pad not listed by then says `timeout`.
 - Snapshot schema 1.2.0, additive: `windows` (distro family), `app_container` (sandbox), the unknown
   reason `no_session`, the virtual origin `software`, the correlation key `pnp_container`, a device's
   `other_classes` and the app APIs `raw_input`, `xinput` and `gaming_input`.

@@ -167,6 +167,19 @@ fn gaming_reach(apis: &ControllerApis, units: &[Unit], ids: Option<(u16, u16)>) 
         .filter(|c| c.vendor_id.as_deref() == Some(vh.as_str()) && c.product_id.as_deref() == Some(ph.as_str()))
         .collect();
     let same_model = units.iter().filter(|u| u.ids == Some((v, p))).count();
+    if facts.cut_short && seen.len() < same_model {
+        return (
+            Availability::Unknown {
+                reason: UnknownReason::Timeout,
+                detail: Some(format!(
+                    "Windows.Gaming.Input's list hadn't settled at the probe's deadline ({} ms); \
+                     it can take up to 2 s (the GamingInput backend's deadline)",
+                    facts.watched_ms
+                )),
+            },
+            label,
+        );
+    }
     match seen.len() {
         0 => (
             not_exposed(format!(
@@ -813,6 +826,7 @@ mod tests {
                     })
                     .collect(),
                 watched_ms: 2000,
+                cut_short: false,
             },
         }
     }
@@ -897,6 +911,28 @@ mod tests {
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         assert!(matches!(reach(pad, AppApi::XInput).unwrap().reaches_app, Availability::Unknown { reason: UnknownReason::ReadError, .. }));
         assert!(matches!(&reach(pad, AppApi::GamingInput).unwrap().reaches_app, Availability::Unknown { reason: UnknownReason::NotExposed, detail: Some(d) } if d.contains("045e:028e")));
+    }
+
+    #[test]
+    fn a_list_cut_short_by_the_deadline_is_a_timeout() {
+        let x = xinput(&[0]);
+        let g = Answer::Read {
+            facts: GamingInputFacts {
+                controllers: vec![],
+                watched_ms: 150,
+                cut_short: true,
+            },
+        };
+        let apis = ControllerApis {
+            xinput: Some(&x),
+            gaming_input: Some(&g),
+        };
+        let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
+        let pad = by_class(&devs, DeviceClass::Gamepad)[0];
+        let gi = reach(pad, AppApi::GamingInput).unwrap();
+        assert!(matches!(&gi.reaches_app, Availability::Unknown { reason: UnknownReason::Timeout, detail: Some(d) } if d.contains("150 ms")), "{gi:?}");
+        // The other paths don't wait for it.
+        assert_eq!(reach(pad, AppApi::XInput).unwrap().reaches_app, Availability::Read);
     }
 
     #[test]

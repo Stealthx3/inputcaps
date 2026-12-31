@@ -114,6 +114,9 @@ struct OptionsJson {
     cec: bool,
     /// Opt-in: sample pad axes for this many milliseconds to check stick drift.
     drift_sample_ms: Option<u64>,
+    /// Windows: how long a pad's paths wait for Windows.Gaming.Input's list (0: the whole list, up
+    /// to 2 s). Default: `deadline_ms`.
+    gaming_input_ms: Option<u64>,
     /// SDL mapping lines (the contents of a `gamecontrollerdb.txt`), checked first.
     #[serde(default)]
     mappings: Vec<String>,
@@ -212,6 +215,15 @@ fn parse_options(s: Option<&str>) -> Result<ProbeOptions, String> {
     };
     if j.cec {
         o = o.with_cec();
+    }
+    if let Some(ms) = j.gaming_input_ms
+        && o.default_deadline.is_some()
+    {
+        let wait = if ms == 0 { 2000 } else { ms };
+        o.deadlines.push((
+            inputcaps_backends::runtime::Backend::GamingInput,
+            Duration::from_millis(wait),
+        ));
     }
     // 0 opts in to the rest position alone (EVIOCGABS); more also samples the pads' axes.
     if let Some(ms) = j.drift_sample_ms {
@@ -746,6 +758,11 @@ mod tests {
         assert!(parse_options(None).unwrap().default_deadline.is_some());
         let o = parse_options(Some(r#"{"deadline_ms":0,"cec":true,"redact":false}"#)).unwrap();
         assert!(o.cec && o.default_deadline.is_none());
+        let o = parse_options(Some(r#"{"gaming_input_ms":0}"#)).unwrap();
+        assert_eq!(
+            o.deadline(inputcaps_backends::runtime::Backend::GamingInput),
+            Some(Duration::from_secs(2))
+        );
         assert_eq!(o.redaction, Some(RedactionPolicy::keep_all()));
         assert!(parse_options(Some(r#"{"nope":1}"#)).is_err());
         assert_eq!(parse_scope(Some("{}")).unwrap(), ProbeScope::everything());
