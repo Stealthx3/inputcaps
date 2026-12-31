@@ -37,6 +37,11 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_TERM_COLOR: always
+      # The CLI (inputcaps.exe) and the C library (inputcaps.dll) share a name, so in a debug build
+      # both link to target\debug\deps\inputcaps.pdb and can collide (LNK1201). Without debug info no
+      # PDB is written, as in the release build.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       # The lab captures hold sysfs paths with ':', which can't exist on Windows, so they're left out
       # of the checkout; the job above replays them. protectNTFS off: Git then reads those paths into
