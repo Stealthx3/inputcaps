@@ -392,7 +392,7 @@ fn hex(s: Option<&str>) -> Option<u16> {
 
 /// An Xbox-style unit's battery, from XInput. XInput names no ids, so a slot's battery is this
 /// unit's only when there is one such unit and one connected slot, and even then that is inferred.
-/// `None` when the slot has no battery (a wired pad), as on Linux.
+/// `None` when the slot has no battery (a cabled pad), as on Linux; a failed call is unknown.
 fn xinput_battery_of(
     apis: &ControllerApis,
     units: &[Unit],
@@ -428,7 +428,19 @@ fn xinput_battery_of(
             ));
         }
     };
-    let b = slot.controller.as_ref()?.battery.as_ref()?;
+    let pad = slot.controller.as_ref()?;
+    if let Some(e) = &pad.battery_error {
+        return Some(Value::unknown(UnknownReason::ReadError, Some(e.clone())));
+    }
+    let Some(b) = &pad.battery else {
+        // A cabled pad has none. A wireless one runs on something, whatever XInput says.
+        return pad.wireless.then(|| {
+            Value::unknown(
+                UnknownReason::NotExposed,
+                Some("XInput names no battery for this wireless pad".to_string()),
+            )
+        });
+    };
     if b.kind == "wired" {
         return None;
     }
@@ -1727,6 +1739,47 @@ mod tests {
         pad.bluetooth = false;
         pad.pnp = place(PAD_CONTAINER, "USB", None);
         assert_eq!(of(pad), None);
+    }
+
+    #[test]
+    fn a_failed_battery_call_is_not_a_missing_battery() {
+        // The pad answered XInputGetCapabilities and was gone for the battery call.
+        let gone = "XInputGetBatteryInformation: error 1167, the controller went away meanwhile";
+        let with = |wireless: bool, error: Option<&str>| {
+            let mut a = xinput(&[0]);
+            if let Answer::Read { facts } = &mut a {
+                facts.slots[0].controller = Some(crate::windows::XInputController {
+                    wireless,
+                    battery_error: error.map(String::from),
+                    ..Default::default()
+                });
+            }
+            pad_battery(&machine(), &a)
+        };
+        assert_eq!(
+            with(true, Some(gone)),
+            Some(Value::unknown(
+                UnknownReason::ReadError,
+                Some(gone.to_string())
+            ))
+        );
+        // XInput's own "no battery": none for a cabled pad, not believed for a wireless one.
+        assert_eq!(with(false, None), None);
+        assert!(matches!(
+            with(true, None),
+            Some(Value::Unknown {
+                reason: UnknownReason::NotExposed,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_battery_never_has_a_percentage() {
+        for level in ["empty", "low", "medium", "full"] {
+            let b = pad_battery(&machine(), &slot_with("alkaline", Some(level))).unwrap();
+            assert_eq!(b.known().unwrap().capacity_percent, None);
+        }
     }
 
     #[test]

@@ -429,9 +429,23 @@ fn xinput_slot(slot: u32, caps: GetCapabilities, battery: Option<GetBattery>) ->
         return out;
     }
     out.connected = true;
-    let mut b = XINPUT_BATTERY_INFORMATION::default();
-    // SAFETY: as above; 0 asks for the controller, not its headset.
-    let has_battery = battery.is_some_and(|f| unsafe { f(slot, 0, &mut b) } == ERROR_SUCCESS.0);
+    let query = "XInputGetBatteryInformation";
+    let (battery, battery_error) = match battery {
+        None => (None, Some(format!("this XInput library has no {query}"))),
+        Some(f) => {
+            let mut b = XINPUT_BATTERY_INFORMATION::default();
+            // SAFETY: as above; 0 asks for the controller, not its headset.
+            let r = unsafe { f(slot, 0, &mut b) };
+            if r == ERROR_SUCCESS.0 {
+                (xinput_battery(b.BatteryType.0, b.BatteryLevel.0), None)
+            } else if r == ERROR_DEVICE_NOT_CONNECTED.0 {
+                let why = format!("{query}: error {r}, the controller went away meanwhile");
+                (None, Some(why))
+            } else {
+                (None, Some(format!("{query}: error {r}")))
+            }
+        }
+    };
     out.controller = Some(XInputController {
         subtype: xinput_subtype(c.SubType.0).into(),
         wireless: c.Flags.0 & XINPUT_CAPS_WIRELESS.0 != 0,
@@ -441,9 +455,8 @@ fn xinput_slot(slot: u32, caps: GetCapabilities, battery: Option<GetBattery>) ->
             c.Vibration.wRightMotorSpeed != 0,
         ],
         buttons: c.Gamepad.wButtons.0,
-        battery: has_battery
-            .then(|| xinput_battery(b.BatteryType.0, b.BatteryLevel.0))
-            .flatten(),
+        battery,
+        battery_error,
     });
     out
 }
