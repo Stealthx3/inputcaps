@@ -10,16 +10,32 @@
 //! - serials never leave the machine: udev `ID_SERIAL` values and evdev `uniq` strings are replaced,
 //!   USB `serial` attributes are never collected, and HID report descriptors carry no strings.
 
+// A capture copies Linux's files; elsewhere `capture` only says so.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read};
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use inputcaps_backends::manifest::{CAPTURE_FORMAT, CapturedCommand, CapturedSandbox, Manifest};
 
 use crate::redact::{RULES, Redactor};
+
+/// Creates a symbolic link (captures keep sysfs' links).
+pub(crate) fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, link);
+    #[cfg(not(unix))]
+    {
+        let _ = (target, link);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "captures hold symbolic links and are imported on Linux",
+        ))
+    }
+}
 
 const MAX_FILE: u64 = 1 << 20;
 
@@ -307,9 +323,17 @@ fn cec_dump(st: &mut Staging) -> CapturedCommand {
 }
 
 /// Records a socket as an empty file at its path (a fixture only needs to know it exists).
+/// The path is checked as given (as in 1.1: a LIRC socket can sit under `/dev`, or be named
+/// relative to the working directory, which `SystemRoot` refuses). Captures run on Linux only.
 fn socket(st: &mut Staging, live: &str) {
-    use std::os::unix::fs::FileTypeExt;
-    if fs::metadata(live).is_ok_and(|m| m.file_type().is_socket()) {
+    #[cfg(unix)]
+    let is_socket = {
+        use std::os::unix::fs::FileTypeExt;
+        fs::metadata(live).is_ok_and(|m| m.file_type().is_socket())
+    };
+    #[cfg(not(unix))]
+    let is_socket = false;
+    if is_socket {
         let dest = st.dir.join("root").join(live.trim_start_matches('/'));
         if let Some(parent) = dest.parent()
             && fs::create_dir_all(parent).is_ok()
@@ -360,6 +384,12 @@ fn class_entries(class: &str) -> Vec<PathBuf> {
 
 /// Runs a capture and returns the tarball path.
 pub fn capture(opts: &Options) -> io::Result<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "capture works on Linux only so far",
+        ));
+    }
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)

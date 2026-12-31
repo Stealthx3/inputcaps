@@ -113,7 +113,14 @@ pub(crate) fn lirc(root: &SystemRoot, at: u64) -> Value<LircInfo> {
     if options.is_none() && main.is_none() {
         return Value::unknown(
             UnknownReason::NotExposed,
-            Some("LIRC isn't installed (no /etc/lirc)".into()),
+            Some(
+                if matches!(root, SystemRoot::Live) && !cfg!(target_os = "linux") {
+                    "LIRC is read on Linux only"
+                } else {
+                    "LIRC isn't installed (no /etc/lirc)"
+                }
+                .into(),
+            ),
         );
     }
     let options = options.unwrap_or_default();

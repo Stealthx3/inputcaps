@@ -5,7 +5,7 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "1.1.0"
+version = "1.2.0-dev"
 edition = "2024"
 rust-version = "1.99"
 # InputCaps is LGPL-2.1-or-later, like AudioCaps and DisplayCaps (owner, 30 Dec 2026). Files copied
@@ -28,6 +28,8 @@ tar = "0.4"
 flate2 = "1"
 expect-test = "1"
 cec_linux = "0.2"
+# Windows only: Microsoft's windows crates (MIT OR Apache-2.0).
+windows = { version = "0.62", default-features = false }
 nix = { version = "0.31", default-features = false, features = ["ioctl", "fs", "user", "inotify", "poll"] }
 
 [workspace.lints.rust]

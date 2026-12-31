@@ -35,9 +35,10 @@ pub fn global_facts(s: &Snapshot) -> Facts {
             Sandbox::None => json!("none"),
             Sandbox::Flatpak { .. } => json!("flatpak"),
             Sandbox::Snap { .. } => json!("snap"),
+            Sandbox::AppContainer => json!("app_container"),
         });
         let gaps = |sb: &Sandbox| match sb {
-            Sandbox::None => vec![],
+            Sandbox::None | Sandbox::AppContainer => vec![],
             Sandbox::Flatpak { missing, .. } | Sandbox::Snap { missing, .. } => missing.clone(),
         };
         // Every gap, and the required ones (the shared SANDBOX_PERMISSION_MISSING fires on those).

@@ -48,6 +48,12 @@ USAGE:
   inputcaps watch [--device ID]... [--count N]
       Watch the live system and print one line per update: what appeared, went or changed, and
       the time from the first hotplug event to the new snapshot. Stops after N updates.
+  inputcaps windows-facts [--source NAME]...
+      Windows only: print what each Windows input API reports, as JSON, each on its own: raw_input
+      (keyboards, mice, HID devices), xinput (the four controller slots), gaming_input
+      (Windows.Gaming.Input; takes up to two seconds) and gameinput (only whether its runtime is
+      there). --source asks only the ones named. No key, mouse or controller input is read and
+      nothing is sent to a device.
   inputcaps schema
       Print the JSON schema of the snapshot (v1).
 ";
@@ -75,6 +81,7 @@ fn main() -> ExitCode {
         Some("probe") => cmd_probe(&args[1..]),
         Some("explain") => cmd_explain(&args[1..]),
         Some("watch") => cmd_watch(&args[1..]),
+        Some("windows-facts") => cmd_windows_facts(&args[1..]),
         Some("schema") => {
             print!("{}", inputcaps_model::schema::snapshot_schema());
             Ok(())
@@ -215,6 +222,40 @@ fn cmd_probe(args: &[String]) -> Result<(), String> {
             serde_json::to_string_pretty(&*snap).expect("snapshot serializes")
         );
     }
+    Ok(())
+}
+
+fn cmd_windows_facts(args: &[String]) -> Result<(), String> {
+    use inputcaps_backends::windows::{Answer, Source, mask_addresses, read_live};
+    let mut sources = vec![];
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--source" => {
+                let n = it.next().ok_or("--source needs a name")?;
+                sources.push(Source::from_name(n).ok_or_else(|| {
+                    let all: Vec<_> = Source::ALL.iter().map(|s| s.name()).collect();
+                    format!("unknown source {n} (one of {})", all.join(", "))
+                })?);
+            }
+            other => return Err(format!("unknown option {other}")),
+        }
+    }
+    if sources.is_empty() {
+        sources = Source::ALL.to_vec();
+    }
+    let mut facts = read_live(&sources)?;
+    // The library hands over interface names as Windows gives them; this tool, like any app,
+    // censors what it prints: Bluetooth addresses are masked (owner, 30 Dec).
+    if let Some(Answer::Read { facts: raw }) = facts.raw_input.as_mut() {
+        for d in &mut raw.devices {
+            d.interface = d.interface.as_deref().map(mask_addresses);
+        }
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&facts).map_err(|e| e.to_string())?
+    );
     Ok(())
 }
 

@@ -186,7 +186,7 @@ pub struct SessionInfo {
     pub gamescope: Option<bool>,
 }
 
-/// Operating system release (from os-release on Linux).
+/// Operating system release (from os-release on Linux; `windows` and the build on Windows).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct OsInfo {
     /// `ID`, e.g. `debian`.
@@ -210,6 +210,8 @@ pub enum DistroFamily {
     Arch,
     /// openSUSE and SUSE.
     Suse,
+    /// Microsoft Windows (schema 1.2).
+    Windows,
     /// Anything else (generic hints).
     Other,
 }
@@ -238,6 +240,8 @@ pub enum Sandbox {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         missing: Vec<PermissionGap>,
     },
+    /// A Windows AppContainer: an MSIX or UWP app (schema 1.2).
+    AppContainer,
 }
 
 /// A permission the sandbox lacks, what it hides and how to grant it.

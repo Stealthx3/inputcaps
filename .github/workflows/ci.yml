@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-# Adapted from DisplayCaps main (commit 7c40789) .github/workflows/ci.yml: no system libraries (InputCaps
-# links only glibc), and --locked so the lock file is what CI builds.
+# Adapted from DisplayCaps main (commit c3c7bac) .github/workflows/ci.yml: no system libraries (InputCaps
+# links only glibc on Linux), --locked so the lock file is what CI builds, and InputCaps' Windows steps.
 # Rust checks for pull requests and main: formatting, clippy with warnings as errors, and the
 # workspace tests (fixtures only: the runners have no input devices to simulate). The full
 # quality bar (cargo-deny, fuzz targets, passive checks, simulated devices) runs in the lab with
@@ -32,3 +32,46 @@ jobs:
         run: cargo test --locked --workspace
       - name: C header is current
         run: bash scripts/gen-header.sh --check
+  windows:
+    name: Windows (MSVC)
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      # The lab captures hold sysfs paths with ':', which can't exist on Windows, so they're left out
+      # of the checkout; the job above replays them. protectNTFS off: Git then reads those paths into
+      # the index instead of refusing the tree.
+      - run: git config --global core.protectNTFS false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !*:*
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The CLI (inputcaps.exe) and the C library (inputcaps.dll) share a name, and on MSVC both
+      # declare inputcaps.pdb: one cargo command linking both can collide (LNK1201). So no command
+      # links both: the CLI is built and tested apart from everything else.
+      - name: Tests (all but the CLI)
+        run: cargo test --workspace --exclude inputcaps-cli --locked --no-fail-fast
+      - name: Tests (CLI)
+        run: cargo test -p inputcaps-cli --locked --no-fail-fast
+      - name: Release build (library)
+        run: cargo build --release --locked -p inputcaps-ffi
+      - name: Release build (CLI)
+        run: cargo build --release --locked -p inputcaps-cli
+      # The zip, checked: no Visual C++ runtime needed and the CLI alone from Command Prompt and
+      # PowerShell.
+      - name: Package
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: inputcaps-windows-x86_64-dev
+          path: |
+            target/package/*.zip
+            target/package/*.zip.sha256

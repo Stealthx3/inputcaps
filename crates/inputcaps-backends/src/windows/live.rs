@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//! The reads behind [`super`]. Lists and capabilities only: see the parent module for what is never
+//! done here.
+
+#![allow(unsafe_code)]
+
+use std::ffi::c_void;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use windows::Gaming::Input::RawGameController;
+use windows::Wdk::System::SystemServices::RtlGetVersion;
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_DEVICE_NOT_CONNECTED, ERROR_SUCCESS, HANDLE, HMODULE,
+};
+use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
+use windows::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, OSVERSIONINFOW};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
+use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+use windows::Win32::UI::Input::XboxController::{
+    XINPUT_BATTERY_INFORMATION, XINPUT_CAPABILITIES, XINPUT_CAPS_FFB_SUPPORTED,
+    XINPUT_CAPS_WIRELESS,
+};
+use windows::Win32::UI::Input::{
+    GetRawInputDeviceInfoW, GetRawInputDeviceList, RAW_INPUT_DEVICE_INFO_COMMAND,
+    RAWINPUTDEVICELIST, RID_DEVICE_INFO, RIDI_DEVICEINFO, RIDI_DEVICENAME, RIM_TYPEKEYBOARD,
+    RIM_TYPEMOUSE,
+};
+use windows::core::{PCSTR, s, w};
+
+use super::{
+    Answer, GameInputFacts, GamingController, GamingInputFacts, KeyboardFacts, MouseFacts,
+    OsVersion, RawDevice, RawInputFacts, RawKind, SystemFacts, XInputController, XInputFacts,
+    XInputSlot, hex4, raw_list_hidden, usage_name, xinput_battery, xinput_subtype,
+};
+
+/// What a user32 raw-input call returns when it fails.
+const FAILED: u32 = u32::MAX;
+/// How long Windows.Gaming.Input's list may take to fill.
+const GAMING_WAIT: Duration = Duration::from_secs(2);
+/// How long a filled list must stay the same to count as complete.
+const GAMING_SETTLE: Duration = Duration::from_millis(300);
+
+/// An error as its text and its code: the text is in the system's language, the code isn't.
+fn described(e: &windows::core::Error) -> String {
+    format!("{} ({:#010x})", e.message().trim(), e.code().0)
+}
+
+/// The calling thread's last error, described.
+fn last_error() -> String {
+    described(&windows::core::Error::from_thread())
+}
+
+pub(super) fn system() -> SystemFacts {
+    let mut v = OSVERSIONINFOW {
+        dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a correctly sized structure to fill.
+    let version = unsafe { RtlGetVersion(&mut v) }
+        .is_ok()
+        .then_some(OsVersion {
+            major: v.dwMajorVersion,
+            minor: v.dwMinorVersion,
+            build: v.dwBuildNumber,
+        });
+    SystemFacts {
+        version,
+        app_container: app_container(),
+    }
+}
+
+fn app_container() -> Option<bool> {
+    let mut token = HANDLE::default();
+    // SAFETY: the current process' pseudo handle; `token` is closed below.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
+    let (mut value, mut len) = (0u32, 0u32);
+    // SAFETY: `value` is the DWORD this class fills, and its size is passed.
+    let r = unsafe {
+        GetTokenInformation(
+            token,
+            TokenIsAppContainer,
+            Some((&raw mut value).cast::<c_void>()),
+            size_of::<u32>() as u32,
+            &mut len,
+        )
+    };
+    // SAFETY: opened above, closed once.
+    let _ = unsafe { CloseHandle(token) };
+    r.ok().map(|()| value != 0)
+}
+
+/// The Remote Desktop session this process runs in (0 for services and SSH logins).
+fn session_id() -> Option<u32> {
+    let mut id = 0u32;
+    // SAFETY: writes one u32 for this process's own id.
+    unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut id) }
+        .ok()
+        .map(|()| id)
+}
+
+pub(super) fn raw_input() -> Answer<RawInputFacts> {
+    match raw_list() {
+        Ok(list) if let Some(detail) = raw_list_hidden(list.len(), session_id()) => {
+            Answer::Unavailable { detail }
+        }
+        Ok(list) => Answer::Read {
+            facts: RawInputFacts {
+                devices: list.iter().map(raw_device).collect(),
+            },
+        },
+        Err(e) => Answer::Unavailable {
+            detail: format!("GetRawInputDeviceList: {e}"),
+        },
+    }
+}
+
+fn raw_list() -> Result<Vec<RAWINPUTDEVICELIST>, String> {
+    let each = size_of::<RAWINPUTDEVICELIST>() as u32;
+    // A device that arrives between the two calls makes the second fail; then ask again.
+    for _ in 0..4 {
+        let mut n = 0u32;
+        // SAFETY: without a buffer the call only writes the count.
+        if unsafe { GetRawInputDeviceList(None, &mut n, each) } == FAILED {
+            return Err(last_error());
+        }
+        if n == 0 {
+            return Ok(vec![]);
+        }
+        let mut list = vec![RAWINPUTDEVICELIST::default(); n as usize];
+        // SAFETY: `list` holds `n` entries of the size passed.
+        let got = unsafe { GetRawInputDeviceList(Some(list.as_mut_ptr()), &mut n, each) };
+        if got != FAILED {
+            list.truncate(got as usize);
+            return Ok(list);
+        }
+    }
+    Err(last_error())
+}
+
+fn raw_info(
+    device: HANDLE,
+    what: RAW_INPUT_DEVICE_INFO_COMMAND,
+    out: *mut c_void,
+    size: &mut u32,
+) -> bool {
+    // SAFETY: `out` is null or has room for `*size` units, as each caller states.
+    let r = unsafe { GetRawInputDeviceInfoW(Some(device), what, Some(out), size) };
+    r != FAILED
+}
+
+/// The device interface's name. The sizes of this query are in characters.
+fn raw_name(device: HANDLE) -> Option<String> {
+    let mut n = 0u32;
+    raw_info(device, RIDI_DEVICENAME, std::ptr::null_mut(), &mut n);
+    if n == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; n as usize + 1];
+    // `buf` has room for the `n` characters asked for.
+    if !raw_info(device, RIDI_DEVICENAME, buf.as_mut_ptr().cast(), &mut n) {
+        return None;
+    }
+    let end = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+    (end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
+}
+
+fn raw_device(entry: &RAWINPUTDEVICELIST) -> RawDevice {
+    let kind = match entry.dwType {
+        RIM_TYPEMOUSE => RawKind::Mouse,
+        RIM_TYPEKEYBOARD => RawKind::Keyboard,
+        _ => RawKind::Hid,
+    };
+    let mut d = RawDevice::from_interface(kind, raw_name(entry.hDevice).as_deref());
+    let mut info = RID_DEVICE_INFO {
+        cbSize: size_of::<RID_DEVICE_INFO>() as u32,
+        ..Default::default()
+    };
+    let mut size = info.cbSize;
+    // `info` has the size passed.
+    if !raw_info(
+        entry.hDevice,
+        RIDI_DEVICEINFO,
+        (&raw mut info).cast(),
+        &mut size,
+    ) {
+        d.error = Some(format!("GetRawInputDeviceInfo: {}", last_error()));
+        return d;
+    }
+    match kind {
+        RawKind::Mouse => {
+            // SAFETY: the entry's type says which member was filled.
+            let m = unsafe { info.Anonymous.mouse };
+            d.mouse = Some(MouseFacts {
+                buttons: m.dwNumberOfButtons,
+                sample_rate: Some(m.dwSampleRate).filter(|r| *r > 0),
+                horizontal_wheel: m.fHasHorizontalWheel.as_bool(),
+            });
+        }
+        RawKind::Keyboard => {
+            // SAFETY: as above.
+            let k = unsafe { info.Anonymous.keyboard };
+            d.keyboard = Some(KeyboardFacts {
+                kind: k.dwType,
+                subtype: k.dwSubType,
+                function_keys: k.dwNumberOfFunctionKeys,
+                indicators: k.dwNumberOfIndicators,
+                keys: k.dwNumberOfKeysTotal,
+            });
+        }
+        RawKind::Hid => {
+            // SAFETY: as above.
+            let h = unsafe { info.Anonymous.hid };
+            // The HID attributes are the device's own words; they win over the name's.
+            d.vendor_id = u16::try_from(h.dwVendorId).ok().map(hex4);
+            d.product_id = u16::try_from(h.dwProductId).ok().map(hex4);
+            d.version = u16::try_from(h.dwVersionNumber).ok().map(hex4);
+            d.usage_page = Some(h.usUsagePage);
+            d.usage = Some(h.usUsage);
+            d.usage_name = usage_name(h.usUsagePage, h.usUsage).map(String::from);
+        }
+    }
+    d
+}
+
+type GetCapabilities = unsafe extern "system" fn(u32, u32, *mut XINPUT_CAPABILITIES) -> u32;
+type GetBattery = unsafe extern "system" fn(u32, u8, *mut XINPUT_BATTERY_INFORMATION) -> u32;
+
+/// XInput is loaded when asked for, from the system directory only, so InputCaps starts on an
+/// edition of Windows without it. It stays loaded: other code in the app may be using it.
+fn xinput_library() -> Result<(&'static str, HMODULE), String> {
+    let mut why = String::new();
+    for (name, wide) in [
+        ("xinput1_4.dll", w!("xinput1_4.dll")),
+        ("xinput9_1_0.dll", w!("xinput9_1_0.dll")),
+    ] {
+        // SAFETY: a constant, terminated name.
+        match unsafe { LoadLibraryExW(wide, None, LOAD_LIBRARY_SEARCH_SYSTEM32) } {
+            Ok(m) => return Ok((name, m)),
+            Err(e) => why = format!("{name}: {}", described(&e)),
+        }
+    }
+    Err(why)
+}
+
+fn symbol(module: HMODULE, name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
+    // SAFETY: a module that stays loaded and a terminated name.
+    unsafe { GetProcAddress(module, name) }
+}
+
+pub(super) fn xinput() -> Answer<XInputFacts> {
+    let (library, module) = match xinput_library() {
+        Ok(m) => m,
+        Err(detail) => return Answer::Unavailable { detail },
+    };
+    let Some(caps) = symbol(module, s!("XInputGetCapabilities")) else {
+        return Answer::Unavailable {
+            detail: format!("{library} has no XInputGetCapabilities"),
+        };
+    };
+    // SAFETY: the documented signature of XInputGetCapabilities.
+    let caps: GetCapabilities = unsafe { std::mem::transmute(caps) };
+    // xinput9_1_0.dll has no battery query.
+    let battery: Option<GetBattery> = symbol(module, s!("XInputGetBatteryInformation"))
+        // SAFETY: the documented signature of XInputGetBatteryInformation.
+        .map(|f| unsafe { std::mem::transmute(f) });
+    Answer::Read {
+        facts: XInputFacts {
+            library: library.into(),
+            slots: (0..4).map(|i| xinput_slot(i, caps, battery)).collect(),
+        },
+    }
+}
+
+fn xinput_slot(slot: u32, caps: GetCapabilities, battery: Option<GetBattery>) -> XInputSlot {
+    let mut out = XInputSlot {
+        slot,
+        ..Default::default()
+    };
+    let mut c = XINPUT_CAPABILITIES::default();
+    // SAFETY: a slot number in range, no flags, and a structure to fill.
+    let r = unsafe { caps(slot, 0, &mut c) };
+    if r == ERROR_DEVICE_NOT_CONNECTED.0 {
+        return out;
+    }
+    if r != ERROR_SUCCESS.0 {
+        out.error = Some(format!("XInputGetCapabilities: error {r}"));
+        return out;
+    }
+    out.connected = true;
+    let mut b = XINPUT_BATTERY_INFORMATION::default();
+    // SAFETY: as above; 0 asks for the controller, not its headset.
+    let has_battery = battery.is_some_and(|f| unsafe { f(slot, 0, &mut b) } == ERROR_SUCCESS.0);
+    out.controller = Some(XInputController {
+        subtype: xinput_subtype(c.SubType.0).into(),
+        wireless: c.Flags.0 & XINPUT_CAPS_WIRELESS.0 != 0,
+        force_feedback: c.Flags.0 & XINPUT_CAPS_FFB_SUPPORTED.0 != 0,
+        rumble_motors: [
+            c.Vibration.wLeftMotorSpeed != 0,
+            c.Vibration.wRightMotorSpeed != 0,
+        ],
+        buttons: c.Gamepad.wButtons.0,
+        battery: has_battery
+            .then(|| xinput_battery(b.BatteryType.0, b.BatteryLevel.0))
+            .flatten(),
+    });
+    out
+}
+
+/// Runs on its own thread: the app's thread keeps its COM apartment, and a WinRT call that never
+/// returns can't hold it up.
+pub(super) fn gaming_input() -> Answer<GamingInputFacts> {
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("inputcaps-gaming-input".into())
+        .spawn(move || {
+            // SAFETY: paired with RoUninitialize below when it succeeds.
+            let r = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.and_then(|()| {
+                let r = gaming_controllers();
+                // SAFETY: the matching call; every WinRT object is gone by now.
+                unsafe { RoUninitialize() };
+                r
+            });
+            let _ = tx.send(r);
+        });
+    if let Err(e) = spawned {
+        return Answer::Unavailable {
+            detail: format!("couldn't start the reader: {e}"),
+        };
+    }
+    match rx.recv_timeout(GAMING_WAIT + Duration::from_secs(3)) {
+        Ok(Ok(facts)) => Answer::Read { facts },
+        Ok(Err(e)) => Answer::Unavailable {
+            detail: format!("Windows.Gaming.Input: {}", described(&e)),
+        },
+        Err(_) => Answer::Unavailable {
+            detail: "Windows.Gaming.Input didn't answer in time".into(),
+        },
+    }
+}
+
+fn gaming_controllers() -> windows::core::Result<GamingInputFacts> {
+    let start = Instant::now();
+    let mut count = RawGameController::RawGameControllers()?.Size()?;
+    let mut since = start;
+    while start.elapsed() < GAMING_WAIT && (count == 0 || since.elapsed() < GAMING_SETTLE) {
+        std::thread::sleep(Duration::from_millis(50));
+        let now = RawGameController::RawGameControllers()?.Size()?;
+        if now != count {
+            (count, since) = (now, Instant::now());
+        }
+    }
+    let list = RawGameController::RawGameControllers()?;
+    let watched_ms = start.elapsed().as_millis() as u64;
+    let mut controllers = vec![];
+    for i in 0..list.Size()? {
+        // One that is unplugged meanwhile is left out.
+        let Ok(c) = list.GetAt(i) else { continue };
+        controllers.push(GamingController {
+            name: c
+                .DisplayName()
+                .ok()
+                .map(|n| n.to_string_lossy())
+                .filter(|n| !n.is_empty()),
+            vendor_id: c.HardwareVendorId().ok().map(hex4),
+            product_id: c.HardwareProductId().ok().map(hex4),
+            axes: c.AxisCount().ok(),
+            buttons: c.ButtonCount().ok(),
+            switches: c.SwitchCount().ok(),
+            wireless: c.IsWireless().ok(),
+            force_feedback_motors: c.ForceFeedbackMotors().and_then(|m| m.Size()).ok(),
+        });
+    }
+    Ok(GamingInputFacts {
+        controllers,
+        watched_ms,
+    })
+}
+
+/// The system directory. A buffer that is too small gets the size Windows asks for (that return
+/// isn't an error, so the last error would say nothing); 0 is the failure.
+fn system_directory() -> Option<PathBuf> {
+    let mut buf = vec![0u16; 260];
+    for _ in 0..2 {
+        // SAFETY: the call writes at most the buffer's length.
+        let n = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+        if n == 0 {
+            return None;
+        }
+        if n < buf.len() {
+            return Some(PathBuf::from(String::from_utf16_lossy(&buf[..n])));
+        }
+        // `n` is the size needed, the terminating NUL included.
+        buf = vec![0u16; n];
+    }
+    None
+}
+
+pub(super) fn gameinput() -> Answer<GameInputFacts> {
+    let Some(dir) = system_directory() else {
+        return Answer::Unavailable {
+            detail: format!("GetSystemDirectory: {}", last_error()),
+        };
+    };
+    Answer::Read {
+        facts: GameInputFacts {
+            inbox_runtime: dir.join("GameInput.dll").exists(),
+            redistributable_in_system_directory: dir.join("GameInputRedist.dll").exists(),
+        },
+    }
+}

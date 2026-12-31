@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
+
+### Added
+
+- Windows, first step ([docs/WINDOWS.md](WINDOWS.md)): the core, the `inputcaps` tool and
+  `inputcaps.dll` build and run there, with no redistributable to install. Snapshots name Windows' build
+  and whether the process is in an AppContainer; devices, hotplug and findings are still Linux only and
+  say so.
+- `inputcaps windows-facts [--source NAME]…`: what Raw Input, XInput and Windows.Gaming.Input each
+  report, and whether GameInput's runtime is there. No input is read and nothing is sent to a device.
+- Snapshot schema 1.2.0, additive: `windows` (distro family) and `app_container` (sandbox).
+- CI for Linux and Windows, and `scripts/package-windows.ps1`, which packs and checks a Windows zip.
+
+### Changed
+
+- Linux: the Windows work changes nothing in what is read or reported there.
+
 ## [1.1.0] - 2026-12-30
 
 Refinement release: Linux. Snapshot schema 1.1.0. Release notes in `docs/release-notes-1.1.md`.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 [package]
 name = "inputcaps-backends"
-description = "InputCaps system access: fixtures, runtime, environment, sandbox (Linux)"
+description = "InputCaps system access: fixtures, runtime, environment, sandbox, readers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,8 +15,27 @@ inputcaps-parse.workspace = true
 inputcaps-rules.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+# The Linux readers; the core, the parsers and fixture replay build without them.
+[target.'cfg(target_os = "linux")'.dependencies]
 nix.workspace = true
 cec_linux.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+  "Gaming_Input",
+  "Gaming_Input_ForceFeedback",
+  "Wdk_System_SystemServices",
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_LibraryLoader",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_WinRT",
+  "Win32_UI_Input",
+  "Win32_UI_Input_XboxController",
+] }
 
 [dev-dependencies]
 expect-test.workspace = true

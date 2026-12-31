@@ -7,15 +7,12 @@
 //! directory has been quiet for [`SETTLE`] (at most [`SETTLE_MAX`] after the first event) and only
 //! then re-probes. Changes outside the watched scope are dropped.
 
-use std::os::fd::AsFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use inputcaps_model::{ProbeScope, Snapshot, SnapshotDiff};
-use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
-use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
 
 use crate::root::SystemRoot;
 use crate::runtime::{ProbeOptions, Shared};
@@ -24,6 +21,55 @@ use crate::runtime::{ProbeOptions, Shared};
 pub const SETTLE: Duration = Duration::from_millis(150);
 /// Longest wait from the first event to the re-probe.
 pub const SETTLE_MAX: Duration = Duration::from_millis(600);
+
+/// Where the events come from.
+#[cfg(target_os = "linux")]
+mod source {
+    use std::os::fd::AsFd;
+
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+    use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
+
+    /// An inotify watch on `/dev/input`.
+    pub(super) struct Changes(Inotify);
+
+    impl Changes {
+        pub(super) fn open() -> std::io::Result<Self> {
+            let ino = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
+            ino.add_watch(
+                "/dev/input",
+                AddWatchFlags::IN_CREATE | AddWatchFlags::IN_DELETE | AddWatchFlags::IN_ATTRIB,
+            )?;
+            Ok(Self(ino))
+        }
+
+        /// Waits up to 50 ms; whether something changed.
+        pub(super) fn wait(&self) -> bool {
+            let mut fds = [PollFd::new(self.0.as_fd(), PollFlags::POLLIN)];
+            let ready = poll(&mut fds, PollTimeout::from(50u8)).unwrap_or(0) > 0;
+            ready && self.0.read_events().is_ok_and(|e| !e.is_empty())
+        }
+    }
+}
+
+/// Hotplug is read on Linux only so far.
+#[cfg(not(target_os = "linux"))]
+mod source {
+    pub(super) struct Changes(std::convert::Infallible);
+
+    impl Changes {
+        pub(super) fn open() -> std::io::Result<Self> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "hotplug isn't watched on this system yet (Linux only)",
+            ))
+        }
+
+        pub(super) fn wait(&self) -> bool {
+            match self.0 {}
+        }
+    }
+}
 
 /// One update delivered by a watch.
 #[derive(Debug, Clone)]
@@ -62,11 +108,7 @@ impl Watch {
                 "a fixture has no hotplug events",
             ));
         }
-        let ino = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
-        ino.add_watch(
-            "/dev/input",
-            AddWatchFlags::IN_CREATE | AddWatchFlags::IN_DELETE | AddWatchFlags::IN_ATTRIB,
-        )?;
+        let changes = source::Changes::open()?;
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         thread::Builder::new()
@@ -95,9 +137,7 @@ impl Watch {
                 let mut first: Option<Instant> = None;
                 let mut quiet_since = Instant::now();
                 while !thread_stop.load(Ordering::SeqCst) {
-                    let mut fds = [PollFd::new(ino.as_fd(), PollFlags::POLLIN)];
-                    let ready = poll(&mut fds, PollTimeout::from(50u8)).unwrap_or(0) > 0;
-                    if ready && ino.read_events().is_ok_and(|e| !e.is_empty()) {
+                    if changes.wait() {
                         first.get_or_insert_with(Instant::now);
                         quiet_since = Instant::now();
                         continue;

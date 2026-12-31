@@ -202,7 +202,7 @@ Goal: a releasable 1.0.
 
 ## 6. Windows (WS5, weeks 8–9, 1.2 around 22 January)
 
-Three phases [reconstructed], planned in detail after 1.0:
+Three phases [reconstructed]. The detail and what works so far are in [`WINDOWS.md`](WINDOWS.md):
 
 - **W1 Backends:** GameInput, Windows.Gaming.Input, XInput and Raw Input, each queryable; no
   primary backend (binding).
@@ -212,6 +212,18 @@ Three phases [reconstructed], planned in detail after 1.0:
 Open research (binding): the GameInput redistributable's licence terms; simulating pads on Windows.
 *[assumption]* The lead option for simulation is icesuite-lab's device guest (real USB HID gadgets
 over usbredir reach a Windows guest as real USB devices).
+
+### Phase 7 — Windows (WS5, release 1.2)
+
+- [x] **7.1** Builds on Windows: Linux readers kept to Linux, Linux paths never read elsewhere, schema 1.2 (`windows`, `app_container`), the environment, a Windows CI job
+- [x] **7.2** What each API reports as facts, each queryable, none primary: Raw Input, XInput, Windows.Gaming.Input, and whether GameInput's runtime is there (`inputcaps windows-facts`)
+- [x] **7.3** The tool runs by itself from Command Prompt and PowerShell; a checked zip (`scripts/package-windows.ps1`)
+- [ ] **7.4** Devices in snapshots, grouped by physical unit, with their paths per API
+- [ ] **7.5** Hotplug watch on Windows, by callback or event handle
+- [ ] **7.6** Device depth: descriptors, driver, battery and link where Windows says so; GameInput's devices when an app brings the runtime
+- [ ] **7.7** Checks: Steam Input, the four-controller ceiling, double input, background input loss
+- [ ] **7.8** Simulated controllers in the Windows 11 dev guest; capture on Windows; consumer docs and examples
+- [ ] **7.9** Gate: each simulated pad is described as Windows' own tools do, each check fires in its scenario and stays silent in the clean one; release notes drafted (the tag is the owner's)
 
 ## 7. Schedule
 

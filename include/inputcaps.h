@@ -140,7 +140,7 @@ char *inc_snapshot_report_json(const inc_snapshot *snap, size_t max_bytes);
 // Watches `scope_json` with `options_json` and delivers each new snapshot with its diff to `cb`.
 // The first delivery is the starting snapshot (every device in `added`, `from_generation` 0);
 // later ones follow hotplug. `mode` is [`INC_WATCH_THREAD`] or [`INC_WATCH_DISPATCH`]. Live
-// system only (a fixture context has no hotplug). Returns a watch to free with
+// system only (a fixture context has no hotplug), and Linux only so far. Returns a watch to free with
 // [`inc_watch_free`], or NULL on error.
 //
 // # Safety
@@ -153,7 +153,8 @@ inc_watch *inc_watch_new(inc_context *ctx,
                          inc_watch_callback cb,
                          void *user);
 
-// The fd to poll for readability in dispatch mode (-1 in thread mode).
+// The fd to poll for readability in dispatch mode (-1 in thread mode). On Windows it is an
+// auto-reset event instead: wait on `(HANDLE)(intptr_t)inc_watch_fd(w)`.
 //
 // # Safety
 // `w` must be a valid watch.
