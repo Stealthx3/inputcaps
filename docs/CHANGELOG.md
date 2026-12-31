@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-31
+
+Fix release: Linux, only `inputcaps capture` and `inputcaps import`. Snapshot schema 1.1.0, unchanged. Release
+notes in `docs/release-notes-1.1.2.md`.
+
+### Fixed
+
+- `inputcaps capture` could keep a USB device's serial: in the names udev makes from it
+  (`/dev/input/by-id/…`), in `HID_UNIQ` and in a battery's `POWER_SUPPLY_SERIAL_NUMBER`. **Captures made with
+  1.1.1 or earlier can hold one.** Serials are now numbered wherever they stand, maker and product stay
+  readable, and each file is searched once more before it is written. `inputcaps import` refuses an earlier
+  capture that holds one.
+- A Bluetooth address in a capture was missed when a word ending in two hex digits stood before it
+  (`Pad_AA:BB:…`).
+
 ## [1.1.1] - 2026-12-31
 
 Fix release: Linux. Snapshot schema 1.1.0, unchanged. Release notes in `docs/release-notes-1.1.1.md`.

@@ -189,7 +189,17 @@ impl Staging {
                 .uniq(&String::from_utf8_lossy(&buf))
                 .into_bytes()
         } else if let Ok(text) = std::str::from_utf8(&buf) {
-            self.redactor.text(text).into_bytes()
+            let text = self.redactor.text(text);
+            let left = self.redactor.left(&text);
+            if !left.is_empty() {
+                self.notes.push(format!(
+                    "left out, the masking missed something in it ({}): {}",
+                    left.join(", "),
+                    live.display()
+                ));
+                return;
+            }
+            text.into_bytes()
         } else {
             self.notes.push(format!(
                 "binary file not redacted, skipped: {}",
@@ -199,6 +209,60 @@ impl Staging {
         };
         if fs::write(&dest, data).is_ok() {
             self.files += 1;
+        }
+    }
+
+    /// Reads the serials of input devices, hidraw devices and batteries, so that the masking finds them inside
+    /// names too. They are only remembered, never stored.
+    fn learn_serials(&self) {
+        let read = |p: PathBuf| fs::read_to_string(p).unwrap_or_default();
+        for class in ["/sys/class/input", "/sys/class/hidraw"] {
+            for entry in class_entries(class) {
+                let Ok(real) = fs::canonicalize(entry) else {
+                    continue;
+                };
+                for dir in real
+                    .ancestors()
+                    .take_while(|d| d.starts_with("/sys/devices"))
+                {
+                    self.redactor.learn(&read(dir.join("uniq")));
+                    if let Some(v) = read(dir.join("uevent"))
+                        .lines()
+                        .find_map(|l| l.strip_prefix("HID_UNIQ="))
+                    {
+                        self.redactor.learn(v);
+                    }
+                    // The USB device itself; above it are only hubs.
+                    if dir.join("idVendor").is_file() {
+                        self.redactor.learn(&read(dir.join("serial")));
+                        break;
+                    }
+                }
+            }
+        }
+        for p in class_entries("/sys/class/power_supply") {
+            self.redactor.learn(&read(p.join("serial_number")));
+        }
+    }
+
+    /// Stores a command's output as JSON, masked and searched; left out with the reason if the search still
+    /// finds something.
+    fn store(&self, rec: &mut CapturedCommand, mut v: serde_json::Value) {
+        self.redactor.json(&mut v);
+        let mut s = serde_json::to_string_pretty(&v).unwrap_or_default();
+        s.push('\n');
+        let left = self.redactor.left(&s);
+        if !left.is_empty() {
+            rec.exit_code = None;
+            rec.skipped = Some(format!(
+                "left out, the masking missed something in it ({})",
+                left.join(", ")
+            ));
+            return;
+        }
+        let file = format!("{}.json", rec.name);
+        if fs::write(self.dir.join("commands").join(&file), s).is_ok() {
+            rec.output_file = Some(file);
         }
     }
 
@@ -288,16 +352,7 @@ fn cec_dump(st: &mut Staging) -> CapturedCommand {
         skipped: None,
     };
     match cec::read_live(&SystemRoot::Live) {
-        Ok(d) => {
-            let mut v = serde_json::to_value(d).unwrap_or_default();
-            st.redactor.json(&mut v);
-            let mut s = serde_json::to_string_pretty(&v).unwrap_or_default();
-            s.push('\n');
-            let file = format!("{}.json", cec::CAPTURE_NAME);
-            if fs::write(st.dir.join("commands").join(&file), s).is_ok() {
-                rec.output_file = Some(file);
-            }
-        }
+        Ok(d) => st.store(&mut rec, serde_json::to_value(d).unwrap_or_default()),
         Err((_, why)) => {
             rec.exit_code = None;
             rec.skipped = Some(why);
@@ -332,15 +387,7 @@ fn evdev_dump(st: &mut Staging) -> CapturedCommand {
         skipped: None,
     };
     match serde_json::to_value(evdev::dump_all()) {
-        Ok(mut v) => {
-            st.redactor.json(&mut v);
-            let mut s = serde_json::to_string_pretty(&v).unwrap_or_default();
-            s.push('\n');
-            let file = format!("{}.json", evdev::CAPTURE_NAME);
-            if fs::write(st.dir.join("commands").join(&file), s).is_ok() {
-                rec.output_file = Some(file);
-            }
-        }
+        Ok(v) => st.store(&mut rec, v),
         Err(e) => {
             rec.exit_code = None;
             rec.skipped = Some(format!("dump failed: {e}"));
@@ -385,6 +432,7 @@ pub fn capture(opts: &Options) -> io::Result<PathBuf> {
         seen: BTreeSet::new(),
         notes: vec![],
     };
+    st.learn_serials();
 
     for f in [
         "/proc/sys/kernel/osrelease",
@@ -500,7 +548,8 @@ pub fn capture(opts: &Options) -> io::Result<PathBuf> {
         file_count: st.files,
         commands: cmds,
         redaction: RULES.iter().map(|s| s.to_string()).collect(),
-        notes: st.notes.clone(),
+        // They name paths, and a path can hold an address or a serial.
+        notes: st.notes.iter().map(|n| st.redactor.text(n)).collect(),
     };
     let mut m = serde_json::to_string_pretty(&manifest).map_err(io::Error::other)?;
     m.push('\n');
