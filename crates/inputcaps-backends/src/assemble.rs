@@ -6,7 +6,7 @@ use inputcaps_model::{
     AbsInfo, Availability, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass,
     DeviceId, DeviceIdentity, DeviceName, DriverInfo, EvdevCapabilities, FieldGroup, KeyRepeat,
     LayerKind, LayerState, Node, NodeKind, NodeRole, Origin, ProbeScope, Provenance, Remapper,
-    Sensitive, SensitiveKind, Source, Transport, UnknownReason, Value, VirtualVia,
+    Source, Transport, UnknownReason, Value, VirtualVia,
 };
 use inputcaps_parse::evdev::{self as ev, Bitmap};
 
@@ -462,7 +462,7 @@ pub(crate) fn devices(
             uniq: d.uniq.as_ref().map(|u| {
                 let mac = u.len() == 17 && u.chars().filter(|c| *c == ':').count() == 5;
                 if mac {
-                    Sensitive::new(SensitiveKind::BluetoothAddress, u.clone())
+                    crate::address(u)
                 } else {
                     crate::serial(u)
                 }
@@ -581,7 +581,7 @@ pub(crate) fn devices(
             if let Some(u) = d.uniq.as_ref().filter(|_| d.ids[0] == Some(5)) {
                 correlation.push(CorrelationKey {
                     id: CorrelationId::Bluetooth {
-                        address: Sensitive::new(SensitiveKind::BluetoothAddress, u.clone()),
+                        address: crate::address(u),
                     },
                     confidence: Confidence::Measured,
                 });

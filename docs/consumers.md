@@ -181,8 +181,8 @@ stays as it is:
 - On Windows a USB unit's serial (from its Plug and Play instance id) and a Bluetooth unit's address
   are kept in `identity.uniq` as `Sensitive` values, as Linux keeps `uniq`; the address is written as
   six lower-case hex pairs joined by `:`, as Linux writes it.
-- A replayed capture's serials and containers are `redacted` with that capture's own numbers
-  (`redacted-serial-1`, `container1`), whatever the policy: they tell units apart within that capture only.
+- A replayed capture's serials, containers and Bluetooth addresses are `redacted` with that capture's own numbers
+  (`redacted-serial-1`, `container1`, `00:00:5E:00:53:00`), whatever the policy: they tell units apart within that capture only.
 - `inputcaps capture`, as an app, censors: a capture holds no serial, address, container id, computer or
   user name. On Windows the names of Bluetooth units are replaced too, because a user can give them, and
   container ids become numbers of that capture. So captures can't be joined by container, neither with each

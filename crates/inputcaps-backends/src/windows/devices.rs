@@ -18,8 +18,8 @@ use inputcaps_model::redact::stable_hash;
 use inputcaps_model::{
     AppApi, Availability, Battery, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass,
     DeviceId, DeviceIdentity, DeviceName, DriverInfo, FieldGroup, HidDescriptor, HidReport,
-    HidReportKind, Hop, InputPath, LayerKind, LayerState, Origin, ProbeScope, Provenance,
-    Sensitive, SensitiveKind, Source, Transport, UnknownReason, Value, VirtualVia,
+    HidReportKind, Hop, InputPath, LayerKind, LayerState, Origin, ProbeScope, Provenance, Source,
+    Transport, UnknownReason, Value, VirtualVia,
 };
 
 use super::{
@@ -780,7 +780,7 @@ pub fn devices(
             },
             // The serial or address, as Linux's `uniq`: sensitive, for the app to censor.
             uniq: pnp.and_then(|p| match (&p.bluetooth_address, &p.serial) {
-                (Some(a), _) => Some(Sensitive::new(SensitiveKind::BluetoothAddress, a.clone())),
+                (Some(a), _) => Some(crate::address(a)),
                 (None, Some(s)) => Some(crate::serial(s)),
                 (None, None) => None,
             }),
@@ -808,7 +808,7 @@ pub fn devices(
         if let Some(a) = pnp.and_then(|p| p.bluetooth_address.as_ref()) {
             correlation.push(CorrelationKey {
                 id: CorrelationId::Bluetooth {
-                    address: Sensitive::new(SensitiveKind::BluetoothAddress, a.clone()),
+                    address: crate::address(a),
                 },
                 confidence: Confidence::Measured,
             });
@@ -962,6 +962,7 @@ pub fn devices(
 mod tests {
     use super::*;
     use crate::windows::PnpPlace;
+    use inputcaps_model::{Sensitive, SensitiveKind};
 
     const PAD_CONTAINER: &str = "6f5c3a2e-1b4d-4c8e-9a7f-2d3e4f5a6b7c";
     const KBD_CONTAINER: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
