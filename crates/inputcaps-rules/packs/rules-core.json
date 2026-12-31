@@ -80,7 +80,7 @@
         "d.windows.apis"
       ],
       "hint": {
-        "generic": "Read this pad through one API only. An app that uses both can skip the Raw Input devices whose name contains IG_, which are the ones XInput also reads."
+        "generic": "This concerns only an app that reads both Raw Input and XInput: it can skip the Raw Input devices whose name contains IG_, which are the ones XInput also reads. An app that reads one of them has nothing to do."
       }
     },
     {
