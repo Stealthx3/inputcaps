@@ -106,6 +106,17 @@ public static class Inc {
     [DllImport("$dll")] static extern IntPtr inc_snapshot_json(IntPtr s);
     [DllImport("$dll")] static extern void inc_snapshot_free(IntPtr s);
     [DllImport("$dll")] static extern void inc_string_free(IntPtr s);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string name);
+    [DllImport("kernel32")] static extern bool FreeLibrary(IntPtr module);
+    // Gives back every use of the library; true if it stays loaded all the same.
+    public static bool StaysLoaded() {
+        for (int i = 0; i < 50; i++) {
+            IntPtr m = GetModuleHandleW("$dll");
+            if (m == IntPtr.Zero) return false;
+            FreeLibrary(m);
+        }
+        return GetModuleHandleW("$dll") != IntPtr.Zero;
+    }
     public static string Schema() { return Marshal.PtrToStringAnsi(inc_schema_version()); }
     public static string Probe() {
         IntPtr c = inc_context_new(), s = inc_probe(c, IntPtr.Zero, IntPtr.Zero), j = inc_snapshot_json(s);
@@ -117,6 +128,8 @@ public static class Inc {
 "@
 $probed = [Inc]::Probe() | ConvertFrom-Json
 Report ([Inc]::Schema() -eq $schema -and $probed.schema_version -eq $schema) "inputcaps.dll: schema $([Inc]::Schema()), one probe through the C interface" @()
+# Last use of the DLL here: its threads may still run when an app unloads it, so it must stay.
+Report ([Inc]::StaysLoaded()) 'inputcaps.dll stays loaded after a probe, however often it is unloaded' @()
 
 # The zip, made by Windows' own tar, and read back.
 $zip = Join-Path $work "$name.zip"
