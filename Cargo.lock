@@ -226,6 +226,7 @@ version = "1.0.0"
 dependencies = [
  "inputcaps-backends",
  "inputcaps-model",
+ "nix 0.31.4",
  "serde",
  "serde_json",
 ]

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Adapted from DisplayCaps main (commit 7c40789) scripts/scan-history.allow; InputCaps' synthetic values added.
+# Values scripts/scan-history.sh accepts, one regex per line. Each is synthetic, not a real address.
+# RFC 5737 documentation IPv4 ranges and RFC 7042 documentation MAC range (current unit tests).
+^192\.0\.2\.[0-9]+$
+^198\.51\.100\.[0-9]+$
+^203\.0\.113\.[0-9]+$
+^00[:_-]00[:_-]5[eE][:_-]00[:_-]53[:_-][0-9a-fA-F]{2}$
+# The null MAC, used as "no address" by the verbatim PII scanner and its standard; not a device.
+^00:00:00:00:00:00$
+# Synthetic values in the capture redactor's unit tests (crates/inputcaps-cli/src/redact.rs).
+^[aA][aA][:_-][bB][bB][:_-][cC][cC][:_-]00[:_-]00[:_-]0[0-9]$
+^1\.1\.1\.1$
+# A CEC physical address in the dotted form InputCaps 1.0 printed (e.g. 1.0.0.0, a TV's first input).
+^[0-9a-f]\.[0-9a-f]\.[0-9a-f]\.[0-9a-f]$
