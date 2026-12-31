@@ -32,7 +32,8 @@ jobs:
         run: cargo test --locked --workspace
       - name: C header is current
         run: bash scripts/gen-header.sh --check
-      # An app may unload the library while a probe's thread still runs.
+      # An app may unload the library while a probe's thread still runs. glibc and Rust protect it, not
+      # InputCaps, so this says if that ever changes.
       - name: Unloading the library
         run: |
           cargo build --release --locked -p inputcaps-ffi
