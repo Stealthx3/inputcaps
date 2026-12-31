@@ -13,6 +13,11 @@ Every device is simulated (no physical hardware). Kinds:
              stream with neutral sticks and the battery nibble 0x8 (full, not charging, "USB-powered" bit clear)
   8bitdo     an 8BitDo pad in D-input mode (2dc8:6001, "8BitDo SN30 Pro", from public id lists) over uhid, a
              plain HID gamepad that hid-generic binds: 16 buttons, a hat, X/Y/Z/Rz sticks, neutral reports
+  btle       the same pad as BlueZ carries a Bluetooth LE device over uhid (bus 5, uniq = the device's
+             address, phys = the adapter's)
+  btclassic  the same, as BlueZ 5.74 and later carries a classic Bluetooth device
+  ipbt       the same, as a remapper's uhid pad claiming Bluetooth (InputPlumber: bus 5, a generated
+             address in uniq, empty phys)
   keyboard   a USB keyboard over uinput (keys, lock LEDs, key repeat)
   mouse      a USB mouse over uinput (three buttons, wheel)
 
@@ -31,7 +36,7 @@ import time
 
 # linux/input-event-codes.h (only what these devices use)
 EV_SYN, EV_KEY, EV_REL, EV_ABS, EV_LED, EV_REP = 0x00, 0x01, 0x02, 0x03, 0x11, 0x14
-BUS_USB = 0x03
+BUS_USB, BUS_BLUETOOTH = 0x03, 0x05
 BTN_LEFT, BTN_RIGHT, BTN_MIDDLE = 0x110, 0x111, 0x112
 BTN_A, BTN_B, BTN_X, BTN_Y, BTN_TL, BTN_TR = 0x130, 0x131, 0x133, 0x134, 0x136, 0x137
 BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR = 0x13A, 0x13B, 0x13C, 0x13D, 0x13E
@@ -160,9 +165,9 @@ def vendor_rdesc(inputs, outputs, features):
 class Uhid:
     """A HID device created through /dev/uhid; a kernel HID driver binds to it."""
 
-    def __init__(self, name, vendor, product, version, rdesc, uniq=""):
+    def __init__(self, name, vendor, product, version, rdesc, uniq="", bus=BUS_USB, phys=""):
         self.fd = os.open("/dev/uhid", os.O_RDWR | os.O_NONBLOCK)
-        body = struct.pack("128s64s64sHHIIII", name.encode(), b"", uniq.encode(), len(rdesc), BUS_USB,
+        body = struct.pack("128s64s64sHHIIII", name.encode(), phys.encode(), uniq.encode(), len(rdesc), bus,
                            vendor, product, version, 0)
         self._write(UHID_CREATE2, body + rdesc.ljust(4096, b"\0"))
 
@@ -353,7 +358,7 @@ class SwitchPro(Uhid):
 class EightBitDo(Uhid):
     """An 8BitDo SN30 Pro style pad in D-input mode: a plain HID gamepad for hid-generic."""
 
-    def __init__(self):
+    def __init__(self, name="8BitDo SN30 Pro", uniq="", bus=BUS_USB, phys=""):
         rdesc = bytes([
             0x05, 0x01, 0x09, 0x05, 0xA1, 0x01,                                        # Game Pad collection
             0x05, 0x09, 0x19, 0x01, 0x29, 0x10, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x10, 0x81, 0x02,  # 16 buttons
@@ -363,7 +368,7 @@ class EightBitDo(Uhid):
             0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x15, 0x00, 0x26, 0xFF, 0x00,
             0x75, 0x08, 0x95, 0x04, 0x81, 0x02,                                        # X, Y, Z, Rz
             0xC0])
-        super().__init__("8BitDo SN30 Pro", 0x2DC8, 0x6001, 0x0100, rdesc)
+        super().__init__(name, 0x2DC8, 0x6001, 0x0100, rdesc, uniq=uniq, bus=bus, phys=phys)
         self.last = 0.0
 
     def tick(self):
@@ -373,10 +378,27 @@ class EightBitDo(Uhid):
             self.last = time.monotonic()
 
 
+def btle():
+    """The same pad as BlueZ carries a Bluetooth LE device over uhid: bus 5, the device's address in
+    uniq and the adapter's in phys (BlueZ src/shared/uhid.c). Documentation addresses (RFC 7042)."""
+    return EightBitDo("8BitDo SN30 Pro BLE", uniq="00:00:5e:00:53:21", bus=BUS_BLUETOOTH, phys="00:00:5e:00:53:01")
+
+
+def btclassic():
+    """A classic Bluetooth pad as BlueZ 5.74 and later carries it over uhid (the same pattern)."""
+    return EightBitDo("8BitDo SN30 Pro BT", uniq="00:00:5e:00:53:22", bus=BUS_BLUETOOTH, phys="00:00:5e:00:53:01")
+
+
+def ipbt():
+    """A remapper's uhid pad that claims Bluetooth, as InputPlumber's Bluetooth DualSense does: bus 5,
+    a made-up address in uniq (here a documentation one), and an empty phys."""
+    return EightBitDo("8BitDo SN30 Pro IP", uniq="00:00:5e:00:53:31", bus=BUS_BLUETOOTH)
+
+
 BATTERY = [0x08]
 
 KINDS = {"xbox": xbox, "dpad": dpad, "dsshadow": dsshadow, "steam": steam, "dualsense": DualSense, "switchpro": SwitchPro, "8bitdo": EightBitDo,
-         "keyboard": keyboard, "mouse": mouse}
+         "btle": btle, "btclassic": btclassic, "ipbt": ipbt, "keyboard": keyboard, "mouse": mouse}
 
 
 def k_is_pad(d):

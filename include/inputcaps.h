@@ -128,7 +128,7 @@ char *inc_snapshot_findings_json(const inc_snapshot *snap);
 // A redacted report for an icereport bug report, as JSON (owned): `{"format":
 // "inputcaps-report-v1", "library_version", "schema_version", "generation", "redaction",
 // "summary": {"devices": [...], "findings": [...]}, "snapshot": {...}, "truncated": false}`.
-// Redaction is always applied (serials and Bluetooth addresses hashed, names masked), whatever
+// Redaction is always applied (serials and Bluetooth addresses hashed; names stay plain), whatever
 // the probe's options were. When `max_bytes` isn't 0 and the report is larger, the full
 // snapshot is left out (`"snapshot": null, "truncated": true`); the summary stays. NULL when
 // even the summary doesn't fit.

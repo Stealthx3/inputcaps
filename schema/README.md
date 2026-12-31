@@ -28,7 +28,7 @@ Sensitive strings are `Sensitive` objects: `{"kind": "...", "clear": "..."}` or
 |---|---|---|
 | `serial` | hash | `sha256:` + 16 hex digits (stable, so one device is recognised across runs) |
 | `bluetooth_address` | hash | `sha256:` + 16 hex digits (stable, so correlation still works) |
-| `device_name` | mask | `redacted` (only user-chosen names such as Bluetooth aliases) |
+| `device_name` | mask | `redacted`. For names marked as user-chosen only, and InputCaps marks none today: device names, Bluetooth ones included, are reported plain, and the app censors them if it needs to |
 
 Each snapshot records the policy used in `redaction`. Captures made by `inputcaps capture` are
 redacted further before they reach disk: MAC and Bluetooth addresses (also in path names and link

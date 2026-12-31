@@ -58,7 +58,7 @@ Each field is `"all"` or a list: `device_classes`, `devices` (ids), `layers`, `f
 | `cec` | false | Opt-in: CEC queries (query messages only). |
 | `drift_sample_ms` | none | Opt-in: stick drift. 0 checks the rest position only; more also samples pads' axes (never keyboards or mice). |
 | `gaming_input_ms` | `deadline_ms` | Windows: how long a pad's paths wait for Windows.Gaming.Input's list; 0 waits for the whole list (up to 2 s). Applies with `deadline_ms` 0 too. |
-| `redact` / `redaction` | on | Serials and Bluetooth addresses hashed, names masked. |
+| `redact` / `redaction` | on | Serials and Bluetooth addresses hashed. Device names stay plain. |
 
 On Windows a pad's paths include Windows.Gaming.Input, whose controller list starts out empty and
 fills by itself within up to two seconds. A probe doesn't wait for that by default: the list is
@@ -171,6 +171,11 @@ Templates are in `packaging/` (results in `packaging/README.md`).
 A missing required permission raises `SANDBOX_PERMISSION_MISSING` (severity error), the code
 AudioCaps and DisplayCaps use too; its hint names the permissions and their fix lines. Optional ones
 appear in `environment.sandbox.missing` only.
+
+In a strict snap with only `joystick`, sysfs refuses a device's addresses, so a Bluetooth device that
+BlueZ carries over uhid (every Bluetooth LE one) is reported as virtual, with an id that changes on
+every reconnect. With `raw-input`, `hardware-observe` and `system-observe` connected too it is
+reported as the physical Bluetooth device it is. Don't hide virtual pads in such a snap.
 
 ## SDL3 notes for IceBreaker and IceFin Player
 
