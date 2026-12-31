@@ -276,8 +276,8 @@ fn raw_device(entry: &RAWINPUTDEVICELIST) -> RawDevice {
 fn hid_caps(device: HANDLE) -> Option<HidCaps> {
     use windows::Win32::Devices::HumanInterfaceDevice::{
         HIDP_BUTTON_CAPS, HIDP_CAPS, HIDP_REPORT_TYPE, HIDP_STATUS_SUCCESS, HIDP_VALUE_CAPS,
-        HidP_Feature, HidP_GetButtonCaps, HidP_GetCaps, HidP_GetValueCaps, HidP_Input,
-        HidP_Output, PHIDP_PREPARSED_DATA,
+        HidP_Feature, HidP_GetButtonCaps, HidP_GetCaps, HidP_GetValueCaps, HidP_Input, HidP_Output,
+        PHIDP_PREPARSED_DATA,
     };
     // The size of this query is in bytes.
     let mut n = 0u32;
@@ -301,7 +301,10 @@ fn hid_caps(device: HANDLE) -> Option<HidCaps> {
         let mut b = vec![HIDP_BUTTON_CAPS::default(); buttons as usize];
         let mut bn = buttons;
         // SAFETY: `b` holds `bn` entries; `pp` as above.
-        if bn > 0 && unsafe { HidP_GetButtonCaps(kind, b.as_mut_ptr(), &mut bn, pp) } == HIDP_STATUS_SUCCESS {
+        if bn > 0
+            && unsafe { HidP_GetButtonCaps(kind, b.as_mut_ptr(), &mut bn, pp) }
+                == HIDP_STATUS_SUCCESS
+        {
             for c in &b[..bn as usize] {
                 out.push(c.ReportID);
                 vendor |= c.UsagePage >= 0xFF00;
@@ -310,7 +313,10 @@ fn hid_caps(device: HANDLE) -> Option<HidCaps> {
         let mut v = vec![HIDP_VALUE_CAPS::default(); values as usize];
         let mut vn = values;
         // SAFETY: `v` holds `vn` entries; `pp` as above.
-        if vn > 0 && unsafe { HidP_GetValueCaps(kind, v.as_mut_ptr(), &mut vn, pp) } == HIDP_STATUS_SUCCESS {
+        if vn > 0
+            && unsafe { HidP_GetValueCaps(kind, v.as_mut_ptr(), &mut vn, pp) }
+                == HIDP_STATUS_SUCCESS
+        {
             for c in &v[..vn as usize] {
                 out.push(c.ReportID);
                 vendor |= c.UsagePage >= 0xFF00;
@@ -322,9 +328,21 @@ fn hid_caps(device: HANDLE) -> Option<HidCaps> {
         out.retain(|id| *id != 0);
         out
     };
-    let input_ids = ids(HidP_Input, caps.NumberInputButtonCaps, caps.NumberInputValueCaps);
-    let output_ids = ids(HidP_Output, caps.NumberOutputButtonCaps, caps.NumberOutputValueCaps);
-    let feature_ids = ids(HidP_Feature, caps.NumberFeatureButtonCaps, caps.NumberFeatureValueCaps);
+    let input_ids = ids(
+        HidP_Input,
+        caps.NumberInputButtonCaps,
+        caps.NumberInputValueCaps,
+    );
+    let output_ids = ids(
+        HidP_Output,
+        caps.NumberOutputButtonCaps,
+        caps.NumberOutputValueCaps,
+    );
+    let feature_ids = ids(
+        HidP_Feature,
+        caps.NumberFeatureButtonCaps,
+        caps.NumberFeatureValueCaps,
+    );
     Some(HidCaps {
         usage_page: caps.UsagePage,
         usage: caps.Usage,
@@ -569,8 +587,11 @@ mod pnp {
 
     /// The driver service of a device node, unless it is one of the generic HID class layers.
     fn driver_of(dev: u32) -> Option<String> {
-        node_text(dev, &DEVPKEY_Device_Service)
-            .filter(|s| !GENERIC_HID_SERVICES.iter().any(|g| s.eq_ignore_ascii_case(g)))
+        node_text(dev, &DEVPKEY_Device_Service).filter(|s| {
+            !GENERIC_HID_SERVICES
+                .iter()
+                .any(|g| s.eq_ignore_ascii_case(g))
+        })
     }
 
     /// How far up the tree a unit is looked for (a USB composite pad is three or four levels).

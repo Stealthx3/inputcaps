@@ -3063,6 +3063,13 @@
             "boolean",
             "null"
           ]
+        },
+        "version": {
+          "description": "The driver's version, where the system states one (Windows: the driver package's\n`DriverVersion`). Added in 1.2.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

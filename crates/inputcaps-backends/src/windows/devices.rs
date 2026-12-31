@@ -17,9 +17,9 @@
 use inputcaps_model::redact::stable_hash;
 use inputcaps_model::{
     AppApi, Availability, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass, DeviceId,
-    DeviceIdentity, DeviceName, DriverInfo, FieldGroup, HidDescriptor, HidReport, HidReportKind, Hop, InputPath, LayerKind, LayerState, Origin,
-    ProbeScope, Provenance, Sensitive, SensitiveKind, Source, Transport, UnknownReason, Value,
-    VirtualVia,
+    DeviceIdentity, DeviceName, DriverInfo, FieldGroup, HidDescriptor, HidReport, HidReportKind,
+    Hop, InputPath, LayerKind, LayerState, Origin, ProbeScope, Provenance, Sensitive,
+    SensitiveKind, Source, Transport, UnknownReason, Value, VirtualVia,
 };
 
 use super::{
@@ -398,7 +398,11 @@ fn hid_descriptor(caps: &[&HidCaps], provenance: Provenance) -> Value<HidDescrip
             let payload = u32::from(bytes).saturating_sub(1);
             let ids: Vec<u8> = if ids.is_empty() { vec![0] } else { ids.clone() };
             for id in ids {
-                let r = HidReport { kind, id, bytes: payload };
+                let r = HidReport {
+                    kind,
+                    id,
+                    bytes: payload,
+                };
                 if !reports.contains(&r) {
                     reports.push(r);
                 }
@@ -617,10 +621,12 @@ pub fn devices(
             .copied()
             .filter(|l| layer(*l))
             .filter_map(|l| {
-                layer_state(l, transport_v.is_some(), partial, driver.is_some()).map(|availability| LayerState {
-                    layer: l,
-                    availability,
-                })
+                layer_state(l, transport_v.is_some(), partial, driver.is_some()).map(
+                    |availability| LayerState {
+                        layer: l,
+                        availability,
+                    },
+                )
             })
             .collect();
         out.push(Device {
@@ -648,7 +654,11 @@ pub fn devices(
                             fallback: None,
                             version: p.driver_version.clone(),
                         },
-                        prov(LayerKind::KernelDriver, "CfgMgr32", &cm("DEVPKEY_Device_Service")),
+                        prov(
+                            LayerKind::KernelDriver,
+                            "CfgMgr32",
+                            &cm("DEVPKEY_Device_Service"),
+                        ),
                     ),
                     None => pnp_unknown(&pnp_error, "Plug and Play names no driver service"),
                 }
@@ -664,7 +674,10 @@ pub fn devices(
                         ),
                     )
                 } else {
-                    hid_descriptor(&hid_caps, prov(LayerKind::Device, "hid.dll", "HidP_GetCaps"))
+                    hid_descriptor(
+                        &hid_caps,
+                        prov(LayerKind::Device, "hid.dll", "HidP_GetCaps"),
+                    )
                 }
             }),
             mapping: None,
@@ -1298,34 +1311,79 @@ mod tests {
             output_bytes: 48,
             ..HidCaps::default()
         });
-        let mut kbd = RawDevice::from_interface(RawKind::Keyboard, Some(r"\\?\HID#VID_046D&PID_C31C#1"));
+        let mut kbd =
+            RawDevice::from_interface(RawKind::Keyboard, Some(r"\\?\HID#VID_046D&PID_C31C#1"));
         kbd.pnp = place(KBD_CONTAINER, "USB", None);
-        let devs = devices(&[pad, kbd], &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &[pad, kbd],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         let drv = pad.driver.as_ref().unwrap().known().unwrap();
-        assert_eq!((drv.name.as_str(), drv.version.as_deref()), ("HidUsb", Some("10.0.26100.1")));
-        let state = |d: &Device, l| d.layers.iter().find(|x| x.layer == l).unwrap().availability.clone();
+        assert_eq!(
+            (drv.name.as_str(), drv.version.as_deref()),
+            ("HidUsb", Some("10.0.26100.1"))
+        );
+        let state = |d: &Device, l| {
+            d.layers
+                .iter()
+                .find(|x| x.layer == l)
+                .unwrap()
+                .availability
+                .clone()
+        };
         assert_eq!(state(pad, LayerKind::KernelDriver), Availability::Read);
         let hid = pad.hid.as_ref().unwrap();
-        assert!(matches!(hid, Value::Known { confidence: Confidence::Measured, .. }));
+        assert!(matches!(
+            hid,
+            Value::Known {
+                confidence: Confidence::Measured,
+                ..
+            }
+        ));
         let hid = hid.known().unwrap();
         assert_eq!(hid.applications, ["gamepad"]);
         assert_eq!(
             hid.reports,
             [
-                HidReport { kind: HidReportKind::Input, id: 0, bytes: 63 },
-                HidReport { kind: HidReportKind::Output, id: 0, bytes: 47 },
+                HidReport {
+                    kind: HidReportKind::Input,
+                    id: 0,
+                    bytes: 63
+                },
+                HidReport {
+                    kind: HidReportKind::Output,
+                    id: 0,
+                    bytes: 47
+                },
             ]
         );
         // A keyboard: no HID caps from Raw Input, and no driver named.
         let kbd = by_class(&devs, DeviceClass::Keyboard)[0];
-        assert!(matches!(kbd.hid, Some(Value::Unknown { reason: UnknownReason::NotExposed, .. })));
-        assert!(matches!(state(kbd, LayerKind::KernelDriver), Availability::Unknown { .. }));
+        assert!(matches!(
+            kbd.hid,
+            Some(Value::Unknown {
+                reason: UnknownReason::NotExposed,
+                ..
+            })
+        ));
+        assert!(matches!(
+            state(kbd, LayerKind::KernelDriver),
+            Availability::Unknown { .. }
+        ));
     }
 
     #[test]
     fn several_report_ids_make_the_summary_inferred() {
-        let mut pad = hid(0x01, 0x05, "054c", "0ce6", place(PAD_CONTAINER, "USB", None));
+        let mut pad = hid(
+            0x01,
+            0x05,
+            "054c",
+            "0ce6",
+            place(PAD_CONTAINER, "USB", None),
+        );
         pad.hid_caps = Some(HidCaps {
             usage_page: 0x01,
             usage: 0x05,
@@ -1336,15 +1394,30 @@ mod tests {
             vendor_defined: true,
             ..HidCaps::default()
         });
-        let devs = devices(&[pad], &ControllerApis::default(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &[pad],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let hid = devs[0].hid.as_ref().unwrap();
-        assert!(matches!(hid, Value::Known { confidence: Confidence::Inferred, .. }));
+        assert!(matches!(
+            hid,
+            Value::Known {
+                confidence: Confidence::Inferred,
+                ..
+            }
+        ));
         let hid = hid.known().unwrap();
         assert!(hid.vendor_defined);
         let ids: Vec<(HidReportKind, u8)> = hid.reports.iter().map(|r| (r.kind, r.id)).collect();
         assert_eq!(
             ids,
-            [(HidReportKind::Input, 0x01), (HidReportKind::Input, 0x31), (HidReportKind::Feature, 0x05)]
+            [
+                (HidReportKind::Input, 0x01),
+                (HidReportKind::Input, 0x31),
+                (HidReportKind::Feature, 0x05)
+            ]
         );
     }
 
