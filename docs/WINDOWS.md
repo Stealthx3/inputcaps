@@ -36,7 +36,8 @@ Command Prompt or PowerShell, in the folder it is in:
   class (from the HID usages; a choice among several is marked inferred), vendor, product and
   version, the name it reports on its bus, its transport from the outermost enumerator (USB,
   Bluetooth, ACPI as platform, `ROOT` and `SWD` as software devices) and the container id as a
-  correlation key. Ids are `input:win-<container>/<vid:pid>`. A unit whose interfaces hold several classes, such
+  correlation key. Ids are `input:win-<hash of the container id>/<vid:pid>`: a USB container id is usually derived
+  from the serial number, so it is sensitive and never in the clear in an id. A unit whose interfaces hold several classes, such
   as a wireless receiver's keyboard and mouse in one container, stays one device and lists the others
   in `other_classes`: Windows gives no reliable sign to split it. A unit on a software bus (the
   device above it is `ROOT` or `SWD` enumerated, as ViGEmBus is) is virtual, with transport

@@ -101,7 +101,10 @@ fn transport(enumerator: Option<&str>, bluetooth: bool) -> Option<Transport> {
 fn unit_key(d: &RawDevice) -> String {
     let pnp = d.pnp.as_ref();
     match pnp.and_then(|p| p.container_id.as_deref()) {
-        Some(c) if c != NULL_CONTAINER => format!("win-{c}"),
+        // The container id stands for the unit like a serial, so ids carry its hash only.
+        Some(c) if c != NULL_CONTAINER => {
+            format!("win-{}", stable_hash(c).trim_start_matches("sha256:"))
+        }
         _ => match pnp.and_then(|p| p.unit_hash.as_deref()) {
             Some(h) => format!("win-unit-{}", h.trim_start_matches("sha256:")),
             // Nothing in Plug and Play: the interface on its own (never merged with another).
@@ -256,7 +259,9 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
             .and_then(|p| p.container_id.as_deref())
             .filter(|c| *c != NULL_CONTAINER)
             .map(|c| CorrelationKey {
-                id: CorrelationId::PnpContainer { id: c.to_string() },
+                id: CorrelationId::PnpContainer {
+                    id: Sensitive::new(SensitiveKind::Serial, c.to_string()),
+                },
                 confidence: Confidence::Measured,
             })
             .into_iter()
@@ -323,6 +328,11 @@ mod tests {
 
     const PAD_CONTAINER: &str = "6f5c3a2e-1b4d-4c8e-9a7f-2d3e4f5a6b7c";
     const KBD_CONTAINER: &str = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+    /// The id's location part for a container: its hash.
+    fn win(container: &str) -> String {
+        format!("win-{}", stable_hash(container).trim_start_matches("sha256:"))
+    }
 
     fn place(container: &str, enumerator: &str, name: Option<&str>) -> Option<PnpPlace> {
         Some(PnpPlace {
@@ -404,9 +414,11 @@ mod tests {
         assert_eq!(kbds.len(), 2);
         let usb = kbds
             .iter()
-            .find(|d| d.id.0.contains(KBD_CONTAINER))
+            .find(|d| d.id.0.contains(&win(KBD_CONTAINER)))
             .unwrap();
-        assert_eq!(usb.id.0, format!("input:win-{KBD_CONTAINER}/046d:c31c"));
+        assert_eq!(usb.id.0, format!("input:{}/046d:c31c", win(KBD_CONTAINER)));
+        // The container id itself is never in the clear in an id.
+        assert!(!usb.id.0.contains(KBD_CONTAINER));
         // Keys and media keys disagree, so the keyboard class is our choice, not the device's word.
         assert!(matches!(
             usb.class,
@@ -425,7 +437,7 @@ mod tests {
             usb.correlation,
             vec![CorrelationKey {
                 id: CorrelationId::PnpContainer {
-                    id: KBD_CONTAINER.into()
+                    id: Sensitive::new(SensitiveKind::Serial, KBD_CONTAINER.into())
                 },
                 confidence: Confidence::Measured
             }]
@@ -589,7 +601,7 @@ mod tests {
         }
         let lost = devs.iter().find(|d| d.id.0.starts_with("input:win-if-")).unwrap();
         assert!(matches!(&lost.transport, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0xd")));
-        let half = devs.iter().find(|d| d.id.0.contains(PAD_CONTAINER)).unwrap();
+        let half = devs.iter().find(|d| d.id.0.contains(&win(PAD_CONTAINER))).unwrap();
         assert!(matches!(&half.identity.vendor, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0x80070005")));
     }
 
@@ -603,10 +615,10 @@ mod tests {
         let mut bt = hid(0x01, 0x05, "054c", "0ce6", Some(p));
         bt.bluetooth = true;
         let devs = devices(&[usb, bt], &ProbeScope::everything(), 9);
-        let kbd = devs.iter().find(|d| d.id.0.contains(KBD_CONTAINER)).unwrap();
+        let kbd = devs.iter().find(|d| d.id.0.contains(&win(KBD_CONTAINER))).unwrap();
         let uniq = kbd.identity.uniq.as_ref().unwrap();
         assert_eq!(uniq.kind, SensitiveKind::Serial);
-        let pad = devs.iter().find(|d| d.id.0.contains(PAD_CONTAINER)).unwrap();
+        let pad = devs.iter().find(|d| d.id.0.contains(&win(PAD_CONTAINER))).unwrap();
         assert_eq!(pad.identity.uniq.as_ref().unwrap().kind, SensitiveKind::BluetoothAddress);
         assert!(pad.correlation.iter().any(|k| matches!(k.id, CorrelationId::Bluetooth { .. })));
         assert_eq!(pad.transport.known(), Some(&Transport::Bluetooth));
