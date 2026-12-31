@@ -51,8 +51,8 @@ USAGE:
   inputcaps windows-facts [--source NAME]...
       Windows only: print what each Windows input API reports, as JSON, each on its own: raw_input
       (keyboards, mice, HID devices), xinput (the four controller slots), gaming_input
-      (Windows.Gaming.Input; takes up to two seconds) and gameinput (only whether its runtime is
-      there). --source asks only the ones named. No key, mouse or controller input is read and
+      (Windows.Gaming.Input; takes up to two seconds) and gameinput (only which copies of its
+      runtime are there, without loading one). --source asks only the ones named. No key, mouse or controller input is read and
       nothing is sent to a device.
   inputcaps schema
       Print the JSON schema of the snapshot (v1).
