@@ -166,7 +166,10 @@ pub fn device_facts(s: &Snapshot, d: &Device) -> Facts {
     let at = s.taken_at_ms;
     let mut f = Facts::default();
     f.set_value("d.class", &d.class, snake);
-    f.set("d.other_classes", json!(d.other_classes.iter().map(snake).collect::<Vec<_>>()));
+    f.set(
+        "d.other_classes",
+        json!(d.other_classes.iter().map(snake).collect::<Vec<_>>()),
+    );
     f.set(
         "d.origin",
         json!(match &d.origin {
