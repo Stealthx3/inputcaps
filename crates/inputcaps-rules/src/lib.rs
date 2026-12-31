@@ -259,7 +259,7 @@ pub fn device_facts(s: &Snapshot, d: &Device) -> Facts {
         .filter(|p| {
             matches!(
                 p.app_api,
-                AppApi::RawInput | AppApi::XInput | AppApi::GamingInput
+                AppApi::RawInput | AppApi::XInput | AppApi::GamingInput | AppApi::GameInput
             )
         })
         .collect();

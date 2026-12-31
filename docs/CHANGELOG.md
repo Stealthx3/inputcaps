@@ -29,6 +29,9 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
 - `windows-facts --source gameinput` lists each copy of GameInput's runtime it finds (`runtimes`: in the
   system directory, beside the app's executable, or loaded in the process) with the file's version. None
   is loaded for it.
+- GameInput on Windows (PLAN 7.6): a pad's paths include `gameinput` when the app has brought
+  Microsoft's runtime, and say why not otherwise. Options `gameinput` (turns it off) and `gameinput_ms`;
+  `ProbeOptions::gameinput`, `Backend::GameInput`. The command-line tool never loads it.
 - The four-controller ceiling (PLAN 7.7): the finding `XINPUT_SLOTS_EXCEEDED` (warning) when more than
   four Xbox-style pads are connected.
 - Double input on Windows (PLAN 7.7): the finding `SEVERAL_INPUT_APIS` (info) on a pad that reaches an

@@ -603,6 +603,11 @@
           "description": "Windows.Gaming.Input (`RawGameController`, `Gamepad`). Added in 1.2.",
           "type": "string",
           "const": "gaming_input"
+        },
+        {
+          "description": "GameInput, when the app has brought its runtime. Added in 1.2.",
+          "type": "string",
+          "const": "gameinput"
         }
       ]
     },

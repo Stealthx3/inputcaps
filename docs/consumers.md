@@ -58,6 +58,8 @@ Each field is `"all"` or a list: `device_classes`, `devices` (ids), `layers`, `f
 | `cec` | false | Opt-in: CEC queries (query messages only). |
 | `drift_sample_ms` | none | Opt-in: stick drift. 0 checks the rest position only; more also samples pads' axes (never keyboards or mice). |
 | `gaming_input_ms` | `deadline_ms` | Windows: how long a pad's paths wait for Windows.Gaming.Input's list; 0 waits for the whole list (up to 2 s). Applies with `deadline_ms` 0 too. |
+| `gameinput` | true | Windows: `false` never loads GameInput, even when the app has brought it (below). |
+| `gameinput_ms` | `deadline_ms` | Windows: how long a pad's paths wait for GameInput; 0 waits up to 5 s. |
 | `redact` / `redaction` | on | Serials and Bluetooth addresses hashed. Device names stay plain. |
 
 On Windows a pad's paths include Windows.Gaming.Input, whose controller list starts out empty and
@@ -67,6 +69,25 @@ as usual, and a pad not yet listed gets a Windows.Gaming.Input path that says `t
 time watched, not "not listed". An app that wants the whole list asks with `gaming_input_ms` 0, or
 probes again a moment later. Windows.Gaming.Input is asked only when paths are in scope and there
 is a pad or joystick.
+
+### GameInput
+
+InputCaps never installs, ships or downloads Microsoft's GameInput, and loads it only for an app that
+has brought it: `GameInputRedist.dll` (or `GameInput.dll`) beside the app's executable, or a copy the app
+had loaded before it first asked InputCaps about controllers. Windows' own `GameInput.dll` in the
+system directory doesn't count, loaded or not. If your app counts as having brought it:
+
+- Asking may start the GameInput service.
+- The library then stays loaded until your process ends, as with Microsoft's own loader. If GameInput
+  doesn't answer by the deadline, its thread stays too, until the call returns; no second one is started
+  meanwhile.
+- If you ship GameInput, you answer for Microsoft's licence terms.
+- `"gameinput": false` (Rust: `ProbeOptions::without_gameinput`) turns it off.
+
+InputCaps asks for the list of controllers only. It reads no input, sends no rumble and leaves the
+focus policy alone. When a pad's `gameinput` path can't say, its reason does: `not_requested` (turned
+off), `library_missing` (not brought), `not_exposed` (a runtime older than version 3 of the API, or the
+pad isn't listed), `timeout`, or `read_error` with the call and its code.
 
 Then `inc_snapshot_json`, `inc_snapshot_device_count` / `_device_id` / `_device_json` and
 `inc_snapshot_findings_json` read the result.

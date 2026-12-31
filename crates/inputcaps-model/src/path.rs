@@ -33,6 +33,9 @@ pub enum AppApi {
     XInput,
     /// Windows.Gaming.Input (`RawGameController`, `Gamepad`). Added in 1.2.
     GamingInput,
+    /// GameInput, when the app has brought its runtime. Added in 1.2.
+    #[serde(rename = "gameinput")]
+    GameInput,
 }
 
 /// One device's path to the app through one API.

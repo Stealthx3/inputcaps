@@ -175,6 +175,8 @@ fn parse_probe_args(args: &[String]) -> Result<ProbeArgs, String> {
     if let Some(d) = drift {
         opts = opts.with_drift_sample(d);
     }
+    // The tool isn't an app that brings GameInput: it never loads it.
+    opts = opts.without_gameinput();
     Ok(ProbeArgs {
         scope,
         opts,
@@ -304,7 +306,7 @@ fn cmd_watch(args: &[String]) -> Result<(), String> {
     let rt = Runtime::new(SystemRoot::Live).map_err(|e| e.to_string())?;
     let (tx, rx) = std::sync::mpsc::channel();
     let _watch = rt
-        .watch(&scope, &ProbeOptions::default(), move |u| {
+        .watch(&scope, &ProbeOptions::default().without_gameinput(), move |u| {
             let _ = tx.send(u);
         })
         .map_err(|e| e.to_string())?;

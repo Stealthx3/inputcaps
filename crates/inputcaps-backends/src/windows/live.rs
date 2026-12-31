@@ -40,7 +40,8 @@ use windows::core::{HSTRING, PCSTR, PCWSTR, s, w};
 
 use super::{
     Answer, GAMEINPUT_FILES, GameInputFacts, GameInputRuntime, GamingController, GamingInputFacts,
-    HidCaps, KeyboardFacts, MouseFacts, OsVersion, RawDevice, RawInputFacts, RawKind, SystemFacts,
+    HidCaps, KeyboardFacts, MouseFacts, OsVersion, RawDevice, RawInputFacts, RawKind, RuntimePlace,
+    SystemFacts,
     XInputController, XInputFacts, XInputSlot, file_version, hex4, raw_list_hidden, runtime_place,
     usage_name, xinput_battery, xinput_subtype,
 };
@@ -53,7 +54,7 @@ const GAMING_WAIT: Duration = Duration::from_secs(2);
 const GAMING_SETTLE: Duration = Duration::from_millis(300);
 
 /// An error as its text and its code: the text is in the system's language, the code isn't.
-fn described(e: &windows::core::Error) -> String {
+pub(super) fn described(e: &windows::core::Error) -> String {
     format!("{} ({:#010x})", e.message().trim(), e.code().0)
 }
 
@@ -130,9 +131,10 @@ pub(super) fn raw_input() -> Answer<RawInputFacts> {
 pub(super) fn devices(
     scope: &inputcaps_model::ProbeScope,
     at: u64,
-    gaming_wait: Option<Duration>,
+    opts: &crate::ProbeOptions,
 ) -> (Vec<inputcaps_model::Device>, inputcaps_model::Availability) {
-    use inputcaps_model::{Availability, UnknownReason};
+    use crate::runtime::Backend;
+    use inputcaps_model::{AppApi, Availability, UnknownReason};
     match raw_list() {
         Err(e) => (
             vec![],
@@ -154,10 +156,18 @@ pub(super) fn devices(
             // Windows.Gaming.Input only for a pad's paths, as it takes up to 2 s; XInput for an
             // Xbox-style pad's battery too.
             let x = wants_xinput(&raw, scope).then(xinput);
-            let g = wants_controller_apis(&raw, scope).then(|| gaming_input(gaming_wait));
+            // GameInput is started first, so the two wait side by side; it looks at what is loaded
+            // before Windows.Gaming.Input could load anything.
+            let pads = wants_controller_apis(&raw, scope);
+            let gi = (pads && scope.app_apis.includes(&AppApi::GameInput)).then(|| {
+                super::gameinput_live::ask(opts.gameinput, opts.deadline(Backend::GameInput))
+            });
+            let g = pads.then(|| gaming_input(opts.deadline(Backend::GamingInput)));
+            let gi = gi.map(super::gameinput_live::Asked::answer);
             let apis = ControllerApis {
                 xinput: x.as_ref(),
                 gaming_input: g.as_ref(),
+                gameinput: gi.as_ref(),
             };
             (devices(&raw, &apis, scope, at), Availability::Read)
         }
@@ -471,6 +481,7 @@ fn xinput_slot(slot: u32, caps: GetCapabilities, battery: Option<GetBattery>) ->
 /// returns can't hold it up.
 /// Windows.Gaming.Input's list, watched for at most `wait` (and never past two seconds).
 pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
+    super::gameinput_live::note_loaded();
     let wait = wait.map_or(GAMING_WAIT, |w| w.min(GAMING_WAIT));
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new()
@@ -562,7 +573,7 @@ fn gaming_controllers(wait: Duration) -> windows::core::Result<GamingInputFacts>
 
 /// The system directory. A buffer that is too small gets the size Windows asks for (that return
 /// isn't an error, so the last error would say nothing); 0 is the failure.
-fn system_directory() -> Option<PathBuf> {
+pub(super) fn system_directory() -> Option<PathBuf> {
     let mut buf = vec![0u16; 260];
     for _ in 0..2 {
         // SAFETY: the call writes at most the buffer's length.
@@ -579,18 +590,16 @@ fn system_directory() -> Option<PathBuf> {
     None
 }
 
-/// Which copies of GameInput's runtime are there. Files and the process' module list only: nothing is
-/// loaded, and no GameInput service is started.
-pub(super) fn gameinput() -> Answer<GameInputFacts> {
-    let Some(system) = system_directory() else {
-        return Answer::Unavailable {
-            detail: format!("GetSystemDirectory: {}", last_error()),
-        };
-    };
+/// The copies of GameInput's runtime, with their paths. Files and the process' module list only:
+/// nothing is loaded, and no GameInput service is started.
+pub(super) fn runtime_files() -> Result<Vec<(GameInputRuntime, PathBuf)>, String> {
+    let system =
+        system_directory().ok_or_else(|| format!("GetSystemDirectory: {}", last_error()))?;
     let app = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(PathBuf::from));
-    let mut runtimes = vec![];
+    let key = |p: &Path| p.to_string_lossy().to_lowercase();
+    let mut out: Vec<(GameInputRuntime, PathBuf)> = vec![];
     for file in GAMEINPUT_FILES {
         let loaded = loaded_module(file);
         let mut paths: Vec<PathBuf> = [Some(&system), app.as_ref()]
@@ -600,39 +609,69 @@ pub(super) fn gameinput() -> Answer<GameInputFacts> {
             .filter(|p| p.exists())
             .collect();
         paths.extend(loaded.clone());
-        let mut seen = vec![];
         for path in paths {
-            let key = path.to_string_lossy().to_lowercase();
-            if seen.contains(&key) {
+            if out.iter().any(|(_, p)| key(p) == key(&path)) {
                 continue;
             }
-            seen.push(key.clone());
             let (version, version_error) = match module_version(&path) {
                 Ok(v) => (Some(v), None),
                 Err(e) => (None, Some(e)),
             };
-            runtimes.push(GameInputRuntime {
+            let runtime = GameInputRuntime {
                 file: file.into(),
                 place: runtime_place(
                     &path.parent().unwrap_or(&path).to_string_lossy(),
                     app.as_ref().map(|a| a.to_string_lossy()).as_deref(),
                     &system.to_string_lossy(),
                 ),
-                loaded: loaded
-                    .as_ref()
-                    .is_some_and(|l| l.to_string_lossy().to_lowercase() == key),
+                loaded: loaded.as_ref().is_some_and(|l| key(l) == key(&path)),
                 version,
                 version_error,
-            });
+            };
+            out.push((runtime, path));
         }
     }
-    Answer::Read {
-        facts: GameInputFacts {
-            inbox_runtime: system.join(GAMEINPUT_FILES[0]).exists(),
-            redistributable_in_system_directory: system.join(GAMEINPUT_FILES[1]).exists(),
-            runtimes,
-        },
+    Ok(out)
+}
+
+/// Which copies of GameInput's runtime are there.
+pub(super) fn gameinput() -> Answer<GameInputFacts> {
+    match runtime_files() {
+        Err(detail) => Answer::Unavailable { detail },
+        Ok(files) => {
+            let runtimes: Vec<GameInputRuntime> = files.into_iter().map(|(r, _)| r).collect();
+            let system = |file: &str| {
+                runtimes
+                    .iter()
+                    .any(|r| r.file == file && r.place == RuntimePlace::System)
+            };
+            Answer::Read {
+                facts: GameInputFacts {
+                    inbox_runtime: system(GAMEINPUT_FILES[0]),
+                    redistributable_in_system_directory: system(GAMEINPUT_FILES[1]),
+                    runtimes,
+                    loaded_by_other_apis: None,
+                },
+            }
+        }
     }
+}
+
+/// The copies loaded now that weren't in `before`; `None` when that can't be read.
+pub(super) fn newly_loaded(before: &[GameInputRuntime]) -> Option<Vec<String>> {
+    let was = |r: &GameInputRuntime| {
+        before
+            .iter()
+            .any(|b| b.loaded && b.file == r.file && b.place == r.place)
+    };
+    let now = runtime_files().ok()?;
+    Some(
+        now.into_iter()
+            .map(|(r, _)| r)
+            .filter(|r| r.loaded && !was(r))
+            .map(|r| r.file)
+            .collect(),
+    )
 }
 
 /// The path of a library this process already has loaded. Its use count stays as it is.

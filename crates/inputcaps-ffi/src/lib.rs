@@ -117,6 +117,10 @@ struct OptionsJson {
     /// Windows: how long a pad's paths wait for Windows.Gaming.Input's list (0: the whole list, up
     /// to 2 s). Default: `deadline_ms`.
     gaming_input_ms: Option<u64>,
+    /// Windows: `false` never loads GameInput, even when the app has brought it. Default: true.
+    gameinput: Option<bool>,
+    /// Windows: how long a pad's paths wait for GameInput (0: up to 5 s). Default: `deadline_ms`.
+    gameinput_ms: Option<u64>,
     /// SDL mapping lines (the contents of a `gamecontrollerdb.txt`), checked first.
     #[serde(default)]
     mappings: Vec<String>,
@@ -225,6 +229,14 @@ fn parse_options(s: Option<&str>) -> Result<ProbeOptions, String> {
             Duration::from_millis(wait),
         ));
     }
+    if let Some(ms) = j.gameinput_ms {
+        let wait = if ms == 0 { 5000 } else { ms };
+        o.deadlines.push((
+            inputcaps_backends::runtime::Backend::GameInput,
+            Duration::from_millis(wait),
+        ));
+    }
+    o.gameinput = j.gameinput.unwrap_or(true);
     // 0 opts in to the rest position alone (EVIOCGABS); more also samples the pads' axes.
     if let Some(ms) = j.drift_sample_ms {
         o = o.with_drift_sample(Duration::from_millis(ms));
@@ -770,6 +782,13 @@ mod tests {
         assert_eq!(
             o.deadline(inputcaps_backends::runtime::Backend::GamingInput),
             Some(Duration::from_millis(500))
+        );
+        assert!(parse_options(None).unwrap().gameinput);
+        let o = parse_options(Some(r#"{"gameinput":false,"gameinput_ms":300}"#)).unwrap();
+        assert!(!o.gameinput);
+        assert_eq!(
+            o.deadline(inputcaps_backends::runtime::Backend::GameInput),
+            Some(Duration::from_millis(300))
         );
         assert!(parse_options(Some(r#"{"nope":1}"#)).is_err());
         assert_eq!(parse_scope(Some("{}")).unwrap(), ProbeScope::everything());

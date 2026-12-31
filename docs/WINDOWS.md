@@ -82,8 +82,15 @@ LED or other output. The library hands over interface names as Windows gives the
 what the app asks for and leaves censoring to the app or icereport (owner, 30 Dec). `windows-facts`, as
 an app, masks those addresses in what it prints: any 12-hex-digit part of a name, which is how a
 Bluetooth LE interface carries its address. A classic Bluetooth HID interface names none (only an
-instance hash); where Windows names one, on the Bluetooth device itself, it has the same form. GameInput is
-never loaded.
+instance hash); where Windows names one, on the Bluetooth device itself, it has the same form.
+
+GameInput is loaded only when the app has brought it, and never by `inputcaps.exe`. What that means for an
+app is in [consumers.md](consumers.md). InputCaps calls the library's `GameInputInitialize` directly.
+Microsoft's documentation describes only the way through its static library `gameinput.lib` and says
+nothing about a direct call; the source of that static library, which is under the MIT License, makes
+the same call. The declarations are our own, after Microsoft's MIT-licensed header for version 3
+(`NOTICE`). Their layout is checked at compile time against what the header says; only a pad seen
+through a real runtime proves it, and that is on the hardware list.
 
 ## What doesn't work yet
 
@@ -102,8 +109,8 @@ never loaded.
 3. ~~Hotplug~~ Done: `WM_DEVICECHANGE` on a hidden window, as DisplayCaps does (instead of
    `CM_Register_Notification`, which would need an interface class per device kind).
 4. HID report descriptors, driver names, battery and link, as on Linux where Windows says so.
-5. GameInput's device list, only when an app has brought the runtime. Open: the redistributable's licence
-   terms. Its Microsoft page says PC games must include it in their installer.
+5. GameInput's device list, only when an app has brought the runtime: written, not yet proven with a
+   real runtime of version 3 or later.
 
 ### W2 Checks
 - **Steam Input.** Steam can give a game a virtual controller and hide the real one, so an app sees one

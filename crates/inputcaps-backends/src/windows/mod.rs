@@ -18,19 +18,25 @@ use serde::{Deserialize, Serialize};
 
 pub mod devices;
 pub(crate) mod events;
+// Built everywhere, so that the layout checks run everywhere; used on Windows only, and some of its
+// fields only hold a place.
+#[allow(dead_code)]
+mod gameinput_abi;
+#[cfg(windows)]
+mod gameinput_live;
 #[cfg(windows)]
 mod live;
 
 /// The devices in scope on the running Windows system, and whether they could be read.
-/// `gaming_wait` bounds Windows.Gaming.Input's watch (its backend's deadline; `None` waits for
-/// the whole list, up to two seconds).
+/// The options bound Windows.Gaming.Input's watch and GameInput's answer (their backends' deadlines),
+/// and say whether GameInput may be loaded.
 #[cfg(windows)]
 pub(crate) fn live_devices(
     scope: &inputcaps_model::ProbeScope,
     at: u64,
-    gaming_wait: Option<std::time::Duration>,
+    opts: &crate::ProbeOptions,
 ) -> (Vec<inputcaps_model::Device>, inputcaps_model::Availability) {
-    live::devices(scope, at, gaming_wait)
+    live::devices(scope, at, opts)
 }
 
 /// Identifies this document's layout.
@@ -491,6 +497,105 @@ pub struct GameInputFacts {
     /// process. Copies elsewhere aren't searched for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runtimes: Vec<GameInputRuntime>,
+    /// Copies that weren't loaded before the other APIs were asked and were afterwards: one of them
+    /// loaded it. Only when others were asked in the same call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaded_by_other_apis: Option<Vec<String>>,
+}
+
+/// A controller GameInput listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameInputController {
+    /// Vendor id.
+    pub vendor_id: u16,
+    /// Product id.
+    pub product_id: u16,
+    /// The Plug and Play container id, lower case without braces.
+    pub container_id: String,
+}
+
+/// What came of asking GameInput for its controllers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameInputAnswer {
+    /// It answered.
+    Read {
+        /// The connected controllers.
+        controllers: Vec<GameInputController>,
+    },
+    /// The app turned it off.
+    Off,
+    /// The app hasn't brought a runtime, so none was loaded.
+    NotBrought {
+        /// What was found instead.
+        detail: String,
+    },
+    /// The runtime doesn't know version 3 of the API.
+    TooOld {
+        /// How it showed.
+        detail: String,
+    },
+    /// It didn't answer in time.
+    TimedOut {
+        /// How long it was given.
+        detail: String,
+    },
+    /// Loading or asking it failed.
+    Failed {
+        /// The call and its code.
+        detail: String,
+    },
+}
+
+/// Whether the app has brought GameInput, and which copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Brought {
+    /// This copy, which the process already had loaded.
+    Loaded(usize),
+    /// This copy, beside the app's executable.
+    Beside(usize),
+    /// None.
+    No {
+        /// What was found instead.
+        detail: String,
+    },
+}
+
+/// Which of `copies` the app has brought: one it had loaded itself, else one beside its executable.
+///
+/// `first` are the copies loaded before InputCaps asked any controller API. One loaded later may have
+/// come with such an API, and so may Windows' own copy at any time (the app may use that API too),
+/// so neither counts as brought.
+pub fn brought(copies: &[GameInputRuntime], first: &[GameInputRuntime]) -> Brought {
+    let inbox = |r: &GameInputRuntime| r.file == GAMEINPUT_FILES[0] && r.place == RuntimePlace::System;
+    let was_first = |r: &GameInputRuntime| {
+        first
+            .iter()
+            .any(|f| f.file == r.file && f.place == r.place && f.loaded)
+    };
+    if let Some(i) = copies
+        .iter()
+        .position(|r| r.loaded && !inbox(r) && was_first(r))
+    {
+        return Brought::Loaded(i);
+    }
+    // The redistributable's name first: that is how an app ships it.
+    for file in GAMEINPUT_FILES.iter().rev() {
+        if let Some(i) = copies
+            .iter()
+            .position(|r| r.file == *file && r.place == RuntimePlace::App)
+        {
+            return Brought::Beside(i);
+        }
+    }
+    let detail = if copies.is_empty() {
+        "no GameInput runtime was found"
+    } else {
+        "the app hasn't brought GameInput: a copy is installed, but not beside the app nor loaded by \
+         it first"
+    };
+    Brought::No {
+        detail: detail.into(),
+    }
 }
 
 /// GameInput's runtime libraries: the one that comes with Windows, and the redistributable's.
@@ -738,10 +843,15 @@ pub fn read_live(sources: &[Source]) -> Result<WindowsFacts, String> {
     {
         let ask = |s| sources.contains(&s);
         // First: another API may load GameInput's runtime into the process while it is asked.
-        let gameinput = ask(Source::GameInput).then(live::gameinput);
+        let mut gameinput = ask(Source::GameInput).then(live::gameinput);
         let raw_input = ask(Source::RawInput).then(live::raw_input);
         let xinput = ask(Source::XInput).then(live::xinput);
         let gaming_input = ask(Source::GamingInput).then(|| live::gaming_input(None));
+        if let Some(Answer::Read { facts }) = &mut gameinput
+            && sources.len() > 1
+        {
+            facts.loaded_by_other_apis = live::newly_loaded(&facts.runtimes);
+        }
         Ok(WindowsFacts {
             format: FACTS_FORMAT.into(),
             system: system(),
@@ -962,6 +1072,43 @@ mod tests {
             RuntimePlace::System
         );
         assert_eq!(file_version(0x0003_0005, 0x011b_0001), "3.5.283.1");
+    }
+
+    #[test]
+    fn only_what_the_app_brought_counts() {
+        let copy = |file: usize, place, loaded| GameInputRuntime {
+            file: GAMEINPUT_FILES[file].into(),
+            place,
+            loaded,
+            version: None,
+            version_error: None,
+        };
+        use RuntimePlace::{App, Elsewhere, System};
+        let no = |b: Brought| matches!(b, Brought::No { .. });
+        assert!(no(brought(&[], &[])));
+        // Installed, not brought: Windows' own and the redistributable's.
+        assert!(no(brought(
+            &[copy(0, System, false), copy(1, System, false)],
+            &[]
+        )));
+        // Beside the app.
+        assert_eq!(
+            brought(&[copy(0, System, false), copy(1, App, false)], &[]),
+            Brought::Beside(1)
+        );
+        // Loaded by the app before anything was asked, wherever the installer put it.
+        for place in [System, Elsewhere] {
+            let r = [copy(0, System, false), copy(1, place, true)];
+            assert_eq!(brought(&r, &r[1..]), Brought::Loaded(1));
+            // The same copy, but it turned up only after other APIs were asked.
+            assert!(no(brought(&r, &[])));
+        }
+        // Windows' own copy, loaded: another of its APIs may have done that.
+        let own = [copy(0, System, true)];
+        assert!(no(brought(&own, &own)));
+        // A loaded copy wins over one that would have to be loaded.
+        let both = [copy(1, App, false), copy(1, Elsewhere, true)];
+        assert_eq!(brought(&both, &both[1..]), Brought::Loaded(1));
     }
 
     #[test]

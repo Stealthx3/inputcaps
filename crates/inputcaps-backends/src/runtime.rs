@@ -60,11 +60,14 @@ pub enum Backend {
     /// empty and fills by itself within up to two seconds; it is watched only until this backend's
     /// deadline, and a list cut short says so (`timeout`) instead of "not listed".
     GamingInput,
+    /// GameInput's controller list, for a pad's paths on Windows, when the app has brought its
+    /// runtime. Past the deadline the call is left to finish on its own thread.
+    GameInput,
 }
 
 impl Backend {
     /// Every backend.
-    pub const ALL: [Backend; 8] = [
+    pub const ALL: [Backend; 9] = [
         Self::Sysfs,
         Self::Evdev,
         Self::Environment,
@@ -73,6 +76,7 @@ impl Backend {
         Self::Cec,
         Self::Drift,
         Self::GamingInput,
+        Self::GameInput,
     ];
 }
 
@@ -88,6 +92,11 @@ pub struct ProbeOptions {
     /// Opt-in: sample a pad's axes for this long to check stick drift. Never applies to keyboards
     /// or mice. Off by default.
     pub drift_sample: Option<Duration>,
+    /// Windows: ask GameInput too, if the app has brought its runtime (beside its executable, or
+    /// loaded before InputCaps was first asked). On by default; nothing is loaded otherwise. Using it
+    /// may start the GameInput service, and the library then stays loaded until the process ends. An
+    /// app that ships GameInput answers for Microsoft's licence terms.
+    pub gameinput: bool,
     /// Extra quirk-pack directories from the application's bundle; they override the bundled
     /// pack and the system directories.
     pub quirk_dirs: Vec<std::path::PathBuf>,
@@ -118,6 +127,7 @@ impl ProbeOptions {
             deadlines: vec![],
             cec: false,
             drift_sample: None,
+            gameinput: true,
             quirk_dirs: vec![],
             rule_dirs: vec![],
             mappings: vec![],
@@ -145,6 +155,13 @@ impl ProbeOptions {
             self.deadlines
                 .push((Backend::Drift, length + Duration::from_secs(1)));
         }
+        self
+    }
+
+    /// Turns GameInput off (Windows): its runtime is then never loaded, even when the app has
+    /// brought it.
+    pub fn without_gameinput(mut self) -> Self {
+        self.gameinput = false;
         self
     }
 
@@ -188,6 +205,7 @@ impl ProbeOptions {
             .iter()
             .filter(|b| **b != Backend::Cec || self.cec)
             .filter(|b| **b != Backend::Drift || self.drift_sample.is_some())
+            .filter(|b| **b != Backend::GameInput || self.gameinput)
             .map(|b| self.deadline(*b))
             .try_fold(Duration::ZERO, |acc, d| d.map(|d| acc.max(d)))
     }

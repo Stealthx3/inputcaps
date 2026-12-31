@@ -82,6 +82,8 @@ jobs:
           }
           target\release\inputcaps.exe windows-facts --source raw_input
           # GameInput: which copies there are, found without loading one.
+          $all = (target\release\inputcaps.exe windows-facts | ConvertFrom-Json).gameinput.facts
+          "GameInput copies loaded by the other APIs: [$($all.loaded_by_other_apis -join ', ')]"
           'GameInput on its own:'
           target\release\inputcaps.exe windows-facts --source gameinput
           # A stand-in beside the executable: any library with a version, never loaded.
