@@ -36,6 +36,14 @@ static SERIAL_KEY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)\b(ID_SERIAL|ID_SERIAL_SHORT|ID_USB_SERIAL|ID_USB_SERIAL_SHORT|UNIQ|HID_UNIQ|Uniq|POWER_SUPPLY_SERIAL_NUMBER)=("?)([^"\n]*)"#)
         .expect("regex")
 });
+/// A line that holds only numbers, by the format of its file: udev's time stamp, and the bitmaps in an input
+/// device's uevent and in /proc/bus/input/devices. A serial of digits can equal one of them by chance.
+static NUMBERS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:I:[0-9]+|E:USEC_INITIALIZED=[0-9]+|(?:B: |E:)?(?:PROP|EV|KEY|REL|ABS|MSC|SW|LED|SND|FF)=[0-9a-f ]+)\s*$",
+    )
+    .expect("regex")
+});
 /// A PCI address: what a USB root hub gives as its serial.
 static PCI: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$").expect("regex")
@@ -356,7 +364,14 @@ impl Redactor {
         let known = self.known.lock().unwrap_or_else(|e| e.into_inner()).clone();
         for k in known {
             if out.contains(&k) {
-                out = replace_whole(&out, &k, &self.serial(&k));
+                let with = self.serial(&k);
+                out = out
+                    .split_inclusive('\n')
+                    .map(|line| match NUMBERS.is_match(line) {
+                        true => line.to_string(),
+                        false => replace_whole(line, &k, &with),
+                    })
+                    .collect();
             }
         }
         out
@@ -364,6 +379,16 @@ impl Redactor {
 
     /// What a finished text still holds that must not leave this machine: the kinds, never the things.
     pub fn left(&self, text: &str) -> Vec<String> {
+        self.found(text, text)
+    }
+
+    /// The same for finished JSON. Learned serials are searched for in its strings only: a number that equals
+    /// one is a number, and the masking leaves it alone.
+    pub fn left_in_json(&self, v: &Json) -> Vec<String> {
+        self.found(&v.to_string(), &strings(v, &|_, _| true).join("\n"))
+    }
+
+    fn found(&self, text: &str, serials_in: &str) -> Vec<String> {
         let mut kinds: Vec<String> = leaks(text)
             .iter()
             .map(|l| {
@@ -372,7 +397,7 @@ impl Redactor {
                     .to_string()
             })
             .collect();
-        if self.names(text) != text {
+        if self.names(serials_in) != serials_in {
             kinds.push("serial".into());
         }
         kinds.sort();
@@ -510,6 +535,24 @@ impl Redactor {
         }
         self.walk(val, bt);
     }
+}
+
+/// The keys and the strings in `v` for which `wanted` (the key it stands under, the string) holds.
+pub fn strings<'a>(v: &'a Json, wanted: &dyn Fn(&str, &str) -> bool) -> Vec<&'a str> {
+    fn walk<'a>(k: &str, v: &'a Json, w: &dyn Fn(&str, &str) -> bool, out: &mut Vec<&'a str>) {
+        match v {
+            Json::String(s) if w(k, s) => out.push(s),
+            Json::Array(a) => a.iter().for_each(|x| walk(k, x, w, out)),
+            Json::Object(m) => m.iter().for_each(|(k, x)| {
+                out.push(k);
+                walk(k, x, w, out);
+            }),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    walk("", v, wanted, &mut out);
+    out
 }
 
 /// Whether the contents of a `uniq` file are empty or already a placeholder.
@@ -660,6 +703,38 @@ mod tests {
         );
         assert!(!leaks("someone@isp.invalid").is_empty() && leaks("x@example.org").is_empty());
         assert_eq!(r.text("getty@tty1.service"), "getty@tty1.service");
+    }
+
+    #[test]
+    fn a_number_that_equals_a_serial_stays_a_number() {
+        let r = Redactor::default();
+        r.learn("120013");
+        // Numbers by the format of their file.
+        for line in [
+            "I:120013\n",
+            "E:USEC_INITIALIZED=120013\n",
+            "B: EV=120013\n",
+            "EV=120013\n",
+            "KEY=402000002 120013 fffffffffffffffe\n",
+        ] {
+            assert_eq!(r.text(line), line);
+            assert!(r.left(line).is_empty(), "{line}");
+        }
+        // Anywhere else it is the serial, also next to such a line.
+        let t = r.text("I:120013\nS:input/by-id/usb-Pad_120013-event\nHID_UNIQ=120013\n");
+        assert_eq!(
+            t,
+            "I:120013\nS:input/by-id/usb-Pad_redacted-serial-1-event\nHID_UNIQ=redacted-serial-1\n"
+        );
+        // In JSON the numbers stay, and the search doesn't take them for the serial; a string is one.
+        let mut v = serde_json::json!({"axis": {"value": 120013}, "name": "Pad 120013"});
+        assert_eq!(r.left_in_json(&v), ["serial"]);
+        r.json(&mut v);
+        assert_eq!(v["axis"]["value"], 120013);
+        assert_eq!(v["name"], "Pad redacted-serial-1");
+        assert!(r.left_in_json(&v).is_empty());
+        let key = serde_json::json!({"120013": 1});
+        assert_eq!(r.left_in_json(&key), ["serial"]);
     }
 
     #[test]

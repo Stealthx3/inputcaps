@@ -26,7 +26,7 @@ use inputcaps_backends::windows::{
 use regex::Regex;
 use serde_json::Value as Json;
 
-use crate::redact::{Redactor, leaks};
+use crate::redact::{Redactor, leaks, strings};
 
 /// The Windows rules, one line each, for the manifest.
 pub const RULES: &[&str] = &[
@@ -153,10 +153,7 @@ impl Masked {
             Json::Array(a) => a.iter_mut().for_each(|x| self.walk(key, x, redactor)),
             Json::Object(m) => m.iter_mut().for_each(|(k, x)| self.walk(k, x, redactor)),
             Json::String(_) if FIXED.contains(&key) => {}
-            // A version can look like an address.
-            Json::String(s)
-                if key.ends_with("version")
-                    && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.') => {}
+            Json::String(s) if is_version(key, s) => {}
             Json::String(s) => {
                 if key.ends_with("error") || key == "detail" {
                     for (_, o) in &self.originals {
@@ -187,6 +184,11 @@ impl Masked {
             .map(|(what, _)| what.to_string())
             .collect()
     }
+}
+
+/// Whether this is a version, which can look like an address or a serial.
+fn is_version(key: &str, s: &str) -> bool {
+    key.ends_with("version") && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.')
 }
 
 /// Whether a string besides the fixed words still holds a name of the computer or its user.
@@ -221,7 +223,9 @@ pub fn document(mut facts: WindowsFacts, redactor: &Redactor) -> Result<String, 
 /// The finished document, unless the search still finds something in it.
 fn checked(v: &Json, masked: &Masked, redactor: &Redactor) -> Result<String, String> {
     let text = serde_json::to_string_pretty(v).map_err(|e| e.to_string())?;
-    let mut kinds = masked.left(&text);
+    // Originals are searched for in strings only: a serial of digits can equal a number, or a version.
+    let strings = strings(v, &|key, s| !is_version(key, s)).join("\n");
+    let mut kinds = masked.left(&strings);
     // A leak is its kind, a space and the thing itself; the thing is never repeated.
     kinds.extend(leaks(&text).iter().map(|l| {
         let kind = l.rsplit_once(' ').map_or("something", |(kind, _)| kind);
@@ -391,6 +395,30 @@ mod tests {
             "USERPROFILE" => Some(format!(r"C:\Users\{FOLDER}")),
             _ => None,
         })
+    }
+
+    /// Windows' build number and a driver's version, met by a serial of the same digits.
+    #[test]
+    fn a_serial_that_equals_a_number_doesnt_stop_the_capture() {
+        for serial in ["26200", "18362"] {
+            let mut facts = facts();
+            let Some(Answer::Read { facts: raw }) = &mut facts.raw_input else {
+                panic!("no Raw Input facts");
+            };
+            let place = raw.devices[0].pnp.as_mut().unwrap();
+            place.serial = Some(serial.into());
+            place.driver_version = Some("10.0.18362.1".into());
+            let text = document(facts.clone(), &redactor_for(ACCOUNT)).unwrap();
+            assert!(text.contains("10.0.18362.1"), "{text}");
+            assert!(text.contains("26200"), "{text}");
+            assert!(text.contains(r#""serial": "redacted-serial-1""#), "{text}");
+            // In any other string it still stops it.
+            let Some(Answer::Read { facts: raw }) = &mut facts.raw_input else {
+                panic!("no Raw Input facts");
+            };
+            raw.devices[0].pnp.as_mut().unwrap().bus_name = Some(format!("Pad {serial}"));
+            assert!(document(facts, &redactor_for(ACCOUNT)).is_err());
+        }
     }
 
     #[test]
