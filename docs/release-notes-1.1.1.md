@@ -33,6 +33,12 @@ reported plain, and censoring them is the app's choice. Only the text is correct
 
 Nothing else changes: the C interface, the library name and the snapshot schema are the same.
 
+## Known limit
+
+In a **strict snap with only the `joystick` plug**, the system refuses the address files this relies
+on, so these devices still come out as virtual there, with the changing id. With `raw-input`,
+`hardware-observe` and `system-observe` connected too, they are reported correctly.
+
 ## Verified, and not
 
 Checked in the lab with simulated pads made the way BlueZ and InputPlumber make them, including a
