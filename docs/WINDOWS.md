@@ -47,7 +47,9 @@ Command Prompt or PowerShell, in the folder it is in:
 It doesn't register for raw input, read key presses, mouse movement or controller state, or send rumble,
 LED or other output. The library hands over interface names as Windows gives them, Bluetooth addresses included: it collects
 what the app asks for and leaves censoring to the app or icereport (owner, 30 Dec). `windows-facts`, as
-an app, masks those addresses in what it prints. GameInput is
+an app, masks those addresses in what it prints: any 12-hex-digit part of a name, which is how a
+Bluetooth LE interface carries its address. A classic Bluetooth HID interface names none (only an
+instance hash); where Windows names one, on the Bluetooth device itself, it has the same form. GameInput is
 never loaded.
 
 ## What doesn't work yet
@@ -95,7 +97,8 @@ never loaded.
 | Where | What |
 | --- | --- |
 | Every system | The facts' types, id parsing, address masking, sightings, the Windows environment |
-| GitHub's Windows runner (MSVC) | clippy, the tests that need no Linux fixture, each source answering on its own, then the package: imports, the exe alone from both shells, the DLL through its C interface |
+| GitHub's Windows runner (MSVC) | clippy, the tests that need no Linux fixture, each source answering on its own, then the package: imports, the exe alone from both shells, the DLL through its C interface. The runner has a signed-in desktop: its run of 31 Dec 2026 was the first live Raw Input reading (2 devices), with XInput and Windows.Gaming.Input read too |
+| The Windows 11 lab guest (MSVC, over SSH) | The same checks. An SSH login runs in session 0, where Raw Input lists no devices, so there it says `unavailable`; XInput, Windows.Gaming.Input and the GameInput check answer |
 | Not yet | A real or simulated controller on Windows. The runner has none, so nothing here shows that a pad is described correctly |
 
 The Linux fixtures hold paths with `:`, so their tests run on Linux only.

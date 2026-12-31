@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # Puts a Windows build into one zip and checks it as a user would meet it. Run on Windows, from the
-# repository root, after:
-#   cargo build --release --locked -p inputcaps-cli -p inputcaps-ffi
+# repository root, after these two (one command each: inputcaps.exe and inputcaps.dll share a name,
+# and one command linking both can collide on inputcaps.pdb):
+#   cargo build --release --locked -p inputcaps-ffi
+#   cargo build --release --locked -p inputcaps-cli
 #   powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 # Checks: the exe and the DLL import nothing that isn't part of Windows; the exe, alone in an empty
 # folder and with only Windows on PATH, works from Command Prompt and from PowerShell; the DLL
