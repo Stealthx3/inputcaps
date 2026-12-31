@@ -168,6 +168,16 @@ fn bluez_pattern(key: &str, bus: Option<u16>, uniq: Option<&str>, phys: Option<&
         && !uniq.eq_ignore_ascii_case(phys)
 }
 
+/// What stands for a Bluetooth device in its id: the hash of its address or serial. A capture's number stays
+/// readable, so an id from a replay shows that it names the device within that capture only.
+fn bluetooth_unit(uniq: &str) -> String {
+    if crate::is_masked(uniq) || crate::is_masked_address(uniq) {
+        return sanitize(&uniq.to_ascii_lowercase());
+    }
+    let h = inputcaps_model::redact::stable_hash(uniq);
+    h["sha256:".len()..].to_string()
+}
+
 /// The stable id: where the device is, plus its ids; never a serial or an address in the clear.
 fn device_id(g: &Group, d: &InputDev) -> String {
     let ids = format!(
@@ -183,13 +193,17 @@ fn device_id(g: &Group, d: &InputDev) -> String {
         format!("rc-{rc}")
     } else if bluez_uhid(g, d) {
         // The same id a pad gets through the kernel's HIDP, stable across reconnects.
-        let h = inputcaps_model::redact::stable_hash(d.uniq.as_deref().unwrap_or(&g.key));
-        format!("bluetooth-{}", &h["sha256:".len()..])
+        format!(
+            "bluetooth-{}",
+            bluetooth_unit(d.uniq.as_deref().unwrap_or(&g.key))
+        )
     } else if g.key.starts_with("/sys/devices/virtual/") {
         format!("virtual-{}", g.inputs[0].name_in_class)
     } else if g.key.contains("/bluetooth/") || d.ids[0] == Some(5) {
-        let h = inputcaps_model::redact::stable_hash(d.uniq.as_deref().unwrap_or(&g.key));
-        format!("bluetooth-{}", &h["sha256:".len()..])
+        format!(
+            "bluetooth-{}",
+            bluetooth_unit(d.uniq.as_deref().unwrap_or(&g.key))
+        )
     } else if let Some(u) = &g.usb {
         format!("usb-{}", last(u))
     } else if let Some((p, _)) = d.phys.as_deref().and_then(|p| p.rsplit_once('/')) {
@@ -688,11 +702,22 @@ pub(crate) fn devices(
 
 #[cfg(test)]
 mod tests {
-    use super::bluez_pattern;
+    use super::{bluetooth_unit, bluez_pattern};
 
     const UHID: &str = "/sys/devices/virtual/misc/uhid/0005:054C:0CE6.0007";
     const PAD: Option<&str> = Some("00:00:5E:00:53:21");
     const ADAPTER: Option<&str> = Some("00:00:5e:00:53:01");
+
+    #[test]
+    fn a_replayed_bluetooth_device_shows_the_captures_number() {
+        assert_eq!(bluetooth_unit("00:00:5E:00:53:01"), "00-00-5e-00-53-01");
+        assert_eq!(bluetooth_unit("redacted-serial-2"), "redacted-serial-2");
+        // A device of this computer keeps the id it had.
+        for real in ["AA:BB:CC:00:00:01", "ABC123"] {
+            let hash = inputcaps_model::redact::stable_hash(real);
+            assert_eq!(format!("sha256:{}", bluetooth_unit(real)), hash);
+        }
+    }
 
     #[test]
     fn bluez_devices_match_the_whole_pattern() {
