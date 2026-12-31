@@ -127,7 +127,8 @@ never loaded.
 - **One container, several units.** Windows puts everything behind one receiver in one container,
   and gives no reliable sign to tell the units apart. An Xbox 360 wireless receiver with several pads
   becomes one device, as does a receiver with a keyboard and a mouse (its other classes are in
-  `other_classes`). Linux sees each pad separately.
+  `other_classes`). Linux sees each pad separately. Several pads behind one such receiver also count
+  as one for `XINPUT_SLOTS_EXCEEDED`, so a fifth pad can go unnoticed there.
 - **Virtual pads** are told by their software bus (`ROOT` or `SWD` above the unit, as ViGEmBus);
   not yet checked against a real ViGEm pad.
 - **Windows.Gaming.Input's display name** stays out of the paths' labels: a user can rename a

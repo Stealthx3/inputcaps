@@ -92,6 +92,16 @@ pub fn global_facts(s: &Snapshot) -> Facts {
             )
         });
     }
+    // Windows: the pads that want an XInput slot (they have an XInput path, whether or not it
+    // reaches the app). Absent on Linux, and when paths aren't in scope.
+    let xinput_pads = s
+        .devices
+        .iter()
+        .filter(|d| d.paths.iter().any(|p| p.app_api == AppApi::XInput))
+        .count();
+    if xinput_pads > 0 {
+        f.set("g.windows.xinput_pads", json!(xinput_pads));
+    }
     f
 }
 

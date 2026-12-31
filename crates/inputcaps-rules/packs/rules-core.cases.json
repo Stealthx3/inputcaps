@@ -568,6 +568,25 @@
       "silent": [
         "SEVERAL_INPUT_APIS"
       ]
+    },
+    {
+      "name": "five Xbox-style pads",
+      "facts": {
+        "g.windows.xinput_pads": 5
+      },
+      "fires": [
+        "XINPUT_SLOTS_EXCEEDED"
+      ]
+    },
+    {
+      "name": "four Xbox-style pads",
+      "facts": {
+        "g.windows.xinput_pads": 4
+      },
+      "fires": [],
+      "silent": [
+        "XINPUT_SLOTS_EXCEEDED"
+      ]
     }
   ]
 }
