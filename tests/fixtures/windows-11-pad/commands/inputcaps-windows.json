@@ -1,0 +1,186 @@
+{
+  "format": "inputcaps-windows-facts-v1",
+  "system": {
+    "version": {
+      "major": 10,
+      "minor": 0,
+      "build": 26200
+    },
+    "app_container": false
+  },
+  "raw_input": {
+    "status": "read",
+    "facts": {
+      "devices": [
+        {
+          "kind": "hid",
+          "interface": "\\\\?\\HID#VID_1209&PID_0005#id1#{4d1e55b2-f16f-11cf-88cb-001111000030}",
+          "vendor_id": "1209",
+          "product_id": "0005",
+          "version": "0100",
+          "usage_page": 1,
+          "usage": 5,
+          "usage_name": "gamepad",
+          "xinput_interface": false,
+          "bluetooth": false,
+          "pnp": {
+            "container_id": "container1",
+            "enumerator": "USB",
+            "bus_name": "InputCaps redacted-user USB Pad (plain)",
+            "unit_hash": "unit1",
+            "parent_enumerator": "USB",
+            "driver": "HidUsb",
+            "driver_version": "10.0.26100.5074"
+          },
+          "hid_caps": {
+            "usage_page": 1,
+            "usage": 5,
+            "input_bytes": 8,
+            "output_bytes": 0,
+            "feature_bytes": 0,
+            "vendor_defined": false
+          }
+        },
+        {
+          "kind": "mouse",
+          "interface": "\\\\?\\HID#VID_0627&PID_0001#id2#{378de44c-56ef-11d1-bc8c-00a0c91405dd}",
+          "vendor_id": "0627",
+          "product_id": "0001",
+          "xinput_interface": false,
+          "bluetooth": false,
+          "mouse": {
+            "buttons": 5,
+            "horizontal_wheel": false
+          },
+          "pnp": {
+            "container_id": "container2",
+            "enumerator": "USB",
+            "bus_name": "QEMU USB Tablet",
+            "unit_hash": "unit2",
+            "parent_enumerator": "USB",
+            "serial": "redacted-serial-1",
+            "driver": "HidUsb",
+            "driver_version": "10.0.26100.5074"
+          }
+        },
+        {
+          "kind": "mouse",
+          "interface": "\\\\?\\ACPI#PNP0F13#id3#{378de44c-56ef-11d1-bc8c-00a0c91405dd}",
+          "xinput_interface": false,
+          "bluetooth": false,
+          "mouse": {
+            "buttons": 5,
+            "sample_rate": 100,
+            "horizontal_wheel": false
+          },
+          "pnp": {
+            "container_id": "00000000-0000-0000-ffff-ffffffffffff",
+            "enumerator": "ACPI",
+            "unit_hash": "unit3",
+            "parent_enumerator": "PCI",
+            "driver": "i8042prt",
+            "driver_version": "10.0.26100.1150"
+          }
+        },
+        {
+          "kind": "keyboard",
+          "interface": "\\\\?\\ACPI#PNP0303#id4#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}",
+          "xinput_interface": false,
+          "bluetooth": false,
+          "keyboard": {
+            "kind": 4,
+            "subtype": 0,
+            "function_keys": 12,
+            "indicators": 3,
+            "keys": 101
+          },
+          "pnp": {
+            "container_id": "00000000-0000-0000-ffff-ffffffffffff",
+            "enumerator": "ACPI",
+            "unit_hash": "unit4",
+            "parent_enumerator": "PCI",
+            "driver": "i8042prt",
+            "driver_version": "10.0.26100.1882"
+          }
+        }
+      ]
+    }
+  },
+  "xinput": {
+    "status": "read",
+    "facts": {
+      "library": "xinput1_4.dll",
+      "slots": [
+        {
+          "slot": 0,
+          "connected": false
+        },
+        {
+          "slot": 1,
+          "connected": false
+        },
+        {
+          "slot": 2,
+          "connected": false
+        },
+        {
+          "slot": 3,
+          "connected": false
+        }
+      ]
+    }
+  },
+  "gaming_input": {
+    "status": "read",
+    "facts": {
+      "controllers": [
+        {
+          "name": "redacted-name",
+          "vendor_id": "1209",
+          "product_id": "0005",
+          "axes": 4,
+          "buttons": 16,
+          "switches": 1,
+          "wireless": false,
+          "force_feedback_motors": 0
+        }
+      ],
+      "watched_ms": 406
+    }
+  },
+  "gameinput": {
+    "status": "read",
+    "facts": {
+      "inbox_runtime": true,
+      "redistributable_in_system_directory": false,
+      "runtimes": [
+        {
+          "file": "GameInput.dll",
+          "place": "system",
+          "loaded": false,
+          "version": "0.2309.26100.5074"
+        }
+      ],
+      "loaded_by_other_apis": []
+    }
+  },
+  "sightings": {
+    "models": [
+      {
+        "vendor_id": "0627",
+        "product_id": "0001",
+        "raw_input_interfaces": 1,
+        "xinput_interfaces": 0,
+        "gaming_input_controllers": 0
+      },
+      {
+        "vendor_id": "1209",
+        "product_id": "0005",
+        "raw_input_interfaces": 1,
+        "xinput_interfaces": 0,
+        "gaming_input_controllers": 1
+      }
+    ],
+    "xinput_slots_in_use": 0
+  }
+}

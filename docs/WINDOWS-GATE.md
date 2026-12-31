@@ -13,19 +13,19 @@ controllers are connected than XInput can handle. Nothing is released.
 
 | Work | State |
 | --- | --- |
-| `inputcaps capture` on Windows: the file people attach to a bug report | Written, with tests. A real capture from Windows 11 is still to be made |
-| The example programs in C, C++, Python and .NET, and `explain`, run on Windows | Written, checked on GitHub's machine with every pull request |
-| Comparing each simulated controller with what Windows' own tools say about it | Not started, apart from the two controllers' report layout (below) |
-| One more run on Windows 11 with everything merged | Waits for a place in the lab. Each part has run there, but not yet all of them together |
-| Release notes | Not written |
+| A test folder for your real controllers, with one file to send back | Being made |
+| Release notes | Drafted; what they say about testing is brought up to date before the release |
 
 ## What was checked, and where
 
 | What | Where | Result |
 | --- | --- | --- |
 | Lints, tests, package, and the tool alone from Command Prompt and PowerShell | GitHub's Windows machine, on every pull request | Pass |
+| Everything together, in one visit: devices, watching, `capture`, `explain`, the example programs in C, C++, Python and .NET | Windows 11 lab guest, with a simulated controller | Pass |
+| Each simulated controller, and the guest's keyboard and mice, compared with Windows' own tools: ids, names, drivers, the list of game controllers, XInput's slots | Lab guest, on its desktop | Pass: no difference, and nothing missing |
+| A capture made on Windows 11, read again on another system | Lab guest, then Linux | Pass, and it is now one of the tests |
 | Two simulated USB controllers: listed once, as controllers, with the report layout Linux reads from them | Windows 11 lab guest, on its desktop | Pass |
-| Unplugging and replugging a controller while InputCaps watches | Lab guest, simulated controller, twice | Pass: one update each time, and the same id |
+| Unplugging and replugging a controller while InputCaps watches | Lab guest, simulated controller, in two visits | Pass: one update each time, and the same id |
 | Button presses while another window is in front | Lab guest, simulated controller | Windows.Gaming.Input still gets them. XInput couldn't be tested: it doesn't list this controller |
 | GameInput is loaded only when the app says that it brings it, and an old copy doesn't hide a newer one | GitHub's machine and the lab guest, with stand-ins and Windows' own old copy | Pass; everything an outside review of this part found is fixed |
 | An app may unload InputCaps while a check is still running | GitHub's Windows and Linux machines, and the lab guest | Pass |
