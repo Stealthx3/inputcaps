@@ -323,8 +323,17 @@ fn cec_dump(st: &mut Staging) -> CapturedCommand {
 }
 
 /// Records a socket as an empty file at its path (a fixture only needs to know it exists).
+/// The path is checked as given (as in 1.1: a LIRC socket can sit under `/dev`, or be named
+/// relative to the working directory, which `SystemRoot` refuses). Captures run on Linux only.
 fn socket(st: &mut Staging, live: &str) {
-    if inputcaps_backends::SystemRoot::Live.is_socket(live) {
+    #[cfg(unix)]
+    let is_socket = {
+        use std::os::unix::fs::FileTypeExt;
+        fs::metadata(live).is_ok_and(|m| m.file_type().is_socket())
+    };
+    #[cfg(not(unix))]
+    let is_socket = false;
+    if is_socket {
         let dest = st.dir.join("root").join(live.trim_start_matches('/'));
         if let Some(parent) = dest.parent()
             && fs::create_dir_all(parent).is_ok()

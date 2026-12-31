@@ -574,6 +574,7 @@ mod tests {
         r"\\?\HID#VID_045E&PID_028E&IG_00#7&1a2b3c4d&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
     const BT_PAD: &str = r"\\?\HID#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&05c4#8&1a2b3c4d&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
     const BLE_PAD: &str = r"\\?\HID#{00001812-0000-1000-8000-00805f9b34fb}_Dev_VID&02045e_PID&0b13_REV&0509_aabbcc000001&IG_00#9&1a2b3c4d&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+    const CLASSIC_BTHENUM: &str = r"\\?\BTHENUM#{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&05c4#8&1a2b3c4d&0&AABBCC000002_C00000000#{00001124-0000-1000-8000-00805f9b34fb}";
     const REMOTE_DESKTOP: &str = r"\\?\ROOT#RDP_KBD#0000#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}";
 
     #[test]
@@ -597,6 +598,11 @@ mod tests {
             masked.contains("_REV&0509_XXXXXXXXXXXX&IG_00#9&"),
             "{masked}"
         );
+        // Classic Bluetooth: the HID interface (BT_PAD) names no address, only an instance hash;
+        // where one is named, on the BTHENUM device, it is a 12-digit part too.
+        let masked = mask_addresses(CLASSIC_BTHENUM);
+        assert!(!masked.contains("AABBCC000002"), "{masked}");
+        assert!(masked.contains("&0&XXXXXXXXXXXX_C00000000#"), "{masked}");
     }
 
     #[test]

@@ -46,8 +46,14 @@ const GAMING_WAIT: Duration = Duration::from_secs(2);
 /// How long a filled list must stay the same to count as complete.
 const GAMING_SETTLE: Duration = Duration::from_millis(300);
 
+/// An error as its text and its code: the text is in the system's language, the code isn't.
+fn described(e: &windows::core::Error) -> String {
+    format!("{} ({:#010x})", e.message().trim(), e.code().0)
+}
+
+/// The calling thread's last error, described.
 fn last_error() -> String {
-    windows::core::Error::from_thread().message()
+    described(&windows::core::Error::from_thread())
 }
 
 pub(super) fn system() -> SystemFacts {
@@ -236,7 +242,7 @@ fn xinput_library() -> Result<(&'static str, HMODULE), String> {
         // SAFETY: a constant, terminated name.
         match unsafe { LoadLibraryExW(wide, None, LOAD_LIBRARY_SEARCH_SYSTEM32) } {
             Ok(m) => return Ok((name, m)),
-            Err(e) => why = format!("{name}: {}", e.message()),
+            Err(e) => why = format!("{name}: {}", described(&e)),
         }
     }
     Err(why)
@@ -330,11 +336,7 @@ pub(super) fn gaming_input() -> Answer<GamingInputFacts> {
     match rx.recv_timeout(GAMING_WAIT + Duration::from_secs(3)) {
         Ok(Ok(facts)) => Answer::Read { facts },
         Ok(Err(e)) => Answer::Unavailable {
-            detail: format!(
-                "Windows.Gaming.Input: {} ({:#010x})",
-                e.message(),
-                e.code().0
-            ),
+            detail: format!("Windows.Gaming.Input: {}", described(&e)),
         },
         Err(_) => Answer::Unavailable {
             detail: "Windows.Gaming.Input didn't answer in time".into(),
@@ -380,16 +382,31 @@ fn gaming_controllers() -> windows::core::Result<GamingInputFacts> {
     })
 }
 
+/// The system directory. A buffer that is too small gets the size Windows asks for (that return
+/// isn't an error, so the last error would say nothing); 0 is the failure.
+fn system_directory() -> Option<PathBuf> {
+    let mut buf = vec![0u16; 260];
+    for _ in 0..2 {
+        // SAFETY: the call writes at most the buffer's length.
+        let n = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+        if n == 0 {
+            return None;
+        }
+        if n < buf.len() {
+            return Some(PathBuf::from(String::from_utf16_lossy(&buf[..n])));
+        }
+        // `n` is the size needed, the terminating NUL included.
+        buf = vec![0u16; n];
+    }
+    None
+}
+
 pub(super) fn gameinput() -> Answer<GameInputFacts> {
-    let mut buf = [0u16; 260];
-    // SAFETY: the call writes at most the buffer's length.
-    let n = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
-    let Some(dir) = buf.get(..n).filter(|d| !d.is_empty()) else {
+    let Some(dir) = system_directory() else {
         return Answer::Unavailable {
             detail: format!("GetSystemDirectory: {}", last_error()),
         };
     };
-    let dir = PathBuf::from(String::from_utf16_lossy(dir));
     Answer::Read {
         facts: GameInputFacts {
             inbox_runtime: dir.join("GameInput.dll").exists(),
