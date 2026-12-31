@@ -15,6 +15,8 @@ sudo apt-get install -y -qq evtest libinput-tools v4l-utils ir-keytable lirc lib
 # Phase 6: the consumer examples gate (.NET via Mono, valgrind for the C ABI); binutils and podman
 # for the portable build (scripts/build-portable.sh), as in DisplayCaps.
 sudo apt-get install -y -qq mono-mcs mono-runtime valgrind binutils podman >/dev/null
+# usb-pad.sh: offers a simulated USB pad to the Windows guest.
+sudo apt-get install -y -qq usbredirect usbutils >/dev/null
 # The base image boots Debian's cloud kernel, which has uhid and uinput but not rc-loopback or
 # vivid. The generic kernel has all four; boot it (one reboot, then run this script again).
 if [[ "$(uname -r)" == *-cloud-* ]]; then
