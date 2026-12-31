@@ -50,6 +50,19 @@ IR (rc-loopback) and CEC (vivid) scenarios.
   capture and a probe. Pull them with `scripts/lab.sh pull /home/lab/src/tests/fixtures <dir>`
   (a `run` pushes the working tree, so pull before the next `run`).
 
+## USB pads for the Windows guest
+
+`scripts/sim/usb-pad.sh up plain|ids` makes a simulated USB gamepad in this guest and offers it with
+usbredirect; the Windows guest's QEMU connects to it (icesuite-lab's `win11-dev.sh usb attach`), and
+Windows sees an ordinary USB device. The port listens only on this guest's lab address, closes with the
+connection, and `down` ends it in every case. Tried on 31 Dec 2026 with the plain pad: Windows bound
+`HidUsb`, and Windows.Gaming.Input listed it even over SSH. Raw Input, and so the HID summary, needs the
+Windows guest's signed-in desktop.
+
+The HID summary's gate, once per pad (`plain` is 1209:0005, `ids` 1209:0006): probe it here before it is
+offered (`NO_OFFER=1 … up ids`), then on Windows, then `scripts/sim/compare_hid.py LINUX WINDOWS
+VID:PID`. Linux reads the report descriptor itself, so it is the reference.
+
 ## Release path
 
 Five scripts adapted from DisplayCaps (`main` at 7c40789), each with its provenance line:
