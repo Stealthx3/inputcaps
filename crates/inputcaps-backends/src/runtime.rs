@@ -675,7 +675,7 @@ mod tests {
         p: Option<&Snapshot>,
     ) -> Snapshot {
         if HANG_ONCE.swap(false, Ordering::SeqCst) {
-            thread::sleep(Duration::from_secs(3));
+            thread::sleep(Duration::from_secs(30));
         }
         quick(r, s, o, p)
     }
@@ -709,13 +709,14 @@ mod tests {
         assert_eq!(reason(&first), Some(UnknownReason::Timeout));
         // Past the old request's deadline and grace, so the next call replaces the thread.
         thread::sleep(Duration::from_millis(100));
-        let t = Instant::now();
+        // Long enough for a busy machine to start a thread, and far shorter than the first one hangs:
+        // only a new thread can answer in time.
+        let o = ProbeOptions {
+            default_deadline: Some(Duration::from_secs(10)),
+            ..o
+        };
         let second = rt.probe(&ProbeScope::everything(), &o);
         assert_eq!(reason(&second), Some(UnknownReason::NotExposed));
-        assert!(
-            t.elapsed() < Duration::from_secs(1),
-            "the new thread answered at once"
-        );
     }
 
     #[test]
