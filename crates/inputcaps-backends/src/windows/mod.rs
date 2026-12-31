@@ -1149,9 +1149,8 @@ mod tests {
             ..copy(file, place, version)
         };
         // None is known to be too old, unless a case says so.
-        let brought = |c: &[GameInputRuntime], by_app: &[bool], said| {
-            super::brought(c, by_app, &[], said)
-        };
+        let brought =
+            |c: &[GameInputRuntime], by_app: &[bool], said| super::brought(c, by_app, &[], said);
         let no = |b: Brought| matches!(b, Brought::No { .. });
         let inbox = copy(0, System, "0.2309.26100.5074");
         assert!(no(brought(&[], &[], false)) && no(brought(&[], &[], true)));

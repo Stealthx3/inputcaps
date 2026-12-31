@@ -198,7 +198,11 @@ fn choose(said: bool) -> Result<Chosen, GameInputAnswer> {
         let known = locked(&TOO_OLD);
         files
             .iter()
-            .map(|(r, p)| known.iter().any(|(k, v)| *v == r.version && same_path(k, p)))
+            .map(|(r, p)| {
+                known
+                    .iter()
+                    .any(|(k, v)| *v == r.version && same_path(k, p))
+            })
             .collect()
     };
     let copies: Vec<GameInputRuntime> = files.iter().map(|(r, _)| r.clone()).collect();
@@ -421,7 +425,10 @@ mod tests {
         // It was passed over for the next one, if Windows has one, and noted: nothing of it is tried
         // again, and the reason stays.
         let known = locked(&TOO_OLD).clone();
-        assert!(known.iter().any(|(p, _)| same_path(p, &redist)), "{known:?}");
+        assert!(
+            known.iter().any(|(p, _)| same_path(p, &redist)),
+            "{known:?}"
+        );
         let inbox = system_directory().unwrap().join("GameInput.dll");
         if inbox.exists() && ENTRY.get().is_none() {
             assert!(known.iter().any(|(p, _)| same_path(p, &inbox)), "{known:?}");
