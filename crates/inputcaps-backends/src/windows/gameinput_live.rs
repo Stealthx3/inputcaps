@@ -257,8 +257,8 @@ mod tests {
         RUNNING.store(false, Ordering::Release);
         assert!(matches!(a, GameInputAnswer::TimedOut { .. }), "{a:?}");
 
-        // Windows' own copy, as if the app had brought it. The runner's and the lab's are older than
-        // version 3; a newer one must answer.
+        // Windows' own copy, as if the app had brought it. On Windows 11 (build 26200, version
+        // 0.2309.26100.5074) it refuses to start outside the system directory: 0x8007045a.
         let inbox = system.join("GameInput.dll");
         let mut real = "none installed".to_string();
         if inbox.exists() {
@@ -267,13 +267,12 @@ mod tests {
             std::fs::copy(&inbox, &here).unwrap();
             let a = ask(true, wait).answer();
             real = format!("{a:?}");
-            assert!(
-                matches!(
-                    a,
-                    GameInputAnswer::TooOld { .. } | GameInputAnswer::Read { .. }
-                ),
-                "{a:?}"
-            );
+            let told = match &a {
+                GameInputAnswer::TooOld { .. } | GameInputAnswer::Read { .. } => true,
+                GameInputAnswer::Failed { detail } => detail.starts_with("LoadLibraryEx"),
+                _ => false,
+            };
+            assert!(told, "{a:?}");
             // It stays loaded when its export was used, and then its file can't be removed.
             let _ = std::fs::remove_file(&here);
             std::fs::copy(system.join("version.dll"), beside()).unwrap();
