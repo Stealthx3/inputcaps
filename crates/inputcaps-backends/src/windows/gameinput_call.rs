@@ -80,7 +80,8 @@ pub(super) unsafe fn controllers(init: GameInputInitialize) -> GameInputAnswer {
     let context: *mut Found = Box::into_raw(Box::new(Mutex::new(vec![])));
     let mut token = 0u64;
     // SAFETY: a live interface of version 3. The context stays valid until the callback has been
-    // unregistered, which waits for calls still running; if that fails it is never freed.
+    // unregistered: outside a callback, that waits for calls still running, and none comes after it
+    // (Microsoft's page on IGameInput::UnregisterCallback). If it fails, the context is never freed.
     let (hr, unregistered) = unsafe {
         let vtbl = &*(*input).vtbl;
         let hr = (vtbl.register_device_callback)(
