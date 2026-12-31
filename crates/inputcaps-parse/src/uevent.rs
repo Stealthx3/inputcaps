@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! sysfs `uevent` files (`KEY=value` lines) and udev database entries (`/run/udev/data/<id>`,
 //! lines such as `E:ID_INPUT_JOYSTICK=1`, `G:uaccess`).
 

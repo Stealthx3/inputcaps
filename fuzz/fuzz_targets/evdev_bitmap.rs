@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! sysfs capability bitmaps parse without panicking, on 64- and 32-bit word widths, and their
 //! names resolve for every set bit.
 #![no_main]

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
-# Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Adapted from AudioCaps main (commit 6f0fa63) scripts/provision.sh, as DisplayCaps adapted it:
 # input build deps, the kernel modules for simulated devices, and their reference tools.
 # provision.sh — idempotent setup of the build guest (lab-inputcaps-main). Runs inside the guest only.

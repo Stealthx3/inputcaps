@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """check-passive.py — checks an strace log (strace -f -e trace=openat,ioctl,read,readv,write,writev)
 against InputCaps' passive rules. Exit 1 with the offending lines on any breach.
 

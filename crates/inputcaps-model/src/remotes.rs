@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Remotes (phase 4): IR receivers (rc-core), a running LIRC daemon and its remotes, and HDMI-CEC
 //! adapters with what is on their bus. rc-core and LIRC are read from sysfs and files; CEC is an
 //! opt-in that sends query messages only (see the CEC backend's rules).

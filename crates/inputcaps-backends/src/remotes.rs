@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Remotes (phase 4): rc-core receivers and the LIRC daemon, read from sysfs and files through
 //! [`SystemRoot`]. Nothing is written: protocols are reported, never switched; LIRC's socket is only
 //! checked for, never connected to. CEC is in [`crate::cec`] (opt-in).

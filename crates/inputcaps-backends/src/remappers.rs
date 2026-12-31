@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! The remapper layer (phase 5.1): which remappers run, and which virtual pads are shadows of a
 //! device they mirror.
 //!

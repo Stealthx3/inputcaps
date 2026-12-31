@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! `inputcaps explain`: the snapshot as a report a person reads. One block per device (identity,
 //! nodes, origin and shadow link, one line per input path with each layer's state) followed by
 //! its findings, each naming the layer at fault; then the system-wide findings.

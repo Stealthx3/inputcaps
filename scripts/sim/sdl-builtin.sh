@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # sdl-builtin.sh — refreshes crates/inputcaps-backends/data/sdl3-builtin-linux.txt from the SDL 3
 # library the lab guest has installed (Debian's libsdl3-0). Runs inside the guest only:
 #   scripts/lab.sh run 'bash scripts/sim/sdl-builtin.sh'   then pull the file back.

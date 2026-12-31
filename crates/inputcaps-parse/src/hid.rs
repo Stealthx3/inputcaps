@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! HID report descriptor parser (HID 1.11 §6.2.2): the short-item stream sysfs exposes as
 //! `report_descriptor`, reduced to what a capability report needs: the top-level application
 //! collections, the size of every report, and the usage pages in use.

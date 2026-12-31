@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """compare_enum.py — the phase 2 gate's comparison (PLAN 2.6). Runs inside the guest only.
 
 Compares an `inputcaps probe` snapshot with the system's own tools on the same devices:

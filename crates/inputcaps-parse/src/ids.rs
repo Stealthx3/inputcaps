@@ -1,5 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
-// Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // Copied from AudioCaps main (commit 6f0fa63) crates/audiocaps-parse/src/ids.rs;
 // the CEC vendor table only; PNP manufacturers are an EDID matter.
 //! Name tables: CEC (IEEE OUI) vendor ids. A missing entry means "not in the table", never a guess.

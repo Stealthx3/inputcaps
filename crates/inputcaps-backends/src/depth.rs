@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Device depth (phase 3): the HID report descriptor, LEDs, battery, the USB polling interval, the
 //! keyboard layout, quirk-pack facts and the SDL mapping. Everything is read from sysfs and files
 //! through [`SystemRoot`], only for the devices and field groups in scope; nothing is written and

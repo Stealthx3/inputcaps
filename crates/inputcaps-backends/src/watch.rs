@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Hotplug: a watch re-probes its scope when input devices appear or disappear, and delivers the
 //! new snapshot with what changed.
 //!

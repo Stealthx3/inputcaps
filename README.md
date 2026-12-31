@@ -95,6 +95,5 @@ scripts/lab.sh run 'bash scripts/gate.sh'
 
 ## License
 
-MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
-Files copied from AudioCaps (LGPL-2.1-or-later there) are relicensed MIT OR Apache-2.0 for InputCaps by
-AudioCaps' copyright holder; each names its source. See [NOTICE](NOTICE).
+LGPL-2.1-or-later, like AudioCaps and DisplayCaps. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Files
+copied from AudioCaps name their source and commit.

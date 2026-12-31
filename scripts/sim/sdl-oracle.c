@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // sdl-oracle — SDL 3's own answers for the phase 3 gate (lab guest only; InputCaps never links SDL).
 //   sdl-oracle [--db FILE] [GUID...]
 // Lists the joysticks SDL sees through evdev (HIDAPI off, so the GUIDs are the evdev ones InputCaps
