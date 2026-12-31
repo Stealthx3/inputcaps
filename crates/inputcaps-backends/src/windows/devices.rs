@@ -1673,7 +1673,9 @@ mod tests {
     fn no_battery_is_none_and_no_level_is_unknown() {
         assert!(pad_battery(&machine(), &slot_with("wired", None)).is_none());
         assert!(pad_battery(&machine(), &xinput(&[0])).is_none());
-        let unknown = |x| pad_battery(&machine(), x).unwrap().known().is_none();
+        fn unknown(x: &Answer<XInputFacts>) -> bool {
+            pad_battery(&machine(), x).unwrap().known().is_none()
+        }
         assert!(unknown(&slot_with("unknown", None)));
         assert!(unknown(&xinput(&[])));
         assert!(unknown(&Answer::Unavailable {
