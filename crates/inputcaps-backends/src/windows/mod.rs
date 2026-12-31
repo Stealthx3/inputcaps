@@ -17,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod devices;
+pub(crate) mod events;
 #[cfg(windows)]
 mod live;
 

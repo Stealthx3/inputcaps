@@ -219,7 +219,7 @@ over usbredir reach a Windows guest as real USB devices).
 - [x] **7.2** What each API reports as facts, each queryable, none primary: Raw Input, XInput, Windows.Gaming.Input, and whether GameInput's runtime is there (`inputcaps windows-facts`)
 - [x] **7.3** The tool runs by itself from Command Prompt and PowerShell; a checked zip (`scripts/package-windows.ps1`)
 - [x] **7.4** Devices in snapshots, grouped by physical unit, with their paths per API (part 1: Raw Input's devices by Plug and Play container; part 2: a path per Windows API)
-- [ ] **7.5** Hotplug watch on Windows, by callback or event handle
+- [x] **7.5** Hotplug watch on Windows, by callback or event handle (`WM_DEVICECHANGE` on a hidden window)
 - [ ] **7.6** Device depth: descriptors, driver, battery and link where Windows says so; GameInput's devices when an app brings the runtime
 - [ ] **7.7** Checks: Steam Input, the four-controller ceiling, double input, background input loss
 - [ ] **7.8** Simulated controllers in the Windows 11 dev guest; capture on Windows; consumer docs and examples

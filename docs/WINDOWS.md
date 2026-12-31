@@ -47,6 +47,12 @@ Command Prompt or PowerShell, in the folder it is in:
   fields it left unknown. Driver, mapping and remapper layers
   say `not_implemented`; nodes and seats are Linux's. In session 0 the device layer says
   `no_session`.
+- **`watch`** (`inputcaps watch`, `inc_watch_new`) re-probes when a device comes, goes or changes.
+  A hidden top-level window, never shown, hears Windows' `WM_DEVICECHANGE` broadcasts
+  (`DBT_DEVNODES_CHANGED`, arrival, removal), which need no registration; its class is registered
+  under the library's own module, so a second copy bundled in the same process (IceCaps) runs its
+  own. Dispatch mode's `inc_watch_fd` is an auto-reset event handle there. Broadcasts reach a
+  signed-in desktop's windows, so in session 0 a watch starts but hears nothing.
 - **Input paths**: one per Windows API that can reach a device. Every device has Raw Input; a pad or
   joystick also has Windows.Gaming.Input, and XInput when the unit has an XInput interface (`IG_`).
   XInput and Windows.Gaming.Input don't make devices of their own. XInput names no ids, so its slot
@@ -71,8 +77,6 @@ never loaded.
 ## What doesn't work yet
 
 - Findings on Windows (the W2 checks below) and `explain`.
-- `watch`: it says that hotplug isn't watched on this system. `inc_watch_new` returns an error the same
-  way. The wake-up for dispatch mode is ready: `inc_watch_fd` will give an event handle.
 - `capture`, and `import` of a Linux capture (its symbolic links and `:` file names don't fit Windows).
 - Remappers, LIRC and CEC layers. Windows has no LIRC and no CEC interface of its own.
 
@@ -84,7 +88,8 @@ never loaded.
 2. Devices in snapshots. A physical device is found by its container id (Plug and Play), which groups
    the interfaces of one unit; no source is made primary, and what each one sees becomes the device's
    paths. Done: Raw Input's devices (part 1) and the paths per API (part 2).
-3. Hotplug through `CM_Register_Notification`, which needs no window.
+3. ~~Hotplug~~ Done: `WM_DEVICECHANGE` on a hidden window, as DisplayCaps does (instead of
+   `CM_Register_Notification`, which would need an interface class per device kind).
 4. HID report descriptors, driver names, battery and link, as on Linux where Windows says so.
 5. GameInput's device list, only when an app has brought the runtime. Open: the redistributable's licence
    terms. Its Microsoft page says PC games must include it in their installer.
