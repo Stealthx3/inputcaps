@@ -4,7 +4,8 @@
 #   scripts/lab.sh run 'bash scripts/gate-enum.sh'
 # With every simulated device plugged in, compares a live probe with /proc/bus/input/devices,
 # libinput list-devices, udev's joysticks and evtest (scripts/sim/compare_enum.py), then times a
-# hotplug: a DualSense plugged in while `inputcaps watch` runs must arrive within one second.
+# hotplug: a DualSense plugged in while `inputcaps watch` runs must arrive within one second. Last,
+# Bluetooth pads as BlueZ carries them over uhid (scripts/sim/check_bluez.py).
 set -euo pipefail
 . "$HOME/.cargo/env"
 cargo build -q -p inputcaps-cli
@@ -34,5 +35,19 @@ if [ -n "$ms" ] && [ "$ms" -le 1000 ]; then
 else
   echo "hotplug: FAIL ($line)"; fail=1
 fi
+# Bluetooth over uhid: pads made as BlueZ makes them, a remapper's and a USB one, before and after
+# a reconnect. The second time they come in another order, so the kernel numbers them differently.
+sleep 1
+for run in "before btle btclassic ipbt 8bitdo" "after xbox 8bitdo ipbt btclassic btle"; do
+  read -r label kinds <<<"$run"
+  # shellcheck disable=SC2086
+  sudo python3 scripts/sim/simdev.py $kinds --seconds 20 >/dev/null &
+  sleep 3
+  sg input -c "$bin probe --unbounded" > "$tmp/bluez-$label.json"
+  sudo pkill -f scripts/sim/simdev.py || true
+  wait || true
+  sleep 1
+done
+python3 scripts/sim/check_bluez.py "$tmp/bluez-before.json" "$tmp/bluez-after.json" || fail=1
 [ $fail -eq 0 ] && echo "gate-enum: PASS" || echo "gate-enum: FAIL"
 exit $fail

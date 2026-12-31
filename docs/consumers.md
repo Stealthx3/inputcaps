@@ -57,7 +57,7 @@ Each field is `"all"` or a list: `device_classes`, `devices` (ids), `layers`, `f
 | `rule_dirs`, `quirk_dirs` | none | The app's own rule and quirk packs. |
 | `cec` | false | Opt-in: CEC queries (query messages only). |
 | `drift_sample_ms` | none | Opt-in: stick drift. 0 checks the rest position only; more also samples pads' axes (never keyboards or mice). |
-| `redact` / `redaction` | on | Serials and Bluetooth addresses hashed, names masked. |
+| `redact` / `redaction` | on | Serials and Bluetooth addresses hashed. Device names stay plain. |
 
 Then `inc_snapshot_json`, `inc_snapshot_device_count` / `_device_id` / `_device_json` and
 `inc_snapshot_findings_json` read the result.

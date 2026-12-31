@@ -285,16 +285,24 @@ fn kind_rank(k: &str) -> u8 {
 /// prints it) in upper case, the form AudioCaps hashes, so one headset's audio endpoint and its media
 /// buttons get the same hash and the bundle can join them. Anything else is kept as it is.
 pub(crate) fn address_form(uniq: String) -> String {
-    let b = uniq.as_bytes();
-    let mac = b.len() == 17
+    if is_address(&uniq) {
+        uniq.to_ascii_uppercase()
+    } else {
+        uniq
+    }
+}
+
+/// Whether `s` is a hardware address in the colon form the kernel writes in `uniq` and `phys`.
+pub(crate) fn is_address(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 17
         && b.iter().enumerate().all(|(i, c)| {
             if i % 3 == 2 {
                 *c == b':'
             } else {
                 c.is_ascii_hexdigit()
             }
-        });
-    if mac { uniq.to_ascii_uppercase() } else { uniq }
+        })
 }
 
 #[cfg(test)]
