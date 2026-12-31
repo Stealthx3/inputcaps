@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "inputcaps-backends"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "cec_linux",
  "expect-test",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "inputcaps-cli"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "expect-test",
  "flate2",
@@ -216,13 +216,12 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "sha2",
  "tar",
 ]
 
 [[package]]
 name = "inputcaps-ffi"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "inputcaps-backends",
  "inputcaps-model",
@@ -233,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "inputcaps-model"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "expect-test",
  "schemars",
@@ -244,14 +243,14 @@ dependencies = [
 
 [[package]]
 name = "inputcaps-parse"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "inputcaps-model",
 ]
 
 [[package]]
 name = "inputcaps-rules"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "inputcaps-model",
  "serde",
