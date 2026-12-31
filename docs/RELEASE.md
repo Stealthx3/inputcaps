@@ -35,7 +35,7 @@ Where each piece can be proved:
 | Task | What it needs | Runner | Windows guest | Owner's hardware |
 | --- | --- | --- | --- | --- |
 | **7.6 Driver** (done) | The driver service and version per unit (Configuration Manager, read only) | Proves it for Hyper-V's keyboard and mouse | QEMU's USB tablet and keyboard | A pad on `xusb22`, `HidUsb`, a vendor driver |
-| **7.6 HID descriptor summary** (done) | `HidP_GetCaps` on the preparsed data Raw Input holds for a HID collection: no device opened, nothing read or written | Hyper-V's mouse collection | QEMU's USB tablet | Pads (usages, buttons, axes) |
+| **7.6 HID descriptor summary** (done, not seen live) | `HidP_GetCaps` on the preparsed data Raw Input holds for a HID collection: no device opened, nothing read or written | **Can't show it:** its mouse and keyboard are listed as mouse and keyboard, which have no preparsed data (seen in the live probe of 31 Dec). Unit tests on made-up facts only | Only with a simulated pad: QEMU's USB tablet is a mouse to Windows too | Pads (usages, reports) |
 | **7.6 Battery** | XInput's battery (in the facts already) into the device; Bluetooth LE battery service | — | — | Wireless Xbox pad; a Bluetooth pad |
 | **7.6 Link** | USB speed and polling interval: Windows exposes neither without talking to the hub, so these say `not_exposed` | Unit test | — | — |
 | **7.6 GameInput's devices** | Loading GameInput only when the app has brought it (decided). The owner decided on 31 Dec to load it knowing that Microsoft's terms are unclear for a library (below). Built last in 7.6 | — | With an app that brings it | A pad seen through GameInput |
