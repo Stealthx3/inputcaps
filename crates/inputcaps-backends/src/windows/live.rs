@@ -574,13 +574,17 @@ mod pnp {
         let wi = wide(&instance);
         let mut dev = 0u32;
         // SAFETY: `wi` is a NUL-terminated instance id; writes one devnode handle.
-        let r = unsafe { CM_Locate_DevNodeW(&mut dev, PCWSTR(wi.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) };
+        let r =
+            unsafe { CM_Locate_DevNodeW(&mut dev, PCWSTR(wi.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) };
         if r != CR_SUCCESS {
             return failed("CM_Locate_DevNodeW", format!("CONFIGRET {:#x}", r.0));
         }
         let (own, mut error) = match container(dev) {
             Ok(c) => (Some(c), None),
-            Err(e) => (None, Some(format!("CM_Get_DevNode_PropertyW(ContainerId): {e}"))),
+            Err(e) => (
+                None,
+                Some(format!("CM_Get_DevNode_PropertyW(ContainerId): {e}")),
+            ),
         };
         let null = own.as_deref().is_none_or(|c| c == NULL_CONTAINER);
         let mut top = dev;

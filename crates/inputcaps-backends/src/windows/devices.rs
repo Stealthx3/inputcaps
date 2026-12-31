@@ -210,16 +210,18 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
         };
         let field = |f| scope.fields.includes(&f);
         let layer = |l| scope.layers.includes(&l);
-        let pnp_unknown = |none: &str| match &pnp_error {
-            Some(e) => Value::unknown(UnknownReason::ReadError, Some(e.clone())),
-            None => Value::unknown(UnknownReason::NotExposed, Some(none.to_string())),
-        };
+        fn pnp_unknown<T>(error: &Option<String>, none: &str) -> Value<T> {
+            match error {
+                Some(e) => Value::unknown(UnknownReason::ReadError, Some(e.clone())),
+                None => Value::unknown(UnknownReason::NotExposed, Some(none.to_string())),
+            }
+        }
         let identity = DeviceIdentity {
             // Linux's bus numbers, so a bundle compares them across systems (BUS_USB, BUS_BLUETOOTH).
             bustype: match transport_v {
                 Some(Transport::Usb) => Value::measured(3, enum_prov()),
                 Some(Transport::Bluetooth) => Value::measured(5, enum_prov()),
-                _ => pnp_unknown("no Linux bus number for this enumerator"),
+                _ => pnp_unknown(&pnp_error, "no Linux bus number for this enumerator"),
             },
             vendor: idv(vendor, "vendor id"),
             product: idv(product, "product id"),
@@ -237,7 +239,7 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
                     UnknownReason::NotRequested,
                     Some("the identity field group isn't in scope".to_string()),
                 ),
-                None => pnp_unknown("the device reports no name on its bus"),
+                None => pnp_unknown(&pnp_error, "the device reports no name on its bus"),
             },
             // The serial or address, as Linux's `uniq`: sensitive, for the app to censor.
             uniq: pnp.and_then(|p| match (&p.bluetooth_address, &p.serial) {
@@ -298,7 +300,7 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
             identity,
             transport: match transport_v {
                 Some(t) => Value::measured(t, enum_prov()),
-                None => pnp_unknown("Plug and Play names no enumerator"),
+                None => pnp_unknown(&pnp_error, "Plug and Play names no enumerator"),
             },
             nodes: vec![],
             driver: None,
@@ -331,7 +333,10 @@ mod tests {
 
     /// The id's location part for a container: its hash.
     fn win(container: &str) -> String {
-        format!("win-{}", stable_hash(container).trim_start_matches("sha256:"))
+        format!(
+            "win-{}",
+            stable_hash(container).trim_start_matches("sha256:")
+        )
     }
 
     fn place(container: &str, enumerator: &str, name: Option<&str>) -> Option<PnpPlace> {
@@ -437,7 +442,7 @@ mod tests {
             usb.correlation,
             vec![CorrelationKey {
                 id: CorrelationId::PnpContainer {
-                    id: Sensitive::new(SensitiveKind::Serial, KBD_CONTAINER.into())
+                    id: Sensitive::new(SensitiveKind::Serial, KBD_CONTAINER)
                 },
                 confidence: Confidence::Measured
             }]
@@ -554,7 +559,13 @@ mod tests {
     fn a_receiver_with_a_keyboard_and_a_mouse_names_both() {
         // One container, no reliable sign to split: one device that lists both classes.
         let rx = "0b0b0b0b-1c1c-4d4d-8e8e-9f9f9f9f9f9f";
-        let mut kbd = hid(0x01, 0x06, "046d", "c52b", place(rx, "USB", Some("USB Receiver")));
+        let mut kbd = hid(
+            0x01,
+            0x06,
+            "046d",
+            "c52b",
+            place(rx, "USB", Some("USB Receiver")),
+        );
         kbd.kind = RawKind::Keyboard;
         let mut mouse = hid(0x01, 0x02, "046d", "c52b", place(rx, "USB", None));
         mouse.kind = RawKind::Mouse;
@@ -578,7 +589,13 @@ mod tests {
         pad.xinput_interface = true;
         let devs = devices(&[pad], &ProbeScope::everything(), 9);
         let d = &devs[0];
-        assert!(matches!(d.origin, Origin::Virtual { via: VirtualVia::Software, .. }));
+        assert!(matches!(
+            d.origin,
+            Origin::Virtual {
+                via: VirtualVia::Software,
+                ..
+            }
+        ));
         assert_eq!(d.transport.known(), Some(&Transport::Virtual));
         assert!(d.identity.bustype.known().is_none());
     }
@@ -590,19 +607,47 @@ mod tests {
             error: Some("CM_Locate_DevNodeW: CONFIGRET 0xd".into()),
             ..PnpPlace::default()
         });
-        let mut half = hid(0x01, 0x05, "045e", "028e", place(PAD_CONTAINER, "USB", None));
+        let mut half = hid(
+            0x01,
+            0x05,
+            "045e",
+            "028e",
+            place(PAD_CONTAINER, "USB", None),
+        );
         half.vendor_id = None;
         half.product_id = None;
         half.error = Some("GetRawInputDeviceInfo: Access is denied. (0x80070005)".into());
         let devs = devices(&[lost, half], &ProbeScope::everything(), 9);
-        let state = |d: &Device, l| d.layers.iter().find(|x| x.layer == l).unwrap().availability.clone();
+        let state = |d: &Device, l| {
+            d.layers
+                .iter()
+                .find(|x| x.layer == l)
+                .unwrap()
+                .availability
+                .clone()
+        };
         for d in &devs {
-            assert_eq!(state(d, LayerKind::Device), Availability::Partial, "{}", d.id.0);
+            assert_eq!(
+                state(d, LayerKind::Device),
+                Availability::Partial,
+                "{}",
+                d.id.0
+            );
         }
-        let lost = devs.iter().find(|d| d.id.0.starts_with("input:win-if-")).unwrap();
-        assert!(matches!(&lost.transport, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0xd")));
-        let half = devs.iter().find(|d| d.id.0.contains(&win(PAD_CONTAINER))).unwrap();
-        assert!(matches!(&half.identity.vendor, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0x80070005")));
+        let lost = devs
+            .iter()
+            .find(|d| d.id.0.starts_with("input:win-if-"))
+            .unwrap();
+        assert!(
+            matches!(&lost.transport, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0xd"))
+        );
+        let half = devs
+            .iter()
+            .find(|d| d.id.0.contains(&win(PAD_CONTAINER)))
+            .unwrap();
+        assert!(
+            matches!(&half.identity.vendor, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0x80070005"))
+        );
     }
 
     #[test]
@@ -615,12 +660,25 @@ mod tests {
         let mut bt = hid(0x01, 0x05, "054c", "0ce6", Some(p));
         bt.bluetooth = true;
         let devs = devices(&[usb, bt], &ProbeScope::everything(), 9);
-        let kbd = devs.iter().find(|d| d.id.0.contains(&win(KBD_CONTAINER))).unwrap();
+        let kbd = devs
+            .iter()
+            .find(|d| d.id.0.contains(&win(KBD_CONTAINER)))
+            .unwrap();
         let uniq = kbd.identity.uniq.as_ref().unwrap();
         assert_eq!(uniq.kind, SensitiveKind::Serial);
-        let pad = devs.iter().find(|d| d.id.0.contains(&win(PAD_CONTAINER))).unwrap();
-        assert_eq!(pad.identity.uniq.as_ref().unwrap().kind, SensitiveKind::BluetoothAddress);
-        assert!(pad.correlation.iter().any(|k| matches!(k.id, CorrelationId::Bluetooth { .. })));
+        let pad = devs
+            .iter()
+            .find(|d| d.id.0.contains(&win(PAD_CONTAINER)))
+            .unwrap();
+        assert_eq!(
+            pad.identity.uniq.as_ref().unwrap().kind,
+            SensitiveKind::BluetoothAddress
+        );
+        assert!(
+            pad.correlation
+                .iter()
+                .any(|k| matches!(k.id, CorrelationId::Bluetooth { .. }))
+        );
         assert_eq!(pad.transport.known(), Some(&Transport::Bluetooth));
     }
 

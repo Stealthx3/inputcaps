@@ -254,8 +254,14 @@ fn cmd_windows_facts(args: &[String]) -> Result<(), String> {
             if let Some(p) = d.pnp.as_mut() {
                 // The container id stands for the unit like a serial (it is usually derived
                 // from one), so it is hashed too.
-                p.container_id = p.container_id.as_deref().map(inputcaps_model::redact::stable_hash);
-                p.serial = p.serial.as_deref().map(inputcaps_model::redact::stable_hash);
+                p.container_id = p
+                    .container_id
+                    .as_deref()
+                    .map(inputcaps_model::redact::stable_hash);
+                p.serial = p
+                    .serial
+                    .as_deref()
+                    .map(inputcaps_model::redact::stable_hash);
                 p.bluetooth_address = p
                     .bluetooth_address
                     .as_deref()
