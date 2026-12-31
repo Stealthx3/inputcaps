@@ -73,6 +73,8 @@ jobs:
       # devices only there, so this is the live check of devices in snapshots.
       - name: Live probe (signed-in desktop)
         run: |
+          # Session 0 (a service) has no desktop: Raw Input lists nothing there, so nothing to check.
+          if ((Get-Process -Id $PID).SessionId -eq 0) { 'skipped: no signed-in desktop (session 0)'; exit 0 }
           target\release\inputcaps.exe windows-facts --source raw_input
           $snap = target\release\inputcaps.exe probe | ConvertFrom-Json
           $snap.devices | ForEach-Object { "{0}  {1}  {2}  {3}  paths: {4}" -f $_.id, $_.class.value, ($_.transport.value | ConvertTo-Json -Compress), $_.identity.name.value, ((@($_.paths) | ForEach-Object { "$($_.app_api)=$($_.reaches_app.state)" }) -join ' ') }

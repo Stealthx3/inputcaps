@@ -594,6 +594,7 @@ pub(crate) fn devices(
                 confidence: class_conf,
                 provenance: class_prov,
             },
+            other_classes: vec![],
             origin: origin(g, d, at),
             identity,
             transport: transport_v,
