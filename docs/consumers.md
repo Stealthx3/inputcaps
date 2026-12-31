@@ -57,7 +57,7 @@ Each field is `"all"` or a list: `device_classes`, `devices` (ids), `layers`, `f
 | `rule_dirs`, `quirk_dirs` | none | The app's own rule and quirk packs. |
 | `cec` | false | Opt-in: CEC queries (query messages only). |
 | `drift_sample_ms` | none | Opt-in: stick drift. 0 checks the rest position only; more also samples pads' axes (never keyboards or mice). |
-| `redact` / `redaction` | on | Serials and Bluetooth addresses hashed, names masked. |
+| `redact` / `redaction` | on | Serials and Bluetooth addresses hashed. Device names stay plain. |
 
 Then `inc_snapshot_json`, `inc_snapshot_device_count` / `_device_id` / `_device_json` and
 `inc_snapshot_findings_json` read the result.
@@ -137,6 +137,11 @@ Templates are in `packaging/` (results in `packaging/README.md`).
 A missing required permission raises `SANDBOX_PERMISSION_MISSING` (severity error), the code
 AudioCaps and DisplayCaps use too; its hint names the permissions and their fix lines. Optional ones
 appear in `environment.sandbox.missing` only.
+
+In a strict snap with only `joystick`, sysfs refuses a device's addresses, so a Bluetooth device that
+BlueZ carries over uhid (every Bluetooth LE one) is reported as virtual, with an id that changes on
+every reconnect. With `raw-input`, `hardware-observe` and `system-observe` connected too it is
+reported as the physical Bluetooth device it is. Don't hide virtual pads in such a snap.
 
 ## SDL3 notes for IceBreaker and IceFin Player
 

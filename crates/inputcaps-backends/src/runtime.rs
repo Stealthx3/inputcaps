@@ -91,7 +91,7 @@ pub struct ProbeOptions {
     /// Extra SDL mapping lines or files from the application (checked before any other source).
     pub mappings: Vec<String>,
     /// Redaction of sensitive values; `None` is the default policy (serials and Bluetooth
-    /// addresses hashed, personal names masked).
+    /// addresses hashed). Device names are reported plain; censoring them is the app's choice.
     pub redaction: Option<inputcaps_model::RedactionPolicy>,
 }
 

@@ -11,7 +11,7 @@ use inputcaps_model::{
 use inputcaps_parse::evdev::{self as ev, Bitmap};
 
 use crate::depth;
-use crate::enumerate::{Enumeration, Group, InputDev};
+use crate::enumerate::{Enumeration, Group, InputDev, is_address};
 use crate::evdev::{EvdevDump, NodeDump};
 use crate::root::SystemRoot;
 
@@ -147,6 +147,28 @@ fn sanitize(s: &str) -> String {
 }
 
 /// The stable id: where the device is, plus its ids; never a serial or an address in the clear.
+/// Whether this is a Bluetooth device that BlueZ carries over uhid: Bluetooth LE always, classic
+/// Bluetooth by default in recent versions (5.74 has it on, 5.72 off). It then sits under
+/// `/sys/devices/virtual/misc/uhid/` like a program's virtual device.
+fn bluez_uhid(g: &Group, d: &InputDev) -> bool {
+    bluez_pattern(&g.key, d.ids[0], d.uniq.as_deref(), d.phys.as_deref())
+}
+
+/// How BlueZ creates such a device: bus type 5, the device's address in `uniq` and the adapter's in
+/// `phys`. All of it is asked for, because a remapper's uhid pad can match a part: InputPlumber's
+/// Bluetooth DualSense has bus type 5 and a made-up address in `uniq`, but an empty `phys`. The
+/// kernel doesn't say who created a uhid device, so what follows from this is inferred.
+fn bluez_pattern(key: &str, bus: Option<u16>, uniq: Option<&str>, phys: Option<&str>) -> bool {
+    let (Some(uniq), Some(phys)) = (uniq, phys) else {
+        return false;
+    };
+    key.starts_with("/sys/devices/virtual/misc/uhid/")
+        && bus == Some(5)
+        && is_address(uniq)
+        && is_address(phys)
+        && !uniq.eq_ignore_ascii_case(phys)
+}
+
 fn device_id(g: &Group, d: &InputDev) -> String {
     let ids = format!(
         "{:04x}:{:04x}",
@@ -159,6 +181,10 @@ fn device_id(g: &Group, d: &InputDev) -> String {
         .find(|c| c.len() > 2 && c.starts_with("rc") && c[2..].chars().all(|x| x.is_ascii_digit()));
     let loc = if let Some(rc) = rc {
         format!("rc-{rc}")
+    } else if bluez_uhid(g, d) {
+        // The same id a pad gets through the kernel's HIDP, stable across reconnects.
+        let h = inputcaps_model::redact::stable_hash(d.uniq.as_deref().unwrap_or(&g.key));
+        format!("bluetooth-{}", &h["sha256:".len()..])
     } else if g.key.starts_with("/sys/devices/virtual/") {
         format!("virtual-{}", g.inputs[0].name_in_class)
     } else if g.key.contains("/bluetooth/") || d.ids[0] == Some(5) {
@@ -183,7 +209,9 @@ fn last(p: &str) -> &str {
 }
 
 fn transport(g: &Group, d: &InputDev) -> Transport {
-    if g.key.starts_with("/sys/devices/virtual/") && g.rc_protocols.is_none() {
+    if bluez_uhid(g, d) {
+        Transport::Bluetooth
+    } else if g.key.starts_with("/sys/devices/virtual/") && g.rc_protocols.is_none() {
         Transport::Virtual
     } else if let Some(p) = &g.rc_protocols {
         if p.contains("cec") {
@@ -203,7 +231,10 @@ fn transport(g: &Group, d: &InputDev) -> Transport {
 }
 
 fn origin(g: &Group, d: &InputDev, at: u64) -> Origin {
-    if g.key.starts_with("/sys/devices/virtual/misc/uhid/") {
+    if bluez_uhid(g, d) {
+        // A real device that BlueZ carries over uhid (transport says why, as inferred).
+        Origin::Physical
+    } else if g.key.starts_with("/sys/devices/virtual/misc/uhid/") {
         Origin::Virtual {
             via: VirtualVia::Uhid,
             creator: None,
@@ -456,10 +487,24 @@ pub(crate) fn devices(
             vec![]
         };
         let specific = depth::specific_driver(&quirks).map(str::to_string);
-        let transport_v = Value::measured(
-            transport(g, d),
-            file(LayerKind::Transport, g.key.clone(), at),
-        );
+        let transport_v = if bluez_uhid(g, d) {
+            Value::inferred(
+                transport(g, d),
+                prov(
+                    LayerKind::Transport,
+                    Source::derived(
+                        "uhid device with bus type 5, the device's address in uniq and the \
+                         adapter's in phys: how BlueZ creates a Bluetooth input device",
+                    ),
+                    at,
+                ),
+            )
+        } else {
+            Value::measured(
+                transport(g, d),
+                file(LayerKind::Transport, g.key.clone(), at),
+            )
+        };
         let nodes = if layer(LayerKind::Nodes) && field(FieldGroup::Nodes) {
             g.inputs
                 .iter()
@@ -640,4 +685,51 @@ pub(crate) fn devices(
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bluez_pattern;
+
+    const UHID: &str = "/sys/devices/virtual/misc/uhid/0005:054C:0CE6.0007";
+    const PAD: Option<&str> = Some("00:00:5E:00:53:21");
+    const ADAPTER: Option<&str> = Some("00:00:5e:00:53:01");
+
+    #[test]
+    fn bluez_devices_match_the_whole_pattern() {
+        assert!(bluez_pattern(UHID, Some(5), PAD, ADAPTER));
+    }
+
+    #[test]
+    fn other_uhid_devices_stay_virtual() {
+        // InputPlumber's Bluetooth DualSense: a made-up address in uniq, an empty phys.
+        assert!(!bluez_pattern(
+            UHID,
+            Some(5),
+            Some("00:00:5E:00:53:31"),
+            None
+        ));
+        // The same address twice, a phys that is no address, a pad that claims USB, a serial.
+        assert!(!bluez_pattern(
+            UHID,
+            Some(5),
+            PAD,
+            Some("00:00:5e:00:53:21")
+        ));
+        assert!(!bluez_pattern(
+            UHID,
+            Some(5),
+            PAD,
+            Some("usb-0000:00:14.0-1/input0")
+        ));
+        assert!(!bluez_pattern(UHID, Some(3), PAD, ADAPTER));
+        assert!(!bluez_pattern(UHID, Some(5), Some("ABC123"), ADAPTER));
+        // Only uhid devices: a uinput one is always a program's.
+        assert!(!bluez_pattern(
+            "/sys/devices/virtual/input/input9",
+            Some(5),
+            PAD,
+            ADAPTER
+        ));
+    }
 }
