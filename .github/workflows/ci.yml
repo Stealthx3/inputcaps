@@ -81,6 +81,16 @@ jobs:
             'skipped: no signed-in desktop (session 0)'; exit 0
           }
           target\release\inputcaps.exe windows-facts --source raw_input
+          # GameInput: which copies there are, found without loading one.
+          'GameInput on its own:'
+          target\release\inputcaps.exe windows-facts --source gameinput
+          # A stand-in beside the executable: any library with a version, never loaded.
+          Copy-Item "$env:SystemRoot\System32\version.dll" target\release\GameInputRedist.dll
+          $gi = (target\release\inputcaps.exe windows-facts --source gameinput | ConvertFrom-Json).gameinput
+          Remove-Item target\release\GameInputRedist.dll
+          $app = @($gi.facts.runtimes | Where-Object place -eq 'app')
+          "GameInput beside the app: $($app | ConvertTo-Json -Compress)"
+          if ($app.Count -ne 1 -or $app[0].loaded -or -not $app[0].version) { 'a copy beside the app was not reported as present, not loaded, with a version'; exit 1 }
           $snap = target\release\inputcaps.exe probe | ConvertFrom-Json
           $snap.devices | ForEach-Object { "{0}  {1}  {2}  {3}  paths: {4}  driver: {5}  hid: {6}" -f $_.id, $_.class.value, ($_.transport.value | ConvertTo-Json -Compress), $_.identity.name.value, ((@($_.paths) | ForEach-Object { "$($_.app_api)=$($_.reaches_app.state)" }) -join ' '), ($_.driver.value | ConvertTo-Json -Compress), $(if ($_.hid.state -eq 'known') { $_.hid.value.applications -join ',' } else { $_.hid.reason }) }
           "findings: " + (@($snap.findings | ForEach-Object { $_.code }) -join ', ')

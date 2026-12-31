@@ -26,6 +26,9 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   and XInput (Xbox-style units), each saying whether it reaches the app and, where it can, which slot
   or controller. Windows.Gaming.Input is watched only until its own deadline (the new backend
   `GamingInput`, the C option `gaming_input_ms`); a pad not listed by then says `timeout`.
+- `windows-facts --source gameinput` lists each copy of GameInput's runtime it finds (`runtimes`: in the
+  system directory, beside the app's executable, or loaded in the process) with the file's version. None
+  is loaded for it.
 - The four-controller ceiling (PLAN 7.7): the finding `XINPUT_SLOTS_EXCEEDED` (warning) when more than
   four Xbox-style pads are connected.
 - Double input on Windows (PLAN 7.7): the finding `SEVERAL_INPUT_APIS` (info) on a pad that reaches an

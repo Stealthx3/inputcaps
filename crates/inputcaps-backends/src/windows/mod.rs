@@ -477,8 +477,9 @@ pub struct GamingController {
     pub force_feedback_motors: Option<u32>,
 }
 
-/// GameInput's runtime. InputCaps doesn't load or use it: an app that wants GameInput has to ship or
-/// install Microsoft's redistributable, and InputCaps must run without one.
+/// GameInput's runtime: which copies are there, read from the files. Nothing is loaded for this: an
+/// app that wants GameInput has to ship or install Microsoft's redistributable, and InputCaps must
+/// run without one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameInputFacts {
     /// `GameInput.dll` is in the system directory: the runtime that comes with Windows.
@@ -486,6 +487,68 @@ pub struct GameInputFacts {
     /// `GameInputRedist.dll` is in the system directory. The redistributable can also be installed
     /// elsewhere, so `false` doesn't prove that it is missing.
     pub redistributable_in_system_directory: bool,
+    /// Every copy found: in the system directory, beside the app's executable, or loaded in this
+    /// process. Copies elsewhere aren't searched for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runtimes: Vec<GameInputRuntime>,
+}
+
+/// GameInput's runtime libraries: the one that comes with Windows, and the redistributable's.
+pub const GAMEINPUT_FILES: [&str; 2] = ["GameInput.dll", "GameInputRedist.dll"];
+
+/// One copy of GameInput's runtime. Its folder isn't given, as an app's path can hold a user name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameInputRuntime {
+    /// One of [`GAMEINPUT_FILES`].
+    pub file: String,
+    /// Where it is.
+    pub place: RuntimePlace,
+    /// Whether this process had it loaded when it was asked. InputCaps didn't load it.
+    pub loaded: bool,
+    /// The file's version (`a.b.c.d`), from its version resource.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Why there is no version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_error: Option<String>,
+}
+
+/// Where a copy of GameInput's runtime is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuntimePlace {
+    /// In the folder of the running executable.
+    App,
+    /// In the system directory.
+    System,
+    /// Somewhere else; known only because this process has it loaded.
+    Elsewhere,
+}
+
+/// The place of a file in `folder`. Windows' paths don't tell upper from lower case.
+pub fn runtime_place(folder: &str, app: Option<&str>, system: &str) -> RuntimePlace {
+    let same = |other: &str| {
+        folder.trim_end_matches('\\').to_lowercase() == other.trim_end_matches('\\').to_lowercase()
+    };
+    // The system directory first: an executable there didn't bring what else is in it.
+    if same(system) {
+        RuntimePlace::System
+    } else if app.is_some_and(same) {
+        RuntimePlace::App
+    } else {
+        RuntimePlace::Elsewhere
+    }
+}
+
+/// A file version from the two halves of a version resource.
+pub fn file_version(high: u32, low: u32) -> String {
+    format!(
+        "{}.{}.{}.{}",
+        high >> 16,
+        high & 0xffff,
+        low >> 16,
+        low & 0xffff
+    )
 }
 
 /// Where the same model turns up in the sources that were read.
@@ -674,10 +737,11 @@ pub fn read_live(sources: &[Source]) -> Result<WindowsFacts, String> {
     #[cfg(windows)]
     {
         let ask = |s| sources.contains(&s);
+        // First: another API may load GameInput's runtime into the process while it is asked.
+        let gameinput = ask(Source::GameInput).then(live::gameinput);
         let raw_input = ask(Source::RawInput).then(live::raw_input);
         let xinput = ask(Source::XInput).then(live::xinput);
         let gaming_input = ask(Source::GamingInput).then(|| live::gaming_input(None));
-        let gameinput = ask(Source::GameInput).then(live::gameinput);
         Ok(WindowsFacts {
             format: FACTS_FORMAT.into(),
             system: system(),
@@ -872,6 +936,41 @@ mod tests {
         assert_eq!(serde_json::from_value::<WindowsFacts>(v).unwrap(), f);
     }
 
+    #[test]
+    fn gameinput_places_and_versions() {
+        let system = r"C:\Windows\system32";
+        let app = Some(r"C:\Games\Example");
+        assert_eq!(
+            runtime_place(r"C:\WINDOWS\System32\", app, system),
+            RuntimePlace::System
+        );
+        assert_eq!(
+            runtime_place(r"c:\games\example", app, system),
+            RuntimePlace::App
+        );
+        // A folder below the app's isn't the app's own, and one that only starts alike isn't either.
+        for other in [r"C:\Games\Example\bin", r"C:\Games\Example2"] {
+            assert_eq!(runtime_place(other, app, system), RuntimePlace::Elsewhere);
+        }
+        assert_eq!(
+            runtime_place(r"C:\Games\Example", None, system),
+            RuntimePlace::Elsewhere
+        );
+        // An executable in the system directory brings nothing.
+        assert_eq!(
+            runtime_place(system, Some(system), system),
+            RuntimePlace::System
+        );
+        assert_eq!(file_version(0x0003_0005, 0x011b_0001), "3.5.283.1");
+    }
+
+    #[test]
+    fn older_gameinput_facts_still_read() {
+        let old = r#"{"inbox_runtime":true,"redistributable_in_system_directory":false}"#;
+        let f: GameInputFacts = serde_json::from_str(old).unwrap();
+        assert!(f.inbox_runtime && f.runtimes.is_empty());
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn elsewhere_nothing_is_read() {
@@ -889,6 +988,22 @@ mod tests {
         if let Some(x) = all.xinput.as_ref().and_then(Answer::facts) {
             assert_eq!(x.slots.len(), 4);
         }
+        // The list of copies and the two older fields agree, and a copy without a version says why.
+        let before = all.gameinput.as_ref().and_then(Answer::facts).unwrap();
+        for r in &before.runtimes {
+            assert!(r.version.is_some() != r.version_error.is_some(), "{r:?}");
+        }
+        let system = |file: &str| {
+            before
+                .runtimes
+                .iter()
+                .any(|r| r.file == file && r.place == RuntimePlace::System)
+        };
+        assert_eq!(system(GAMEINPUT_FILES[0]), before.inbox_runtime);
+        assert_eq!(
+            system(GAMEINPUT_FILES[1]),
+            before.redistributable_in_system_directory
+        );
         let one = read_live(&[Source::XInput]).unwrap();
         assert!(one.xinput.is_some());
         assert!(one.raw_input.is_none() && one.gaming_input.is_none() && one.gameinput.is_none());

@@ -4,8 +4,9 @@
 
 #![allow(unsafe_code)]
 
-use std::ffi::c_void;
-use std::path::PathBuf;
+use std::ffi::{OsString, c_void};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -15,8 +16,12 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_DEVICE_NOT_CONNECTED, ERROR_SUCCESS, HANDLE, HMODULE,
 };
 use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+};
 use windows::Win32::System::LibraryLoader::{
-    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32,
+    LoadLibraryExW,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, OSVERSIONINFOW};
@@ -31,12 +36,13 @@ use windows::Win32::UI::Input::{
     RAWINPUTDEVICELIST, RID_DEVICE_INFO, RIDI_DEVICEINFO, RIDI_DEVICENAME, RIDI_PREPARSEDDATA,
     RIM_TYPEKEYBOARD, RIM_TYPEMOUSE,
 };
-use windows::core::{PCSTR, s, w};
+use windows::core::{HSTRING, PCSTR, PCWSTR, s, w};
 
 use super::{
-    Answer, GameInputFacts, GamingController, GamingInputFacts, HidCaps, KeyboardFacts, MouseFacts,
-    OsVersion, RawDevice, RawInputFacts, RawKind, SystemFacts, XInputController, XInputFacts,
-    XInputSlot, hex4, raw_list_hidden, usage_name, xinput_battery, xinput_subtype,
+    Answer, GAMEINPUT_FILES, GameInputFacts, GameInputRuntime, GamingController, GamingInputFacts,
+    HidCaps, KeyboardFacts, MouseFacts, OsVersion, RawDevice, RawInputFacts, RawKind, SystemFacts,
+    XInputController, XInputFacts, XInputSlot, file_version, hex4, raw_list_hidden, runtime_place,
+    usage_name, xinput_battery, xinput_subtype,
 };
 
 /// What a user32 raw-input call returns when it fails.
@@ -573,18 +579,99 @@ fn system_directory() -> Option<PathBuf> {
     None
 }
 
+/// Which copies of GameInput's runtime are there. Files and the process' module list only: nothing is
+/// loaded, and no GameInput service is started.
 pub(super) fn gameinput() -> Answer<GameInputFacts> {
-    let Some(dir) = system_directory() else {
+    let Some(system) = system_directory() else {
         return Answer::Unavailable {
             detail: format!("GetSystemDirectory: {}", last_error()),
         };
     };
+    let app = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(PathBuf::from));
+    let mut runtimes = vec![];
+    for file in GAMEINPUT_FILES {
+        let loaded = loaded_module(file);
+        let mut paths: Vec<PathBuf> = [Some(&system), app.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|dir| dir.join(file))
+            .filter(|p| p.exists())
+            .collect();
+        paths.extend(loaded.clone());
+        let mut seen = vec![];
+        for path in paths {
+            let key = path.to_string_lossy().to_lowercase();
+            if seen.contains(&key) {
+                continue;
+            }
+            seen.push(key.clone());
+            let (version, version_error) = match module_version(&path) {
+                Ok(v) => (Some(v), None),
+                Err(e) => (None, Some(e)),
+            };
+            runtimes.push(GameInputRuntime {
+                file: file.into(),
+                place: runtime_place(
+                    &path.parent().unwrap_or(&path).to_string_lossy(),
+                    app.as_ref().map(|a| a.to_string_lossy()).as_deref(),
+                    &system.to_string_lossy(),
+                ),
+                loaded: loaded
+                    .as_ref()
+                    .is_some_and(|l| l.to_string_lossy().to_lowercase() == key),
+                version,
+                version_error,
+            });
+        }
+    }
     Answer::Read {
         facts: GameInputFacts {
-            inbox_runtime: dir.join("GameInput.dll").exists(),
-            redistributable_in_system_directory: dir.join("GameInputRedist.dll").exists(),
+            inbox_runtime: system.join(GAMEINPUT_FILES[0]).exists(),
+            redistributable_in_system_directory: system.join(GAMEINPUT_FILES[1]).exists(),
+            runtimes,
         },
     }
+}
+
+/// The path of a library this process already has loaded. Its use count stays as it is.
+fn loaded_module(file: &str) -> Option<PathBuf> {
+    // SAFETY: a NUL-terminated name; the handle is only used for the next call.
+    let module = unsafe { GetModuleHandleW(&HSTRING::from(file)) }.ok()?;
+    // Long enough for any path Windows gives.
+    let mut buf = vec![0u16; 32_768];
+    // SAFETY: the call writes at most the buffer's length.
+    let n = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
+    (n > 0 && n < buf.len()).then(|| PathBuf::from(OsString::from_wide(&buf[..n])))
+}
+
+/// A file's version, read from its version resource; the file isn't loaded as a library.
+fn module_version(path: &Path) -> Result<String, String> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let name = PCWSTR(wide.as_ptr());
+    // SAFETY: `wide` is NUL-terminated and outlives both calls; no handle is asked for.
+    let size = unsafe { GetFileVersionInfoSizeW(name, None) };
+    if size == 0 {
+        return Err(format!("GetFileVersionInfoSize: {}", last_error()));
+    }
+    // 32-bit units, so that the structure inside is aligned.
+    let mut data = vec![0u32; (size as usize).div_ceil(4)];
+    // SAFETY: the same path, and a buffer of at least `size` bytes.
+    unsafe { GetFileVersionInfoW(name, None, size, data.as_mut_ptr().cast()) }
+        .map_err(|e| format!("GetFileVersionInfo: {}", described(&e)))?;
+    let mut info: *mut c_void = std::ptr::null_mut();
+    let mut len = 0u32;
+    // SAFETY: `data` is a version resource as the call above filled it.
+    let found =
+        unsafe { VerQueryValueW(data.as_ptr().cast(), w!("\\"), &mut info, &mut len) }.as_bool();
+    if !found || info.is_null() || (len as usize) < size_of::<VS_FIXEDFILEINFO>() {
+        return Err("the file's version resource has no fixed part".into());
+    }
+    // SAFETY: Windows gave a pointer into `data` to at least this many bytes; read without assuming
+    // alignment.
+    let v = unsafe { info.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
+    Ok(file_version(v.dwFileVersionMS, v.dwFileVersionLS))
 }
 
 /// Plug and Play (Configuration Manager): where a Raw Input interface sits, read-only.

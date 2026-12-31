@@ -20,7 +20,7 @@ Command Prompt or PowerShell, in the folder it is in:
 | `raw_input` | Every keyboard, mouse and HID collection: vendor, product and version, usage, buttons or keys, whether the interface is an XInput controller too (`IG_` in its name), whether it is Bluetooth, and where it sits in Plug and Play (container id, outermost enumerator, the name the device reports on its bus) | A device's own name; one device often has several entries |
 | `xinput` | The four slots: subtype, rumble motors, buttons, wireless, battery | Any name or id; a fifth controller |
 | `gaming_input` | Windows.Gaming.Input's `RawGameController` list: name, ids, axes, buttons, switches, wireless, motors | It starts empty and fills within a second or two, so it is watched for up to two seconds; an empty list means none appeared in that time |
-| `gameinput` | Whether the runtime that comes with Windows, and the redistributable, are in the system directory | Devices. The redistributable can also be installed elsewhere |
+| `gameinput` | Which copies of GameInput's runtime are in the system directory, beside the app's executable or loaded in the process, with the file's version. Nothing is loaded for it | Devices. A copy installed elsewhere is only seen when the process has loaded it |
 
 - **No primary source.** Each is asked on its own, and answers aren't merged. `sightings` counts where
   the same vendor and product id turns up. That is the same *model*, not proof of the same unit, and
