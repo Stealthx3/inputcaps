@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // InputCaps from .NET with P/Invoke (no binding package; bundle libinputcaps.so.1 with the app).
 // Output is identical to examples/c. On the live system (no argument) it also watches for
 // INC_EXAMPLE_WATCH_S seconds in thread mode: the callback runs on the library's event thread.

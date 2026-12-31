@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """compare_remotes.py — the phase 4 gate's comparison (PLAN 4.4), in the lab guest.
 
     compare_remotes.py ir SNAPSHOT.json        rc receivers against `ir-keytable -s rcN`

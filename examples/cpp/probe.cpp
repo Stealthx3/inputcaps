@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // InputCaps from C++: the C header with small RAII owners; output identical to examples/c.
 // Build: c++ -std=c++17 -Iinclude examples/cpp/probe.cpp -Ltarget/release -linputcaps -o probe-cpp
 // Run:   LD_LIBRARY_PATH=target/release ./probe-cpp [fixture-dir]

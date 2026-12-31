@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! LIRC option and remote configuration text parses without panicking.
 #![no_main]
 

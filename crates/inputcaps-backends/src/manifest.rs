@@ -1,5 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
-// Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
+// SPDX-License-Identifier: LGPL-2.1-or-later
 // Copied from AudioCaps main (commit 6f0fa63) crates/audiocaps-backends/src/manifest.rs;
 // capture format restarted at 1 for InputCaps.
 //! Capture manifest (`manifest.json`), shared by the capture tool and fixture replay.

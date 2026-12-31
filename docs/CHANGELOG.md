@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Licence
+
+- InputCaps is now LGPL-2.1-or-later, like AudioCaps and DisplayCaps (was MIT OR Apache-2.0).
+  `LICENSE` replaces `LICENSE-MIT` and `LICENSE-APACHE`; `deny.toml` takes the caps libraries'
+  shared licence list, with Apache-2.0-only crates allowed by named exception only.
+
 ### Added
 
 - `inc_version()`: the library's version at run time, without a context (refinement C-02).

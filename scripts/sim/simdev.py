@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """simdev.py — simulated input devices for the InputCaps lab guest. Runs inside the guest only.
 
 Every device is simulated (no physical hardware). Kinds:

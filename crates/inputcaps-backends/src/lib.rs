@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! InputCaps system access.
 //!
 //! - [`root::SystemRoot`]: every reader works on the live system or a captured fixture tree.

@@ -93,9 +93,10 @@ the app (`inc_context_add_mappings`), `SDL_GAMECONTROLLERCONFIG`, a system copy 
 pinned bundled snapshot of the community database (zlib licence, with its notice). It never fetches
 from the network.
 
-**Licence.** MIT OR Apache-2.0. The copied AudioCaps files (LGPL-2.1-or-later upstream) are
-relicensed by their sole copyright holder; each keeps a provenance header naming its source.
-The owner confirmed this on 18 Dec (sitting-queue row 42, route b).
+**Licence.** LGPL-2.1-or-later, like AudioCaps and DisplayCaps (owner, 30 Dec 2026). Until then
+InputCaps was MIT OR Apache-2.0, with the copied AudioCaps files relicensed by their sole copyright
+holder (18 Dec, sitting-queue row 42, route b). Each copied file keeps a provenance header naming
+its source and commit.
 
 ## 4. Lab
 
@@ -138,7 +139,7 @@ The quality bar at every gate: `cargo fmt --check`, `cargo clippy -- -D warnings
 Goal: a workspace that builds and tests in the lab, with AudioCaps' generic code copied and renamed.
 
 - [x] **1.1** Adopt the standards: repo layout, devkit 1.1.0 pin (`.icesuite.json`), progress page, VM lab, usage plan, journal, PII config; vendor the standards under `docs/standards/`
-- [x] **1.2** Cargo workspace with six crates, pinned toolchain, rustfmt and clippy, SPDX headers (`MIT OR Apache-2.0`), `deny.toml`
+- [x] **1.2** Cargo workspace with six crates, pinned toolchain, rustfmt and clippy, SPDX headers (`MIT OR Apache-2.0` then; `LGPL-2.1-or-later` since 30 Dec), `deny.toml`
 - [x] **1.3** Copy AudioCaps' generic code (core types, `SystemRoot`, capture, redaction, runtime, sandbox and environment, rule engine, CEC parsing, C ABI pattern) with provenance headers, renamed for InputCaps, with its tests (the quirk loader comes with 3.6)
 - [x] **1.4** Data model: devices, nodes, input paths, layers, shadows, findings; JSON schema v1
 - [x] **1.5** Capture tool `inputcaps capture`: passive, read-only; Bluetooth addresses, serials, uniq strings and names redacted (path names too)
@@ -254,7 +255,6 @@ desktop guests.
 ## 9. What needs the owner
 
 - Creating `Stealthx3/inputcaps` on GitHub (recommendation: public, created empty, when convenient).
-- Confirming the copied AudioCaps code is relicensed under MIT OR Apache-2.0 here.
 - The gate pacing in section 7.
 - Each phase gate; the 1.0 tag and release.
 

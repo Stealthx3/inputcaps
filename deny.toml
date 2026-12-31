@@ -1,8 +1,9 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
-# cargo-deny configuration: licence gate for a MIT OR Apache-2.0 library.
-# Permissive licences are allowed. Copyleft licences (GPL, LGPL, MPL) and unknown or unlisted
-# licences fail the check so the owner can review them: an MIT/Apache library must not pull copyleft
-# code into the apps that bundle it.
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# cargo-deny configuration: licence gate for an LGPL-2.1-or-later library.
+# The caps libraries' shared list (owner, 30 Dec 2026, "named exceptions only"): permissive licences
+# compatible with LGPL-2.1-or-later, plus LGPL-2.1-or-later itself. "MIT OR Apache-2.0" crates pass
+# because MIT is allowed. Apache-2.0-only crates need a named exception below; GPL-only, unknown or
+# unlisted licences fail the check so the owner can review them.
 
 [graph]
 all-features = true
@@ -11,8 +12,6 @@ all-features = true
 allow = [
     "MIT",
     "MIT-0",
-    "Apache-2.0",
-    "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
@@ -21,10 +20,17 @@ allow = [
     "CC0-1.0",
     "Unicode-3.0",
     "BSL-1.0",
+    "LGPL-2.1-or-later",
 ]
 confidence-threshold = 0.93
-# Our own crates (publish = false): see Cargo.toml and NOTICE for their licence.
+# Our own crates (publish = false) are LGPL-2.1-or-later.
 private = { ignore = true }
+# The shared exceptions. Build-time crates of AudioCaps' PipeWire bindings; InputCaps doesn't pull
+# them today, and a crate not in the tree costs nothing here.
+exceptions = [
+    { name = "clang-sys", allow = ["Apache-2.0"] },
+    { name = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
 
 [bans]
 multiple-versions = "warn"

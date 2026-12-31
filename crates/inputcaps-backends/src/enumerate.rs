@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Enumeration: every input device under `/sys/class/input`, with its nodes, parents, driver and
 //! udev properties, grouped into physical devices and classified. Reads files only (sysfs and the
 //! udev database under `/run/udev/data`), through [`SystemRoot`], so it works the same on a

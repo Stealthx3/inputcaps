@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # gate-remotes.sh — the phase 4 gate (PLAN 4.4). Runs inside the guest only:
 #   scripts/lab.sh run 'bash scripts/gate-remotes.sh'
 # 1. IR on rc-loopback (and vivid's CEC rc devices): driver, keymap, available and enabled protocols

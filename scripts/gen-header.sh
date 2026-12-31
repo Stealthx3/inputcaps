@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
-# Relicensed MIT OR Apache-2.0 for InputCaps by AudioCaps' copyright holder (2026-12-18); AudioCaps itself is LGPL-2.1-or-later.
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Adapted from AudioCaps main (commit 6f0fa63) scripts/gen-header.sh; renamed for InputCaps.
 # Regenerates include/inputcaps.h with cbindgen (a build tool, MPL-2.0; not linked or shipped).
 # `--check` fails when the committed header is out of date.

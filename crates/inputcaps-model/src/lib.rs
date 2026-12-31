@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! InputCaps data model.
 //!
 //! OS-neutral types for everything InputCaps reports: the probe [`ProbeScope`], devices and their

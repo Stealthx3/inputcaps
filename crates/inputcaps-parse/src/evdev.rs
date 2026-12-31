@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! evdev capability bitmaps as sysfs prints them (`capabilities/key`, `properties`, …) and the names
 //! of the codes in them (`linux/input-event-codes.h`).
 //!

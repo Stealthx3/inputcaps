@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Assembly: enumerated groups become model [`Device`]s, with provenance, classes, node roles,
 //! transport, origin, a stable id and what the event nodes said.
 

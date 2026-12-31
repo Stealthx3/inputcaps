@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # gate-diag.sh — the phase 5 gate (PLAN 5.5). Runs inside the guest only:
 #   scripts/lab.sh run 'bash scripts/gate-diag.sh'
 # Each check fires in its lab scenario and stays silent in the clean one:

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //! Linux rc-core sysfs: the `protocols` attribute of `/sys/class/rc/rcN/`.
 //!
 //! The file is one line of space-separated protocol names in kernel order; the enabled ones are

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Test app for the sandbox release gate: the `inputcaps` CLI, libinputcaps.so.1 and the Python
 # example in the freedesktop runtime, with the minimum finish-args (none). The gate adds the
 # others per run with `flatpak run --device=...` and checks what each one shows.

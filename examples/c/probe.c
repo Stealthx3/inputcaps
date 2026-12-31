@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
 /* InputCaps from C: probe, read devices and findings, build the icereport attachment, watch with a
  * pollable fd.
  * Build: cc -Iinclude examples/c/probe.c -Ltarget/release -linputcaps -o probe-c

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # gate-depth.sh — the phase 3 gate (PLAN 3.7). Runs inside the guest only:
 #   scripts/lab.sh run 'bash scripts/gate-depth.sh'
 # 1. Every simulated pad family plugged in: driver, rumble, motion, touchpad, LEDs and battery
