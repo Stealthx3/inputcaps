@@ -2,9 +2,9 @@
 # Release 1.2.0 (Linux and Windows): the gate
 
 Status, 31 December 2026: **not ready.** 7.1 to 7.6 are merged, and 7.7 except Steam Input,
-which needs the owner's hardware. Of 7.8, `capture` is merged and the
-examples are in review; a real capture from Windows 11 is left. Of 7.9, the notes are drafted
-([release-notes-1.2.md](release-notes-1.2.md)); the comparison with Windows' own tools is left. The short version for the owner is
+which needs the owner's hardware. 7.8 is done. Of 7.9, the notes are drafted
+([release-notes-1.2.md](release-notes-1.2.md)) and Windows' own tools agree about both simulated pads; the two
+new findings haven't fired on a pad yet, because no simulated one speaks XInput. The short version for the owner is
 [WINDOWS-GATE.md](WINDOWS-GATE.md). Nothing for 1.2 is
 tagged or released. The tag and the release are the owner's, through the coordinating session.
 
@@ -91,7 +91,7 @@ Where each piece can be proved:
 
 | Check | Where | Status |
 | --- | --- | --- |
-| Phase 7 tasks 7.1–7.9 met (`docs/PLAN.md`) | — | 6 of 9; 7.7 and 7.8 in part |
+| Phase 7 tasks 7.1–7.9 met (`docs/PLAN.md`) | — | 7 of 9; 7.7 and 7.9 in part |
 | `scripts/gate.sh` (fmt, clippy, tests, cargo-deny and the fuzz workspace's, fuzz build, SPDX and provenance) | Linux guest | passes on `main` |
 | `clippy --target x86_64-pc-windows-msvc --workspace --all-targets -D warnings` | Linux guest | passes on `main` |
 | CI: Linux job; Windows job (fmt, clippy, tests, both release builds, the checked zip, the live probe on the runner's desktop) | Runner | green on `main` |
@@ -99,7 +99,7 @@ Where each piece can be proved:
 | `scripts/gate-sandbox.sh`: Flatpak and strict snap | Linux guests | to rerun on the release commit |
 | `scripts/package-release.sh` (Linux tarball) and `scripts/package-windows.ps1 -Release` (Windows zip) | Linux guest; runner | to run on the release commit |
 | The HID summary (7.6) read from a real HID collection, compared with the pad's known descriptor. **No version with Windows support is tagged before this** (coordinating session, 31 Dec) | Windows guest, a usbredir pad (7.7) | **passed** on 31 Dec 2026 at e1f39fa, Windows 11 build 26200 (results below). Run it again if the HID reader changes |
-| Windows oracles (7.9) for every simulated pad | Windows guest | not started |
+| Windows oracles (7.9) for every simulated pad | Windows guest | **passed** on 31 Dec 2026 (results below) |
 | Owner's hardware checks in `testing/HARDWARE-CHECKS.md` | Owner | listed, none run yet; Steam Input and five Xbox pads still to be added |
 | PII scan of the tree and history; `scripts/scan-history.sh` | Host | clean |
 
@@ -133,3 +133,23 @@ that size for each, marked inferred. That is the expected difference (input 1).
 
 In the same visit `inputcaps watch` on the desktop reported two plugs and two unplugs of the plain pad as
 exactly four updates, 178 to 367 ms each, and the pad came back with the same id.
+
+## Windows 11, everything together (31 Dec 2026)
+
+GitHub's build of 83a54a0 (inputcaps#34; the code is the same on `main` at 6dff28b) on the desktop of the
+Windows 11 lab guest, build 26200.6584, with `usb-pad.sh`'s pads:
+
+- `scripts/sim/compare_windows.ps1` with each pad: no difference from `Get-PnpDevice` (container, vendor and
+  product, kind, bus name, driver and its version, how it is attached), from winmm's game controller list and
+  from XInput's slots. Nothing that Windows calls a keyboard, mouse or game controller was missing. The
+  guest has a USB tablet, a PS/2 keyboard and a PS/2 mouse besides the pad. A first run without a pad showed
+  three false differences, a counting mistake in the script; it was fixed and not repeated without a pad.
+- `scripts/sim/compare_hid.py`: both pads' HID summaries match Linux's again.
+- `inputcaps watch`: one unplug and one plug, two updates (184 and 368 ms), and the pad kept its id.
+- `scripts/gate-examples.ps1`: all checks passed, with four devices.
+- `inputcaps capture`: the fixture `tests/fixtures/windows-11-pad`, replayed on every system by
+  `crates/inputcaps-backends/tests/windows_fixture.rs`.
+
+No pad here speaks XInput, so the slots compared were empty ones, and `SEVERAL_INPUT_APIS` and
+`XINPUT_SLOTS_EXCEEDED` had nothing to fire on. The capture masks the guest's account name (`lab`) inside the
+pad's own bus name too: a name is replaced wherever it stands.
