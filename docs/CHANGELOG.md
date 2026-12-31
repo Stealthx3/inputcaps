@@ -60,6 +60,17 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   battery without device nodes, and says "not known" instead of "no" for a path that wasn't found out
   (a timeout, an API that wasn't asked), on Linux too.
 
+### Fixed
+
+- `inputcaps capture` on Linux could keep a USB device's serial: in the names udev makes from it
+  (`/dev/input/by-id/…`), in `HID_UNIQ` and in a battery's `POWER_SUPPLY_SERIAL_NUMBER`. **Captures made
+  with 1.1.1 or earlier can hold one.** Serials are now numbered wherever they stand, maker and product stay
+  readable, and each file is searched once more before it is written. `inputcaps import` refuses an
+  earlier capture that holds one.
+- A Bluetooth address in a capture was missed when a word ending in two hex digits stood before it (`Pad_AA:BB:…`).
+- A replayed capture's `redacted-serial-1` and `container1` are passed on as they are. They were hashed, so
+  everybody's first unit got the same hash.
+
 ### Changed
 
 - Linux: the Windows work changes nothing in what is read or reported there.

@@ -31,3 +31,23 @@ pub mod windows;
 pub use probe::{probe, probe_with};
 pub use root::SystemRoot;
 pub use runtime::{Backend, GameInputUse, ProbeOptions, Runtime};
+
+// Adapted from DisplayCaps main (commit d056d4a) crates/displaycaps-backends/src/lib.rs, with `serial`.
+/// Whether a captured value is masked already: a capture's number.
+pub(crate) fn is_masked(s: &str) -> bool {
+    ["redacted-serial-", "container"].iter().any(|p| {
+        s.strip_prefix(p)
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+/// A serial, or another id of one unit. What a capture masked is passed on as it is: hashed, one capture's
+/// `container1` would match everyone's.
+pub(crate) fn serial(s: &str) -> inputcaps_model::Sensitive {
+    use inputcaps_model::{Sensitive, SensitiveKind, SensitiveValue};
+    let mut id = Sensitive::new(SensitiveKind::Serial, s);
+    if is_masked(s) {
+        id.value = SensitiveValue::Redacted(s.to_string());
+    }
+    id
+}

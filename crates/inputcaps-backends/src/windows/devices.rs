@@ -480,6 +480,8 @@ fn transport(enumerator: Option<&str>, bluetooth: bool) -> Option<Transport> {
 fn unit_key(d: &RawDevice) -> String {
     let pnp = d.pnp.as_ref();
     match pnp.and_then(|p| p.container_id.as_deref()) {
+        // A capture's number, which names the unit within that capture only.
+        Some(c) if crate::is_masked(c) => format!("win-{c}"),
         // The container id stands for the unit like a serial, so ids carry its hash only.
         Some(c) if c != NULL_CONTAINER => {
             format!("win-{}", stable_hash(c).trim_start_matches("sha256:"))
@@ -779,7 +781,7 @@ pub fn devices(
             // The serial or address, as Linux's `uniq`: sensitive, for the app to censor.
             uniq: pnp.and_then(|p| match (&p.bluetooth_address, &p.serial) {
                 (Some(a), _) => Some(Sensitive::new(SensitiveKind::BluetoothAddress, a.clone())),
-                (None, Some(s)) => Some(Sensitive::new(SensitiveKind::Serial, s.clone())),
+                (None, Some(s)) => Some(crate::serial(s)),
                 (None, None) => None,
             }),
             sdl_guid: None,
@@ -797,7 +799,7 @@ pub fn devices(
             .filter(|c| *c != NULL_CONTAINER)
             .map(|c| CorrelationKey {
                 id: CorrelationId::PnpContainer {
-                    id: Sensitive::new(SensitiveKind::Serial, c.to_string()),
+                    id: crate::serial(c),
                 },
                 confidence: Confidence::Measured,
             })
@@ -1085,6 +1087,45 @@ mod tests {
                 confidence: Confidence::Measured
             }]
         );
+    }
+
+    #[test]
+    fn a_captures_numbers_are_passed_on_as_they_are() {
+        use inputcaps_model::redact::Redact;
+        use inputcaps_model::{RedactionPolicy, SensitiveValue};
+        let mut facts = machine();
+        let kbd = |d: &&mut RawDevice| {
+            d.pnp.as_ref().and_then(|p| p.container_id.as_deref()) == Some(KBD_CONTAINER)
+        };
+        for d in facts.iter_mut().filter(kbd) {
+            let p = d.pnp.as_mut().unwrap();
+            p.container_id = Some("container1".into());
+            p.serial = Some("redacted-serial-1".into());
+        }
+        let mut devs = devices(
+            &facts,
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
+        let d = devs
+            .iter_mut()
+            .find(|d| d.id.0 == "input:win-container1/046d:c31c")
+            .expect("the number stands in the id");
+        // The default policy hashes serials; a hash of `container1` would match everyone's.
+        d.identity.uniq.redact(&RedactionPolicy::default());
+        let uniq = d.identity.uniq.as_ref().unwrap();
+        assert_eq!(
+            uniq.value,
+            SensitiveValue::Redacted("redacted-serial-1".into())
+        );
+        let CorrelationId::PnpContainer { id } = &d.correlation[0].id else {
+            panic!("{:?}", d.correlation);
+        };
+        assert_eq!(id.value, SensitiveValue::Redacted("container1".into()));
+        // Only a capture's own form counts.
+        assert!(!crate::is_masked("container") && !crate::is_masked("container1a"));
+        assert!(!crate::is_masked(KBD_CONTAINER));
     }
 
     #[test]
