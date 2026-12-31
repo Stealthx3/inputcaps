@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-31
+
+Fix release: Linux. Snapshot schema 1.1.0, unchanged. Release notes in `docs/release-notes-1.1.1.md`.
+
+### Fixed
+
+- Bluetooth devices that BlueZ carries over uhid (Bluetooth LE ones always, classic ones by default
+  in recent BlueZ versions) were reported as virtual, with an id that changed on every reconnect.
+  They are now physical Bluetooth devices with a stable id, the one they get through the kernel's own
+  Bluetooth HID driver. Their saved ids change once. A program's uhid device stays virtual, a
+  remapper's pad that claims Bluetooth included.
+- The header and docs said that device names are masked by default. They are reported plain, and
+  censoring them is the app's choice.
+
 ## [1.1.0] - 2026-12-30
 
 Refinement release: Linux. Snapshot schema 1.1.0. Release notes in `docs/release-notes-1.1.md`.
