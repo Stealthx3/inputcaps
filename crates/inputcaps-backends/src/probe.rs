@@ -305,7 +305,8 @@ pub(crate) fn probe_inner(
         _ => vec![],
     };
     #[cfg(windows)]
-    let win_read = (win && wants_devices).then(|| crate::windows::live_devices(scope, now));
+    let win_read = (win && wants_devices)
+        .then(|| crate::windows::live_devices(scope, now, opts.deadline(Backend::GamingInput)));
     #[cfg(not(windows))]
     let win_read: Option<(Vec<inputcaps_model::Device>, Availability)> = None;
     let win_availability = win_read.map(|(d, a)| {
@@ -487,7 +488,8 @@ pub(crate) fn probe_inner(
     if scope.fields.includes(&FieldGroup::Findings) {
         inputcaps_rules::analyze(&mut snap, &crate::depth::rules(root, opts));
     }
-    // The Linux APIs' paths (SDL, evdev, the compositor); none of them exists live on Windows.
+    // The Linux APIs' paths (SDL, evdev, the compositor); none of them exists live on Windows,
+    // where each device already has its Windows APIs' paths.
     if scope.fields.includes(&FieldGroup::Paths) && !win {
         inputcaps_rules::paths(&mut snap);
     }

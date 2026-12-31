@@ -26,6 +26,13 @@ pub enum AppApi {
     Lirc,
     /// The CEC framework (`/dev/cec*`, libcec).
     Cec,
+    /// Windows' Raw Input (`WM_INPUT`): keyboards, mice and HID collections. Added in 1.2.
+    RawInput,
+    /// XInput: up to four Xbox-style controllers, without ids. Added in 1.2.
+    #[serde(rename = "xinput")]
+    XInput,
+    /// Windows.Gaming.Input (`RawGameController`, `Gamepad`). Added in 1.2.
+    GamingInput,
 }
 
 /// One device's path to the app through one API.

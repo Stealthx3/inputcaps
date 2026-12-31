@@ -57,7 +57,16 @@ Each field is `"all"` or a list: `device_classes`, `devices` (ids), `layers`, `f
 | `rule_dirs`, `quirk_dirs` | none | The app's own rule and quirk packs. |
 | `cec` | false | Opt-in: CEC queries (query messages only). |
 | `drift_sample_ms` | none | Opt-in: stick drift. 0 checks the rest position only; more also samples pads' axes (never keyboards or mice). |
+| `gaming_input_ms` | `deadline_ms` | Windows: how long a pad's paths wait for Windows.Gaming.Input's list; 0 waits for the whole list (up to 2 s). |
 | `redact` / `redaction` | on | Serials and Bluetooth addresses hashed, names masked. |
+
+On Windows a pad's paths include Windows.Gaming.Input, whose controller list starts out empty and
+fills by itself within up to two seconds. A probe doesn't wait for that by default: the list is
+watched only until `gaming_input_ms` (the usual deadline unless set), everything else is returned
+as usual, and a pad not yet listed gets a Windows.Gaming.Input path that says `timeout` with the
+time watched, not "not listed". An app that wants the whole list asks with `gaming_input_ms` 0, or
+probes again a moment later. Windows.Gaming.Input is asked only when paths are in scope and there
+is a pad or joystick.
 
 Then `inc_snapshot_json`, `inc_snapshot_device_count` / `_device_id` / `_device_json` and
 `inc_snapshot_findings_json` read the result.

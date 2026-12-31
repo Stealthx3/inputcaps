@@ -21,12 +21,15 @@ pub mod devices;
 mod live;
 
 /// The devices in scope on the running Windows system, and whether they could be read.
+/// `gaming_wait` bounds Windows.Gaming.Input's watch (its backend's deadline; `None` waits for
+/// the whole list, up to two seconds).
 #[cfg(windows)]
 pub(crate) fn live_devices(
     scope: &inputcaps_model::ProbeScope,
     at: u64,
+    gaming_wait: Option<std::time::Duration>,
 ) -> (Vec<inputcaps_model::Device>, inputcaps_model::Availability) {
-    live::devices(scope, at)
+    live::devices(scope, at, gaming_wait)
 }
 
 /// Identifies this document's layout.
@@ -386,6 +389,10 @@ pub struct GamingInputFacts {
     /// How long the list was watched, in milliseconds. It starts out empty and fills by itself
     /// within a second or two, so an empty list means none appeared in that time.
     pub watched_ms: u64,
+    /// The watch stopped at the probe's deadline before the list had settled: a controller missing
+    /// from it may still have been on its way.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_short: bool,
 }
 
 /// One Windows.Gaming.Input controller.
@@ -616,7 +623,7 @@ pub fn read_live(sources: &[Source]) -> Result<WindowsFacts, String> {
         let ask = |s| sources.contains(&s);
         let raw_input = ask(Source::RawInput).then(live::raw_input);
         let xinput = ask(Source::XInput).then(live::xinput);
-        let gaming_input = ask(Source::GamingInput).then(live::gaming_input);
+        let gaming_input = ask(Source::GamingInput).then(|| live::gaming_input(None));
         let gameinput = ask(Source::GameInput).then(live::gameinput);
         Ok(WindowsFacts {
             format: FACTS_FORMAT.into(),
@@ -737,6 +744,7 @@ mod tests {
                 ..GamingController::default()
             }],
             watched_ms: 300,
+            cut_short: false,
         };
         let xinput = XInputFacts {
             library: "xinput1_4.dll".into(),

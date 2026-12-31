@@ -6,19 +6,272 @@
 //! so the container id groups them into one [`Device`]. Parts of the computer itself share the
 //! null container; those are grouped by their outermost device instead.
 //!
-//! Only Raw Input is joined here. XInput's slots carry no id to match, and Windows.Gaming.Input's
-//! controllers are joined in a later part; until then neither API makes a device of its own.
+//! Raw Input makes the devices. XInput and Windows.Gaming.Input don't make devices of their own:
+//! they show up in a device's input paths (PLAN 7.4, part 2), one per API that can reach it. XInput
+//! names no ids, so its slot is told only when one Xbox-style unit and one connected slot leave no
+//! doubt; Windows.Gaming.Input is matched by vendor and product id, so units of the same model are
+//! told apart only by count.
 //!
 //! Built on every system from the facts, so it is tested everywhere; the reads are in `live`.
 
 use inputcaps_model::redact::stable_hash;
 use inputcaps_model::{
-    Availability, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass, DeviceId,
-    DeviceIdentity, DeviceName, FieldGroup, LayerKind, LayerState, Origin, ProbeScope, Provenance,
-    Sensitive, SensitiveKind, Source, Transport, UnknownReason, Value, VirtualVia,
+    AppApi, Availability, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass, DeviceId,
+    DeviceIdentity, DeviceName, FieldGroup, Hop, InputPath, LayerKind, LayerState, Origin,
+    ProbeScope, Provenance, Sensitive, SensitiveKind, Source, Transport, UnknownReason, Value,
+    VirtualVia,
 };
 
-use super::{NULL_CONTAINER, RawDevice, RawKind, software_enumerator};
+use super::{
+    Answer, GamingInputFacts, NULL_CONTAINER, RawDevice, RawKind, XInputFacts, hex4,
+    software_enumerator,
+};
+
+/// What the controller APIs answered, when they were asked (only for the paths of a pad).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ControllerApis<'a> {
+    /// XInput's slots.
+    pub xinput: Option<&'a Answer<XInputFacts>>,
+    /// Windows.Gaming.Input's controllers.
+    pub gaming_input: Option<&'a Answer<GamingInputFacts>>,
+}
+
+/// Whether the controller APIs are worth asking: paths are in scope and Raw Input lists a pad or
+/// joystick. Windows.Gaming.Input takes up to two seconds to answer, so it isn't asked otherwise.
+pub fn wants_controller_apis(raw: &[RawDevice], scope: &ProbeScope) -> bool {
+    scope.fields.includes(&FieldGroup::Paths)
+        && raw.iter().any(|d| {
+            matches!(
+                interface_class(d),
+                DeviceClass::Gamepad | DeviceClass::Joystick
+            )
+        })
+}
+
+fn transport_label(t: Option<&Transport>) -> String {
+    match t {
+        Some(Transport::Usb) => "usb".into(),
+        Some(Transport::Bluetooth) => "bluetooth".into(),
+        Some(Transport::Dongle) => "dongle".into(),
+        Some(Transport::I2c) => "i2c".into(),
+        Some(Transport::Platform) => "platform".into(),
+        Some(Transport::Infrared) => "infrared".into(),
+        Some(Transport::Cec) => "cec".into(),
+        Some(Transport::Virtual) => "virtual".into(),
+        Some(Transport::Other(o)) => o.clone(),
+        None => "transport".into(),
+    }
+}
+
+fn not_exposed(detail: String) -> Availability {
+    Availability::Unknown {
+        reason: UnknownReason::NotExposed,
+        detail: Some(detail),
+    }
+}
+
+/// One unit, as the paths need to see every unit (not only those in scope).
+struct Unit {
+    ids: Option<(u16, u16)>,
+    xinput: bool,
+}
+
+/// XInput's reach for an Xbox-style unit, and the hop's label.
+fn xinput_reach(apis: &ControllerApis, units: &[Unit]) -> (Availability, String) {
+    let label = "XInput".to_string();
+    let facts = match apis.xinput {
+        None => {
+            return (
+                Availability::Unknown {
+                    reason: UnknownReason::NotRequested,
+                    detail: Some("XInput wasn't asked".into()),
+                },
+                label,
+            );
+        }
+        Some(Answer::Unavailable { detail }) => {
+            return (
+                Availability::Unknown {
+                    reason: UnknownReason::ReadError,
+                    detail: Some(detail.clone()),
+                },
+                label,
+            );
+        }
+        Some(Answer::Read { facts }) => facts,
+    };
+    let slots: Vec<u32> = facts
+        .slots
+        .iter()
+        .filter(|s| s.connected)
+        .map(|s| s.slot)
+        .collect();
+    let units = units.iter().filter(|u| u.xinput).count();
+    match (units, slots.len()) {
+        (_, 0) => (
+            not_exposed(
+                "no XInput slot is connected, though the unit has an XInput interface".into(),
+            ),
+            label,
+        ),
+        (1, 1) => (Availability::Read, format!("XInput slot {}", slots[0])),
+        (u, s) if u <= s => {
+            let list: Vec<String> = slots.iter().map(u32::to_string).collect();
+            (
+                Availability::Read,
+                format!(
+                    "XInput, one of slots {} (XInput names no ids)",
+                    list.join(", ")
+                ),
+            )
+        }
+        (u, s) => (
+            not_exposed(format!(
+                "{u} Xbox-style units and {s} connected XInput slots (XInput has four): which ones \
+                 reach the app can't be told"
+            )),
+            label,
+        ),
+    }
+}
+
+/// Windows.Gaming.Input's reach for a unit, matched by vendor and product id, and the hop's label.
+fn gaming_reach(
+    apis: &ControllerApis,
+    units: &[Unit],
+    ids: Option<(u16, u16)>,
+) -> (Availability, String) {
+    let label = "Windows.Gaming.Input".to_string();
+    let facts = match apis.gaming_input {
+        None => {
+            return (
+                Availability::Unknown {
+                    reason: UnknownReason::NotRequested,
+                    detail: Some("Windows.Gaming.Input wasn't asked".into()),
+                },
+                label,
+            );
+        }
+        Some(Answer::Unavailable { detail }) => {
+            return (
+                Availability::Unknown {
+                    reason: UnknownReason::ReadError,
+                    detail: Some(detail.clone()),
+                },
+                label,
+            );
+        }
+        Some(Answer::Read { facts }) => facts,
+    };
+    let Some((v, p)) = ids else {
+        return (
+            not_exposed("the unit has no vendor and product id to match".into()),
+            label,
+        );
+    };
+    let (vh, ph) = (hex4(v), hex4(p));
+    let seen: Vec<_> = facts
+        .controllers
+        .iter()
+        .filter(|c| {
+            c.vendor_id.as_deref() == Some(vh.as_str())
+                && c.product_id.as_deref() == Some(ph.as_str())
+        })
+        .collect();
+    let same_model = units.iter().filter(|u| u.ids == Some((v, p))).count();
+    if facts.cut_short && seen.len() < same_model {
+        return (
+            Availability::Unknown {
+                reason: UnknownReason::Timeout,
+                detail: Some(format!(
+                    "Windows.Gaming.Input's list hadn't settled at the probe's deadline ({} ms); \
+                     it can take up to 2 s (the GamingInput backend's deadline)",
+                    facts.watched_ms
+                )),
+            },
+            label,
+        );
+    }
+    match seen.len() {
+        0 => (
+            not_exposed(format!(
+                "Windows.Gaming.Input listed no controller {vh}:{ph} in {} ms",
+                facts.watched_ms
+            )),
+            label,
+        ),
+        n if n >= same_model => (
+            Availability::Read,
+            match seen[0].name.as_deref() {
+                Some(name) => format!("Windows.Gaming.Input: {name}"),
+                None => label,
+            },
+        ),
+        n => (
+            not_exposed(format!(
+                "Windows.Gaming.Input listed {n} of the {same_model} units {vh}:{ph}; which ones \
+                 can't be told"
+            )),
+            label,
+        ),
+    }
+}
+
+/// A device's paths: Raw Input for every device; for a pad or joystick also XInput (Xbox-style
+/// units only) and Windows.Gaming.Input. Hops: the transport, then the API.
+fn paths(
+    d: &Device,
+    unit: &Unit,
+    units: &[Unit],
+    apis: &ControllerApis,
+    scope: &ProbeScope,
+) -> Vec<InputPath> {
+    let transport_hop = Hop {
+        layer: LayerKind::Transport,
+        label: transport_label(d.transport.known()),
+        availability: d
+            .layers
+            .iter()
+            .find(|l| l.layer == LayerKind::Transport)
+            .map_or(Availability::Partial, |l| l.availability.clone()),
+        losses: vec![],
+    };
+    let path = |app_api, (reaches_app, label): (Availability, String)| InputPath {
+        app_api,
+        hops: vec![
+            transport_hop.clone(),
+            Hop {
+                layer: LayerKind::Device,
+                label,
+                availability: reaches_app.clone(),
+                losses: vec![],
+            },
+        ],
+        reaches_app,
+        duplicates: vec![],
+    };
+    let pad = matches!(
+        d.class.known(),
+        Some(DeviceClass::Gamepad | DeviceClass::Joystick)
+    );
+    let mut out = vec![];
+    if scope.app_apis.includes(&AppApi::RawInput) {
+        out.push(path(
+            AppApi::RawInput,
+            (Availability::Read, "Raw Input".into()),
+        ));
+    }
+    if pad && unit.xinput && scope.app_apis.includes(&AppApi::XInput) {
+        out.push(path(AppApi::XInput, xinput_reach(apis, units)));
+    }
+    if pad && scope.app_apis.includes(&AppApi::GamingInput) {
+        out.push(path(
+            AppApi::GamingInput,
+            gaming_reach(apis, units, unit.ids),
+        ));
+    }
+    out
+}
 
 /// The layers a Windows device answers itself; the rest say why they aren't read.
 fn layer_state(layer: LayerKind, transport_known: bool, partial: bool) -> Option<Availability> {
@@ -121,7 +374,12 @@ fn hex(s: Option<&str>) -> Option<u16> {
 }
 
 /// Builds the devices in scope from Raw Input's entries, sorted by id.
-pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
+pub fn devices(
+    raw: &[RawDevice],
+    apis: &ControllerApis,
+    scope: &ProbeScope,
+    at: u64,
+) -> Vec<Device> {
     let prov = |layer, api: &str, call: &str| Provenance {
         layer,
         source: Source::api(api, call),
@@ -147,8 +405,25 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
         }
     }
 
+    // Every unit's ids and XInput interface, for the paths' counts (units out of scope count too).
+    let units: Vec<Unit> = groups
+        .iter()
+        .map(|(_, g)| {
+            let with_ids = g
+                .iter()
+                .find(|d| d.kind == RawKind::Hid && d.vendor_id.is_some())
+                .or_else(|| g.iter().find(|d| d.vendor_id.is_some()));
+            Unit {
+                ids: with_ids.and_then(|d| {
+                    Some((hex(d.vendor_id.as_deref())?, hex(d.product_id.as_deref())?))
+                }),
+                xinput: g.iter().any(|d| d.xinput_interface),
+            }
+        })
+        .collect();
+
     let mut out = vec![];
-    for (key, g) in groups {
+    for (n, (key, g)) in groups.into_iter().enumerate() {
         let classes: Vec<DeviceClass> = g.iter().map(|d| interface_class(d)).collect();
         let class = *PRIORITY
             .iter()
@@ -318,6 +593,11 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
             layers,
             paths: vec![],
         });
+        if field(FieldGroup::Paths)
+            && let Some(d) = out.last_mut()
+        {
+            d.paths = paths(d, &units[n], &units, apis, scope);
+        }
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
@@ -408,7 +688,12 @@ mod tests {
 
     #[test]
     fn interfaces_of_one_unit_are_one_device() {
-        let devs = devices(&machine(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         assert_eq!(
             devs.len(),
             5,
@@ -451,7 +736,12 @@ mod tests {
 
     #[test]
     fn a_pad_is_a_gamepad_with_its_ids() {
-        let devs = devices(&machine(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let pad = by_class(&devs, DeviceClass::Gamepad)[0];
         assert!(matches!(
             pad.class,
@@ -468,7 +758,12 @@ mod tests {
 
     #[test]
     fn the_null_container_and_software_devices() {
-        let devs = devices(&machine(), &ProbeScope::everything(), 9);
+        let devs = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let laptop = devs
             .iter()
             .find(|d| d.id.0.starts_with("input:win-unit-"))
@@ -502,11 +797,11 @@ mod tests {
     fn scope_filters_by_class_and_fields() {
         let mut scope = ProbeScope::everything();
         scope.device_classes = inputcaps_model::Selection::Only(vec![DeviceClass::Gamepad]);
-        let devs = devices(&machine(), &scope, 9);
+        let devs = devices(&machine(), &ControllerApis::default(), &scope, 9);
         assert_eq!(devs.len(), 1);
         let mut scope = ProbeScope::everything();
         scope.fields = inputcaps_model::Selection::Only(vec![]);
-        let devs = devices(&machine(), &scope, 9);
+        let devs = devices(&machine(), &ControllerApis::default(), &scope, 9);
         assert!(devs.iter().all(|d| d.identity.name.known().is_none()));
     }
 
@@ -537,7 +832,12 @@ mod tests {
             ),
         );
         kbd.pnp = vmbus("e0870d391765db97");
-        let devs = devices(&[mouse, kbd], &ProbeScope::everything(), 9);
+        let devs = devices(
+            &[mouse, kbd],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let ids: Vec<_> = devs.iter().map(|d| d.id.0.as_str()).collect();
         assert_eq!(
             ids,
@@ -555,6 +855,198 @@ mod tests {
         }
     }
 
+    fn xinput(connected: &[u32]) -> Answer<XInputFacts> {
+        Answer::Read {
+            facts: XInputFacts {
+                library: "xinput1_4.dll".into(),
+                slots: (0..4)
+                    .map(|slot| crate::windows::XInputSlot {
+                        slot,
+                        connected: connected.contains(&slot),
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+        }
+    }
+
+    fn gaming(models: &[(&str, &str)]) -> Answer<GamingInputFacts> {
+        Answer::Read {
+            facts: GamingInputFacts {
+                controllers: models
+                    .iter()
+                    .map(|(v, p)| crate::windows::GamingController {
+                        name: Some("Controller (Xbox 360)".into()),
+                        vendor_id: Some((*v).into()),
+                        product_id: Some((*p).into()),
+                        ..Default::default()
+                    })
+                    .collect(),
+                watched_ms: 2000,
+                cut_short: false,
+            },
+        }
+    }
+
+    fn reach(d: &Device, api: AppApi) -> Option<&InputPath> {
+        d.paths.iter().find(|p| p.app_api == api)
+    }
+
+    #[test]
+    fn a_pad_has_a_path_per_api_and_a_keyboard_raw_input_only() {
+        let (x, g) = (xinput(&[0]), gaming(&[("045e", "028e")]));
+        let apis = ControllerApis {
+            xinput: Some(&x),
+            gaming_input: Some(&g),
+        };
+        let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
+        let pad = by_class(&devs, DeviceClass::Gamepad)[0];
+        let apis_of = |d: &Device| d.paths.iter().map(|p| p.app_api).collect::<Vec<_>>();
+        assert_eq!(
+            apis_of(pad),
+            [AppApi::RawInput, AppApi::XInput, AppApi::GamingInput]
+        );
+        for p in &pad.paths {
+            assert_eq!(p.reaches_app, Availability::Read, "{p:?}");
+            assert_eq!(p.hops[0].label, "usb");
+        }
+        assert_eq!(
+            reach(pad, AppApi::XInput).unwrap().hops[1].label,
+            "XInput slot 0"
+        );
+        assert_eq!(
+            reach(pad, AppApi::GamingInput).unwrap().hops[1].label,
+            "Windows.Gaming.Input: Controller (Xbox 360)"
+        );
+        for k in by_class(&devs, DeviceClass::Keyboard) {
+            assert_eq!(apis_of(k), [AppApi::RawInput]);
+        }
+    }
+
+    #[test]
+    fn two_pads_of_one_model_are_told_apart_only_by_count() {
+        let mut raw = machine();
+        let mut second = raw[0].clone();
+        second.pnp.as_mut().unwrap().container_id =
+            Some("99999999-8888-4777-8666-555555555555".into());
+        raw.push(second);
+        let (x, g) = (xinput(&[1]), gaming(&[("045e", "028e")]));
+        let apis = ControllerApis {
+            xinput: Some(&x),
+            gaming_input: Some(&g),
+        };
+        let devs = devices(&raw, &apis, &ProbeScope::everything(), 9);
+        let pads = by_class(&devs, DeviceClass::Gamepad);
+        assert_eq!(pads.len(), 2);
+        for pad in pads {
+            let xi = reach(pad, AppApi::XInput).unwrap();
+            assert!(
+                matches!(&xi.reaches_app, Availability::Unknown { reason: UnknownReason::NotExposed, detail: Some(d) } if d.contains("2 Xbox-style units and 1")),
+                "{xi:?}"
+            );
+            let gi = reach(pad, AppApi::GamingInput).unwrap();
+            assert!(
+                matches!(&gi.reaches_app, Availability::Unknown { detail: Some(d), .. } if d.contains("1 of the 2")),
+                "{gi:?}"
+            );
+        }
+        // Two slots for two units: both reach the app, but which slot is whose isn't known.
+        let x = xinput(&[0, 2]);
+        let apis = ControllerApis {
+            xinput: Some(&x),
+            gaming_input: Some(&g),
+        };
+        let devs = devices(&raw, &apis, &ProbeScope::everything(), 9);
+        let xi = reach(by_class(&devs, DeviceClass::Gamepad)[0], AppApi::XInput).unwrap();
+        assert_eq!(xi.reaches_app, Availability::Read);
+        assert!(xi.hops[1].label.contains("one of slots 0, 2"), "{xi:?}");
+    }
+
+    #[test]
+    fn unasked_or_unreadable_apis_say_why() {
+        let devs = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
+        let pad = by_class(&devs, DeviceClass::Gamepad)[0];
+        for api in [AppApi::XInput, AppApi::GamingInput] {
+            assert!(matches!(
+                reach(pad, api).unwrap().reaches_app,
+                Availability::Unknown {
+                    reason: UnknownReason::NotRequested,
+                    ..
+                }
+            ));
+        }
+        let broken = Answer::Unavailable {
+            detail: "RoInitialize failed".into(),
+        };
+        let g = gaming(&[]);
+        let apis = ControllerApis {
+            xinput: Some(&broken),
+            gaming_input: Some(&g),
+        };
+        let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
+        let pad = by_class(&devs, DeviceClass::Gamepad)[0];
+        assert!(matches!(
+            reach(pad, AppApi::XInput).unwrap().reaches_app,
+            Availability::Unknown {
+                reason: UnknownReason::ReadError,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&reach(pad, AppApi::GamingInput).unwrap().reaches_app, Availability::Unknown { reason: UnknownReason::NotExposed, detail: Some(d) } if d.contains("045e:028e"))
+        );
+    }
+
+    #[test]
+    fn a_list_cut_short_by_the_deadline_is_a_timeout() {
+        let x = xinput(&[0]);
+        let g = Answer::Read {
+            facts: GamingInputFacts {
+                controllers: vec![],
+                watched_ms: 150,
+                cut_short: true,
+            },
+        };
+        let apis = ControllerApis {
+            xinput: Some(&x),
+            gaming_input: Some(&g),
+        };
+        let devs = devices(&machine(), &apis, &ProbeScope::everything(), 9);
+        let pad = by_class(&devs, DeviceClass::Gamepad)[0];
+        let gi = reach(pad, AppApi::GamingInput).unwrap();
+        assert!(
+            matches!(&gi.reaches_app, Availability::Unknown { reason: UnknownReason::Timeout, detail: Some(d) } if d.contains("150 ms")),
+            "{gi:?}"
+        );
+        // The other paths don't wait for it.
+        assert_eq!(
+            reach(pad, AppApi::XInput).unwrap().reaches_app,
+            Availability::Read
+        );
+    }
+
+    #[test]
+    fn paths_follow_the_scope() {
+        let mut scope = ProbeScope::everything();
+        scope.app_apis = inputcaps_model::Selection::Only(vec![AppApi::GamingInput]);
+        let devs = devices(&machine(), &ControllerApis::default(), &scope, 9);
+        let pad = by_class(&devs, DeviceClass::Gamepad)[0];
+        assert_eq!(pad.paths.len(), 1);
+        assert!(
+            by_class(&devs, DeviceClass::Keyboard)
+                .iter()
+                .all(|k| k.paths.is_empty())
+        );
+        assert!(wants_controller_apis(&machine(), &ProbeScope::everything()));
+        let no_pads: Vec<_> = machine().into_iter().skip(1).collect();
+        assert!(!wants_controller_apis(&no_pads, &ProbeScope::everything()));
+    }
+
     #[test]
     fn a_receiver_with_a_keyboard_and_a_mouse_names_both() {
         // One container, no reliable sign to split: one device that lists both classes.
@@ -570,14 +1062,22 @@ mod tests {
         let mut mouse = hid(0x01, 0x02, "046d", "c52b", place(rx, "USB", None));
         mouse.kind = RawKind::Mouse;
         let raw = [kbd, mouse];
-        let devs = devices(&raw, &ProbeScope::everything(), 9);
+        let devs = devices(
+            &raw,
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         assert_eq!(devs.len(), 1);
         assert_eq!(devs[0].class.known(), Some(&DeviceClass::Keyboard));
         assert_eq!(devs[0].other_classes, [DeviceClass::Mouse]);
         // A scope asking for mice only still gets the receiver.
         let mut scope = ProbeScope::everything();
         scope.device_classes = inputcaps_model::Selection::Only(vec![DeviceClass::Mouse]);
-        assert_eq!(devices(&raw, &scope, 9).len(), 1);
+        assert_eq!(
+            devices(&raw, &ControllerApis::default(), &scope, 9).len(),
+            1
+        );
     }
 
     #[test]
@@ -587,7 +1087,12 @@ mod tests {
         p.parent_enumerator = Some("ROOT".into());
         let mut pad = hid(0x01, 0x05, "045e", "028e", Some(p));
         pad.xinput_interface = true;
-        let devs = devices(&[pad], &ProbeScope::everything(), 9);
+        let devs = devices(
+            &[pad],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let d = &devs[0];
         assert!(matches!(
             d.origin,
@@ -617,7 +1122,12 @@ mod tests {
         half.vendor_id = None;
         half.product_id = None;
         half.error = Some("GetRawInputDeviceInfo: Access is denied. (0x80070005)".into());
-        let devs = devices(&[lost, half], &ProbeScope::everything(), 9);
+        let devs = devices(
+            &[lost, half],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let state = |d: &Device, l| {
             d.layers
                 .iter()
@@ -659,7 +1169,12 @@ mod tests {
         p.bluetooth_address = Some("00:00:5e:00:53:03".into());
         let mut bt = hid(0x01, 0x05, "054c", "0ce6", Some(p));
         bt.bluetooth = true;
-        let devs = devices(&[usb, bt], &ProbeScope::everything(), 9);
+        let devs = devices(
+            &[usb, bt],
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            9,
+        );
         let kbd = devs
             .iter()
             .find(|d| d.id.0.contains(&win(KBD_CONTAINER)))
@@ -684,8 +1199,18 @@ mod tests {
 
     #[test]
     fn ids_are_stable_and_unique() {
-        let a = devices(&machine(), &ProbeScope::everything(), 1);
-        let b = devices(&machine(), &ProbeScope::everything(), 2);
+        let a = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            1,
+        );
+        let b = devices(
+            &machine(),
+            &ControllerApis::default(),
+            &ProbeScope::everything(),
+            2,
+        );
         let ids: Vec<_> = a.iter().map(|d| &d.id).collect();
         assert_eq!(ids, b.iter().map(|d| &d.id).collect::<Vec<_>>());
         let mut uniq = ids.clone();
