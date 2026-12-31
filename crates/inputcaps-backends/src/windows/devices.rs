@@ -1763,7 +1763,7 @@ mod tests {
     /// Findings for these Windows devices, through the bundled rules. A Linux fixture lends the
     /// rest of the snapshot; its paths contain `:`, which Windows can't check out.
     #[cfg(not(windows))]
-    fn findings(raw: &[RawDevice], x: &Answer<XInputFacts>) -> Vec<(String, Option<DeviceId>)> {
+    fn findings(raw: &[RawDevice], x: &Answer<XInputFacts>) -> Vec<inputcaps_model::Finding> {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/lab-base");
         let root = crate::SystemRoot::fixture(dir).unwrap();
         let mut snap = crate::probe(&root, &ProbeScope::everything());
@@ -1775,10 +1775,6 @@ mod tests {
         snap.findings.clear();
         inputcaps_rules::analyze(&mut snap, &inputcaps_rules::RuleSet::bundled());
         snap.findings
-            .iter()
-            .filter(|f| f.device.is_some())
-            .map(|f| (f.code.0.clone(), f.device.clone()))
-            .collect()
     }
 
     #[cfg(not(windows))]
@@ -1794,12 +1790,43 @@ mod tests {
         .find(|d| d.class.known() == Some(&DeviceClass::Gamepad))
         .unwrap()
         .id;
+        let on_devices = |x| -> Vec<(String, Option<DeviceId>)> {
+            findings(&machine(), &x)
+                .into_iter()
+                .filter(|f| f.device.is_some())
+                .map(|f| (f.code.0, f.device))
+                .collect()
+        };
         assert_eq!(
-            findings(&machine(), &xinput(&[0])),
+            on_devices(xinput(&[0])),
             [("SEVERAL_INPUT_APIS".to_string(), Some(pad))]
         );
         // No slot connected: XInput doesn't reach the app, so nothing comes twice.
-        assert_eq!(findings(&machine(), &xinput(&[])), []);
+        assert_eq!(on_devices(xinput(&[])), []);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_fifth_xbox_pad_is_one_too_many_for_xinput() {
+        let pads = |n: usize| -> Vec<RawDevice> {
+            (0..n)
+                .map(|i| {
+                    let mut pad = machine()[0].clone();
+                    pad.pnp.as_mut().unwrap().container_id =
+                        Some(format!("99999999-8888-4777-8666-55555555555{i}"));
+                    pad
+                })
+                .collect()
+        };
+        let all_four = xinput(&[0, 1, 2, 3]);
+        let hint = |n| {
+            findings(&pads(n), &all_four)
+                .into_iter()
+                .find(|f| f.code.0 == "XINPUT_SLOTS_EXCEEDED")
+                .map(|f| f.hint.unwrap().text)
+        };
+        assert_eq!(hint(4), None);
+        assert!(hint(5).unwrap().starts_with("5 Xbox-style pads"));
     }
 
     #[test]

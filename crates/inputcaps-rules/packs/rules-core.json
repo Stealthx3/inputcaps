@@ -449,6 +449,25 @@
       }
     },
     {
+      "code": "XINPUT_SLOTS_EXCEEDED",
+      "severity": "warning",
+      "layer": "device",
+      "scope": "system",
+      "description": "More than four Xbox-style pads are connected. XInput reads four at most, so an app that uses XInput can't see the rest. XInput names no ids, so which pads are left out can't be told.",
+      "when": {
+        "gt": [
+          "g.windows.xinput_pads",
+          4
+        ]
+      },
+      "evidence": [
+        "g.windows.xinput_pads"
+      ],
+      "hint": {
+        "generic": "{g.windows.xinput_pads} Xbox-style pads are connected and XInput reads four. Disconnect the ones not in use, virtual pads included, or read the pads through Windows.Gaming.Input or Raw Input."
+      }
+    },
+    {
       "code": "CEC_KEYS_NOT_FORWARDED",
       "severity": "warning",
       "layer": "transport",
