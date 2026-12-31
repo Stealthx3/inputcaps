@@ -112,9 +112,10 @@ never loaded.
 - **The four-controller ceiling.** XInput has four slots. When another source lists more controllers than
   slots in use, the app is losing some. The facts already carry both numbers.
 - **Double input.** An `IG_` interface read through Raw Input and XInput gives everything twice.
-- **Background input loss.** Windows.Gaming.Input reads neutral when the app isn't in front, and
-  GameInput does the same by default. This depends on how the app reads, so the finding names the API and
-  not the device.
+- **Background input.** No finding: whether a pad's input arrives while another app is in front depends
+  on the API and on how the app uses it, which InputCaps can't see, so a finding would show on every
+  pad or on none. What is documented per API is in [consumers.md](consumers.md), and what isn't is to
+  be measured.
 
 ### W3 Simulation and packaging
 - Simulated pads in the Windows 11 dev guest. Lead option: real USB HID gadgets from icesuite-lab's device
