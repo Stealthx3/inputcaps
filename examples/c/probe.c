@@ -3,14 +3,20 @@
  * pollable fd.
  * Build: cc -Iinclude examples/c/probe.c -Ltarget/release -linputcaps -o probe-c
  * Run:   LD_LIBRARY_PATH=target/release ./probe-c [fixture-dir]
+ * Windows, with the release zip's files in one folder:
+ *        cl /std:c11 /I. probe.c inputcaps.lib, then probe.exe [fixture-dir]
  *        No argument: the live system, then a watch (INC_EXAMPLE_WATCH_S seconds, default 0;
  *        INC_EXAMPLE_WATCH_MODE=thread uses the callback thread instead of the fd). */
 #define _POSIX_C_SOURCE 200809L /* poll, nanosleep under -std=c11 */
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <poll.h>
+#endif
 
 #include "inputcaps.h"
 
@@ -25,6 +31,25 @@ static void on_update(void *user, const inc_snapshot *snap, const char *diff_jso
     fflush(stdout);
 }
 
+static void wait_a_moment(void) {
+#ifdef _WIN32
+    Sleep(100);
+#else
+    struct timespec ts = {0, 100 * 1000 * 1000};
+    nanosleep(&ts, NULL);
+#endif
+}
+
+/* Waits up to 100 ms for an update. The watch gives a file descriptor to poll; on Windows, an event. */
+static int update_ready(const inc_watch *w) {
+#ifdef _WIN32
+    return WaitForSingleObject((HANDLE)(intptr_t)inc_watch_fd(w), 100) == WAIT_OBJECT_0;
+#else
+    struct pollfd pfd = {.fd = inc_watch_fd(w), .events = POLLIN};
+    return poll(&pfd, 1, 100) > 0;
+#endif
+}
+
 static void watch(inc_context *ctx, int seconds, int thread_mode) {
     inc_watch *w = inc_watch_new(ctx, NULL, OPTIONS, thread_mode ? INC_WATCH_THREAD : INC_WATCH_DISPATCH,
                                  on_update, NULL);
@@ -35,13 +60,11 @@ static void watch(inc_context *ctx, int seconds, int thread_mode) {
     time_t end = time(NULL) + seconds;
     while (time(NULL) < end) {
         if (thread_mode) {
-            struct timespec ts = {0, 100 * 1000 * 1000};
-            nanosleep(&ts, NULL);
+            wait_a_moment();
             continue;
         }
-        /* Dispatch mode: poll the fd from your own loop, then dispatch on your thread. */
-        struct pollfd pfd = {.fd = inc_watch_fd(w), .events = POLLIN};
-        if (poll(&pfd, 1, 100) > 0)
+        /* Dispatch mode: wait in your own loop, then dispatch on your thread. */
+        if (update_ready(w))
             inc_watch_dispatch(w);
     }
     inc_watch_free(w);

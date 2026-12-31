@@ -5,7 +5,9 @@
 
 use std::fmt::Write as _;
 
-use inputcaps_model::{Availability, Device, DeviceName, Finding, NodeRole, Origin, Snapshot};
+use inputcaps_model::{
+    Availability, Device, DeviceName, Finding, NodeRole, Origin, Snapshot, Transport, UnknownReason,
+};
 
 fn snake<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_value(v)
@@ -19,6 +21,26 @@ fn name(d: &Device) -> String {
         Some(DeviceName::Plain(n)) => n.clone(),
         Some(DeviceName::Personal(_)) => "(personal name, redacted)".into(),
         None => d.id.0.clone(),
+    }
+}
+
+/// Whether an input path ends at the app. What wasn't found out isn't a "no".
+fn reaches(a: &Availability) -> String {
+    match a {
+        Availability::Read => "yes".into(),
+        Availability::Partial => "partly known".into(),
+        Availability::Unknown { reason, .. } => {
+            let answer = match reason {
+                UnknownReason::Timeout
+                | UnknownReason::ParseError
+                | UnknownReason::ReadError
+                | UnknownReason::NotImplemented
+                | UnknownReason::NotRequested
+                | UnknownReason::Internal => "not known",
+                _ => "no",
+            };
+            format!("{answer} ({})", snake(reason))
+        }
     }
 }
 
@@ -96,7 +118,11 @@ pub fn render(s: &Snapshot) -> String {
             (Some(v), Some(p)) => format!("{v:04x}:{p:04x}"),
             _ => "????:????".into(),
         };
-        let transport = d.transport.known().map(snake).unwrap_or_default();
+        let transport = match d.transport.known() {
+            Some(Transport::Other(bus)) => bus.clone(),
+            Some(t) => snake(t),
+            None => "transport not known".into(),
+        };
         let driver = d
             .driver
             .as_ref()
@@ -120,7 +146,10 @@ pub fn render(s: &Snapshot) -> String {
             .unwrap_or_default();
         let _ = writeln!(out, "  origin  {origin}{shadow}");
         let nodes = node_line(d);
-        if !nodes.is_empty() {
+        // Windows has no nodes: then this is the battery alone.
+        if !nodes.is_empty() && d.nodes.is_empty() {
+            let _ = writeln!(out, "  {nodes}");
+        } else if !nodes.is_empty() {
             let _ = writeln!(out, "  nodes   {nodes}");
         }
         if let Some(axes) = d.drift.as_ref().and_then(|v| v.known()) {
@@ -151,11 +180,7 @@ pub fn render(s: &Snapshot) -> String {
                     format!("{} {}{loss}", snake(&h.layer), mark(&h.availability))
                 })
                 .collect();
-            let reaches = match &p.reaches_app {
-                Availability::Read => "yes".to_string(),
-                Availability::Partial => "partly known".to_string(),
-                Availability::Unknown { reason, .. } => format!("no ({})", snake(reason)),
-            };
+            let reaches = reaches(&p.reaches_app);
             let dup = if p.duplicates.is_empty() {
                 String::new()
             } else {
@@ -208,4 +233,30 @@ pub fn render(s: &Snapshot) -> String {
     let n = s.findings.len();
     let _ = writeln!(out, "{} device(s), {n} finding(s).", s.devices.len());
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_not_found_out_is_not_a_no() {
+        let unknown = |reason| Availability::Unknown {
+            reason,
+            detail: None,
+        };
+        assert_eq!(reaches(&Availability::Read), "yes");
+        assert_eq!(
+            reaches(&unknown(UnknownReason::NotExposed)),
+            "no (not_exposed)"
+        );
+        assert_eq!(
+            reaches(&unknown(UnknownReason::Timeout)),
+            "not known (timeout)"
+        );
+        assert_eq!(
+            reaches(&unknown(UnknownReason::NotRequested)),
+            "not known (not_requested)"
+        );
+    }
 }

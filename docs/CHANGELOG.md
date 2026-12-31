@@ -55,6 +55,11 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   that capture; serials, Bluetooth addresses, names a user can give a device, and the names of the
   computer, its domain and its user are replaced. The finished document is searched once more and left out,
   with a reason, if something is found.
+- The examples in C, C++, Python and .NET build and run on Windows, and `scripts/gate-examples.ps1`
+  checks them there against the zip. `inc_watch_fd` gives an event there, not something to `poll`.
+- `inputcaps explain` reads right on Windows: it names buses other than Linux's (`vmbus`), prints a
+  battery without device nodes, and says "not known" instead of "no" for a path that wasn't found out
+  (a timeout, an API that wasn't asked), on Linux too.
 
 ### Changed
 

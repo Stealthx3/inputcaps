@@ -592,7 +592,7 @@ fn report(snap: &Snapshot, max_bytes: usize) -> Result<String, String> {
 /// Watches `scope_json` with `options_json` and delivers each new snapshot with its diff to `cb`.
 /// The first delivery is the starting snapshot (every device in `added`, `from_generation` 0);
 /// later ones follow hotplug. `mode` is [`INC_WATCH_THREAD`] or [`INC_WATCH_DISPATCH`]. Live
-/// system only (a fixture context has no hotplug), and Linux only so far. Returns a watch to free with
+/// system only (a fixture context has no hotplug), on Linux and Windows. Returns a watch to free with
 /// [`inc_watch_free`], or NULL on error.
 ///
 /// # Safety

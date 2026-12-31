@@ -79,6 +79,9 @@ jobs:
       # PowerShell.
       - name: Package
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+      # The examples against the zip, as an app maker would build them, and `explain`.
+      - name: Examples and explain
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\gate-examples.ps1
       # The runner has a signed-in desktop, which the lab guest's SSH login hasn't: Raw Input lists
       # devices only there, so this is the live check of devices in snapshots.
       - name: Live probe (signed-in desktop)
