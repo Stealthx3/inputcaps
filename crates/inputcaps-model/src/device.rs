@@ -369,10 +369,11 @@ pub enum CorrelationId {
     },
     /// The Plug and Play container that groups one physical unit's interfaces on Windows
     /// (`DEVPKEY_Device_ContainerId`, lower case without braces; the null container is never a
-    /// key). The form the caps libraries share. Added in 1.2.
+    /// key). The form the caps libraries share. Sensitive with the serial kind: a USB container
+    /// id is usually derived from the unit's serial number, the same on every PC. Added in 1.2.
     PnpContainer {
-        /// The container's GUID.
-        id: String,
+        /// The container's GUID (sensitive).
+        id: Sensitive,
     },
 }
 
@@ -427,8 +428,10 @@ impl Redact for DeviceName {
 
 impl Redact for CorrelationKey {
     fn redact(&mut self, policy: &RedactionPolicy) {
-        if let CorrelationId::Bluetooth { address } = &mut self.id {
-            address.redact(policy);
+        match &mut self.id {
+            CorrelationId::Bluetooth { address } => address.redact(policy),
+            CorrelationId::PnpContainer { id } => id.redact(policy),
+            _ => {}
         }
     }
 }

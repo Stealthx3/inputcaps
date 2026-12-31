@@ -143,10 +143,17 @@ for one physical unit is its Plug and Play container, the form InputCaps sets fo
 libraries to follow:
 
 ```json
-{"kind": "pnp_container", "id": "6f5c3a2e-1b4d-4c8e-9a7f-2d3e4f5a6b7c"}
+{"kind": "pnp_container", "id": {"kind": "serial", "clear": "6f5c3a2e-1b4d-4c8e-9a7f-2d3e4f5a6b7c"}}
 ```
 
-- `id` is `DEVPKEY_Device_ContainerId`, lower case, without braces.
+- `id` is `DEVPKEY_Device_ContainerId`, lower case, without braces, and a `Sensitive` value with
+  the serial kind: `clear`, or `redacted` with the hash of that lower-case form, by the caller's
+  redaction policy. The library collects it and the app censors it, as with serials.
+- Why sensitive: Microsoft documents that a USB device's container id is usually a version 5 UUID
+  hashed from its serial number, vendor and product id and revision, or fixed in its firmware, so
+  it is the same on every PC and identifies one physical unit like a serial does (*Avoiding Device
+  Container Conflicts*, learn.microsoft.com). For the same reason device ids carry only its hash
+  (`input:win-<hash>/<vid:pid>`), and `inputcaps windows-facts` prints it hashed.
 - The null container, `00000000-0000-0000-ffff-ffffffffffff`, which Windows gives every part of the
   computer itself, is never a key: it would join a laptop's keyboard, touchpad and speakers.
 - A Bluetooth unit also carries a `bluetooth` key with its address, as on Linux.
