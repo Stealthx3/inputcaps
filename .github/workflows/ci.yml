@@ -69,6 +69,17 @@ jobs:
       # PowerShell.
       - name: Package
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+      # The runner has a signed-in desktop, which the lab guest's SSH login hasn't: Raw Input lists
+      # devices only there, so this is the live check of devices in snapshots.
+      - name: Live probe (signed-in desktop)
+        run: |
+          target\release\inputcaps.exe windows-facts --source raw_input
+          $snap = target\release\inputcaps.exe probe | ConvertFrom-Json
+          $snap.devices | ForEach-Object { "{0}  {1}  {2}  {3}" -f $_.id, $_.class.value, ($_.transport.value | ConvertTo-Json -Compress), $_.identity.name.value }
+          "findings: " + (@($snap.findings | ForEach-Object { $_.code }) -join ', ')
+          $dev = $snap.layers | Where-Object layer -eq 'device'
+          if ($dev.availability.state -ne 'read') { "device layer: $($dev.availability | ConvertTo-Json -Compress)"; exit 1 }
+          if (@($snap.devices).Count -eq 0) { 'no devices in the snapshot'; exit 1 }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: inputcaps-windows-x86_64-dev

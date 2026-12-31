@@ -17,7 +17,7 @@ Command Prompt or PowerShell, in the folder it is in:
 
 | Source | What it lists | What it can't say |
 | --- | --- | --- |
-| `raw_input` | Every keyboard, mouse and HID collection: vendor, product and version, usage, buttons or keys, whether the interface is an XInput controller too (`IG_` in its name), whether it is Bluetooth | A device's own name; one device often has several entries |
+| `raw_input` | Every keyboard, mouse and HID collection: vendor, product and version, usage, buttons or keys, whether the interface is an XInput controller too (`IG_` in its name), whether it is Bluetooth, and where it sits in Plug and Play (container id, outermost enumerator, the name the device reports on its bus) | A device's own name; one device often has several entries |
 | `xinput` | The four slots: subtype, rumble motors, buttons, wireless, battery | Any name or id; a fifth controller |
 | `gaming_input` | Windows.Gaming.Input's `RawGameController` list: name, ids, axes, buttons, switches, wireless, motors | It starts empty and fills within a second or two, so it is watched for up to two seconds; an empty list means none appeared in that time |
 | `gameinput` | Whether the runtime that comes with Windows, and the redistributable, are in the system directory | Devices. The redistributable can also be installed elsewhere |
@@ -29,8 +29,16 @@ Command Prompt or PowerShell, in the folder it is in:
   Raw Input is one: in session 0 (a service, or an SSH login such as the lab's) Windows lists no
   raw-input devices at all, so an empty list there says `unavailable` instead of none. It needs a
   signed-in desktop session.
-- **`probe`** gives the environment (Windows' build, whether the process is in an AppContainer). Its
-  other layers say `unknown` (`not_implemented`), with the reason.
+- **`probe`** gives the environment (Windows' build, whether the process is in an AppContainer) and
+  the devices Raw Input lists, one per physical unit: Plug and Play's container id groups a unit's
+  interfaces (a keyboard's keys and media keys are one device). Parts of the computer itself share
+  the null container, so they are grouped by their outermost device instead. Each device has its
+  class (from the HID usages; a choice among several is marked inferred), vendor, product and
+  version, the name it reports on its bus, its transport from the outermost enumerator (USB,
+  Bluetooth, ACPI as platform, `ROOT` and `SWD` as software devices) and the container id as a
+  correlation key. Ids are `input:win-<container>/<vid:pid>`. Driver, mapping and remapper layers
+  say `not_implemented`; nodes and seats are Linux's. In session 0 the device layer says
+  `no_session`. XInput and Windows.Gaming.Input don't make devices of their own yet.
 - **The C library** (`inputcaps.dll`, `inputcaps.lib`, `inputcaps.h`) is the same API. It returns what
   `probe` does. `windows-facts` has no C function yet: its layout may change before 1.2.
 
@@ -46,7 +54,8 @@ never loaded.
 
 ## What doesn't work yet
 
-- Devices in snapshots, and with them device classes, input paths, findings and `explain`.
+- Input paths per API, XInput's and Windows.Gaming.Input's controllers joined to the devices, and with
+  them findings and `explain`.
 - `watch`: it says that hotplug isn't watched on this system. `inc_watch_new` returns an error the same
   way. The wake-up for dispatch mode is ready: `inc_watch_fd` will give an event handle.
 - `capture`, and `import` of a Linux capture (its symbolic links and `:` file names don't fit Windows).
@@ -57,8 +66,10 @@ never loaded.
 ### W1 Backends
 1. ~~The core, the command line and the C library build for Windows; environment; the four sources as
    facts.~~ Done.
-2. Devices in snapshots. A physical device is found by its container id (SetupAPI), which groups the
-   interfaces of one unit; no source is made primary, and what each one sees becomes the device's paths.
+2. Devices in snapshots. A physical device is found by its container id (Plug and Play), which groups
+   the interfaces of one unit; no source is made primary, and what each one sees becomes the device's
+   paths. Part 1, Raw Input's devices, is done; part 2 joins XInput and Windows.Gaming.Input and adds
+   the paths.
 3. Hotplug through `CM_Register_Notification`, which needs no window.
 4. HID report descriptors, driver names, battery and link, as on Linux where Windows says so.
 5. GameInput's device list, only when an app has brought the runtime. Open: the redistributable's licence

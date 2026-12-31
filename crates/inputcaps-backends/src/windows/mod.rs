@@ -16,8 +16,18 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod devices;
 #[cfg(windows)]
 mod live;
+
+/// The devices in scope on the running Windows system, and whether they could be read.
+#[cfg(windows)]
+pub(crate) fn live_devices(
+    scope: &inputcaps_model::ProbeScope,
+    at: u64,
+) -> (Vec<inputcaps_model::Device>, inputcaps_model::Availability) {
+    live::devices(scope, at)
+}
 
 /// Identifies this document's layout.
 pub const FACTS_FORMAT: &str = "inputcaps-windows-facts-v1";
@@ -190,10 +200,38 @@ pub struct RawDevice {
     /// For keyboards.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keyboard: Option<KeyboardFacts>,
+    /// Where the interface sits in Plug and Play, which groups it with the others of its unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pnp: Option<PnpPlace>,
     /// Why details are missing, when a call failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
+
+/// Where a Raw Input interface sits in Plug and Play (Configuration Manager).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PnpPlace {
+    /// `DEVPKEY_Device_ContainerId`, lower case without braces: one physical unit's interfaces
+    /// share it. Absent, or [`NULL_CONTAINER`] for parts of the computer itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container_id: Option<String>,
+    /// The enumerator of the outermost device in the same container (`USB`, `BTHENUM`,
+    /// `BTHLEDEVICE`, `ACPI`, `ROOT`, `SWD`, …): how the unit reaches the computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enumerator: Option<String>,
+    /// The name the device reports on its bus (`DEVPKEY_Device_BusReportedDeviceDesc`), from the
+    /// nearest device in the container that has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus_name: Option<String>,
+    /// A hash of the outermost device's instance id, so a unit with no container of its own (the
+    /// computer's keyboard, touchpad) still gets a stable id. The instance id itself can hold a
+    /// serial number, so it isn't kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_hash: Option<String>,
+}
+
+/// The container Windows gives devices that are part of the computer itself.
+pub const NULL_CONTAINER: &str = "00000000-0000-0000-ffff-ffffffffffff";
 
 impl RawDevice {
     /// An entry with what its interface name says.
@@ -213,6 +251,7 @@ impl RawDevice {
             bluetooth: BLUETOOTH_HID.iter().any(|s| upper.contains(s)),
             mouse: None,
             keyboard: None,
+            pnp: None,
             error: None,
         }
     }

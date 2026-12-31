@@ -770,6 +770,11 @@
           "description": "The library itself failed: its probe thread stopped or a backend panicked (a bug, not a\nslow system; the context starts a new thread for the next call). Added in 1.1.",
           "type": "string",
           "const": "internal"
+        },
+        {
+          "description": "The source answers only to a process of a signed-in desktop session, and this one runs\noutside it (Windows' session 0: services, SSH logins). DisplayCaps' name. Added in 1.2.",
+          "type": "string",
+          "const": "no_session"
         }
       ]
     },
@@ -2223,6 +2228,11 @@
           "description": "`/dev/uhid`: a HID device that real HID drivers bind to.",
           "type": "string",
           "const": "uhid"
+        },
+        {
+          "description": "A device a program enumerates in software (Windows' `ROOT` and `SWD` enumerators, e.g.\nremote-desktop input or a virtual controller driver). Added in 1.2.",
+          "type": "string",
+          "const": "software"
         }
       ]
     },
@@ -4172,6 +4182,24 @@
           "required": [
             "kind",
             "physical_address"
+          ]
+        },
+        {
+          "description": "The Plug and Play container that groups one physical unit's interfaces on Windows\n(`DEVPKEY_Device_ContainerId`, lower case without braces). Added in 1.2.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pnp_container"
+            },
+            "id": {
+              "description": "The container's GUID.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
           ]
         }
       ]
