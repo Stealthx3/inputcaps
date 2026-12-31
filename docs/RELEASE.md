@@ -38,7 +38,7 @@ Where each piece can be proved:
 | **7.6 HID descriptor summary** (done) | `HidP_GetCaps` on the preparsed data Raw Input holds for a HID collection: no device opened, nothing read or written | Hyper-V's mouse collection | QEMU's USB tablet | Pads (usages, buttons, axes) |
 | **7.6 Battery** | XInput's battery (in the facts already) into the device; Bluetooth LE battery service | — | — | Wireless Xbox pad; a Bluetooth pad |
 | **7.6 Link** | USB speed and polling interval: Windows exposes neither without talking to the hub, so these say `not_exposed` | Unit test | — | — |
-| **7.6 GameInput's devices** | Loading GameInput only when the app has brought it (decided), after its terms are read and sent; an option to turn it off | — | With an app that brings it | A pad seen through GameInput |
+| **7.6 GameInput's devices** | Loading GameInput only when the app has brought it (decided). **Parked:** Microsoft's terms, read 31 Dec, don't clearly cover a library loading the runtime and put conditions on apps that ship it; back with the owner. Until then InputCaps only checks whether the runtime is there | — | With an app that brings it | A pad seen through GameInput |
 | **7.7 Double input** | An `IG_` unit read through Raw Input and XInput: a finding naming both APIs | Rule test on made-up facts | A simulated XInput pad | An Xbox pad |
 | **7.7 Four-controller ceiling** | More Xbox-style units than XInput's four slots: a finding | Rule test | Five simulated pads | Five pads |
 | **7.7 Steam Input** | How Steam's virtual pad and the hidden real one look in each API, without looking into Steam's process | — | — (decided: owner's hardware only) | A pad with Steam's Big Picture running |
@@ -56,7 +56,10 @@ Where each piece can be proved:
    own, never installed or fetched. The docs and the path's reason say that loading may start the
    GameInput service, and apps get an option to turn it off. Before the loading code, Microsoft's
    terms for GameInput and its redistributable are read and sent to the coordinating session;
-   anything unclear goes back to the owner.
+   anything unclear goes back to the owner. Read on 31 Dec: the terms grant use for "your
+   applications" and distribution under conditions (indemnity, end-user terms, no source-disclosure
+   licence); nothing addresses a library, and the redistributable's page was missing. Sent back to
+   the owner; no loading code until then.
 2. **Simulated pads** (coordinating session): usbredir HID gadgets from icesuite-lab's device guest;
    nothing installed in Windows. Changes icesuite-lab needs go to the coordinating session as a
    proposal.
