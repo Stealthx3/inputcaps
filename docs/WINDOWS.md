@@ -1,8 +1,8 @@
 # InputCaps on Windows (WS5, 1.2)
 
-Status, 30 December 2026: **the first step is in, the port is not finished.** `inputcaps.exe` runs on
-Windows and prints what four of Windows' input APIs report. Devices, hotplug and diagnostics in
-snapshots, the parts apps build on, are still Linux only. Nothing for Windows is released.
+Status, 31 December 2026: **the code is written, the checks aren't finished.** Devices, input paths, hotplug,
+findings and captures work on Windows. No real controller has been connected yet, and nothing for
+Windows is released. What is left is in WINDOWS-GATE.md, in the repository's `docs` folder.
 
 ## What works now
 

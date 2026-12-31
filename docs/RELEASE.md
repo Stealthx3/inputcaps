@@ -2,8 +2,9 @@
 # Release 1.2.0 (Linux and Windows): the gate
 
 Status, 31 December 2026: **not ready.** 7.1 to 7.6 are merged, and 7.7 except Steam Input,
-which needs the owner's hardware. Left are 7.8 (capture and the examples on Windows) and 7.9 (the comparison
-with Windows' own tools, the release notes). The short version for the owner is
+which needs the owner's hardware. Of 7.8, `capture` is merged and the
+examples are in review; a real capture from Windows 11 is left. Of 7.9, the notes are drafted
+([release-notes-1.2.md](release-notes-1.2.md)); the comparison with Windows' own tools is left. The short version for the owner is
 [WINDOWS-GATE.md](WINDOWS-GATE.md). Nothing for 1.2 is
 tagged or released. The tag and the release are the owner's, through the coordinating session.
 

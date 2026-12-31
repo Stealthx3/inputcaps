@@ -12,8 +12,7 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
 
 - Windows, first step ([docs/WINDOWS.md](WINDOWS.md)): the core, the `inputcaps` tool and
   `inputcaps.dll` build and run there, with no redistributable to install. Snapshots name Windows' build
-  and whether the process is in an AppContainer; devices, hotplug and findings are still Linux only and
-  say so.
+  and whether the process is in an AppContainer.
 - `inputcaps windows-facts [--source NAME]…`: what Raw Input, XInput and Windows.Gaming.Input each
   report, and whether GameInput's runtime is there. No input is read and nothing is sent to a device.
 - Devices in snapshots on Windows (PLAN 7.4, part 1): Raw Input's interfaces grouped into one device
