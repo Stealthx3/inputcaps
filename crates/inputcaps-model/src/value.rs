@@ -116,6 +116,9 @@ pub enum UnknownReason {
     /// The library itself failed: its probe thread stopped or a backend panicked (a bug, not a
     /// slow system; the context starts a new thread for the next call). Added in 1.1.
     Internal,
+    /// The source answers only to a process of a signed-in desktop session, and this one runs
+    /// outside it (Windows' session 0: services, SSH logins). DisplayCaps' name. Added in 1.2.
+    NoSession,
 }
 
 /// Where and when a value was read.

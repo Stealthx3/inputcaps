@@ -27,6 +27,7 @@ fn summary(devices: &[Device]) -> String {
                 match via {
                     VirtualVia::Uinput => "uinput",
                     VirtualVia::Uhid => "uhid",
+                    VirtualVia::Software => "software",
                 },
                 if creator.is_some() { " (steam)" } else { "" }
             ),

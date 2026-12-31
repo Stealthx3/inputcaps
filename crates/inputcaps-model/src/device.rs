@@ -101,6 +101,9 @@ pub enum VirtualVia {
     Uinput,
     /// `/dev/uhid`: a HID device that real HID drivers bind to.
     Uhid,
+    /// A device a program enumerates in software (Windows' `ROOT` and `SWD` enumerators, e.g.
+    /// remote-desktop input or a virtual controller driver). Added in 1.2.
+    Software,
 }
 
 /// One device with everything reported about it (within the probe scope).
@@ -358,6 +361,12 @@ pub enum CorrelationId {
     Cec {
         /// Physical address.
         physical_address: String,
+    },
+    /// The Plug and Play container that groups one physical unit's interfaces on Windows
+    /// (`DEVPKEY_Device_ContainerId`, lower case without braces). Added in 1.2.
+    PnpContainer {
+        /// The container's GUID.
+        id: String,
     },
 }
 

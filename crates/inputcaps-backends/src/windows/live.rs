@@ -114,6 +114,34 @@ pub(super) fn raw_input() -> Answer<RawInputFacts> {
     }
 }
 
+/// The devices in scope, from Raw Input and Plug and Play, and whether they could be read.
+pub(super) fn devices(
+    scope: &inputcaps_model::ProbeScope,
+    at: u64,
+) -> (Vec<inputcaps_model::Device>, inputcaps_model::Availability) {
+    use inputcaps_model::{Availability, UnknownReason};
+    match raw_list() {
+        Err(e) => (
+            vec![],
+            Availability::Unknown {
+                reason: UnknownReason::ReadError,
+                detail: Some(format!("GetRawInputDeviceList: {e}")),
+            },
+        ),
+        Ok(list) if let Some(detail) = raw_list_hidden(list.len(), session_id()) => (
+            vec![],
+            Availability::Unknown {
+                reason: UnknownReason::NoSession,
+                detail: Some(detail),
+            },
+        ),
+        Ok(list) => {
+            let raw: Vec<RawDevice> = list.iter().map(raw_device).collect();
+            (super::devices::devices(&raw, scope, at), Availability::Read)
+        }
+    }
+}
+
 fn raw_list() -> Result<Vec<RAWINPUTDEVICELIST>, String> {
     let each = size_of::<RAWINPUTDEVICELIST>() as u32;
     // A device that arrives between the two calls makes the second fail; then ask again.
@@ -170,7 +198,9 @@ fn raw_device(entry: &RAWINPUTDEVICELIST) -> RawDevice {
         RIM_TYPEKEYBOARD => RawKind::Keyboard,
         _ => RawKind::Hid,
     };
-    let mut d = RawDevice::from_interface(kind, raw_name(entry.hDevice).as_deref());
+    let name = raw_name(entry.hDevice);
+    let mut d = RawDevice::from_interface(kind, name.as_deref());
+    d.pnp = name.as_deref().and_then(pnp::place);
     let mut info = RID_DEVICE_INFO {
         cbSize: size_of::<RID_DEVICE_INFO>() as u32,
         ..Default::default()
@@ -395,5 +425,147 @@ pub(super) fn gameinput() -> Answer<GameInputFacts> {
             inbox_runtime: dir.join("GameInput.dll").exists(),
             redistributable_in_system_directory: dir.join("GameInputRedist.dll").exists(),
         },
+    }
+}
+
+/// Plug and Play (Configuration Manager): where a Raw Input interface sits, read-only.
+mod pnp {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_Get_DevNode_PropertyW, CM_Get_Device_Interface_PropertyW, CM_Get_Parent,
+        CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CONFIGRET, CR_BUFFER_SMALL, CR_SUCCESS,
+    };
+    use windows::Win32::Devices::Properties::{
+        DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_ContainerId,
+        DEVPKEY_Device_EnumeratorName, DEVPKEY_Device_InstanceId, DEVPROPTYPE,
+    };
+    use windows::Win32::Foundation::DEVPROPKEY;
+    use windows::core::PCWSTR;
+
+    use crate::windows::{NULL_CONTAINER, PnpPlace};
+
+    /// How far up the tree a unit is looked for (a USB composite pad is three or four levels).
+    const MAX_UP: usize = 8;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// A property's bytes, through a call that first gives the size.
+    fn bytes(
+        get: impl Fn(*mut DEVPROPTYPE, Option<*mut u8>, *mut u32) -> CONFIGRET,
+    ) -> Option<Vec<u8>> {
+        let mut ty = DEVPROPTYPE::default();
+        let mut size = 0u32;
+        let r = get(&mut ty, None, &mut size);
+        if r != CR_BUFFER_SMALL || size == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        (get(&mut ty, Some(buf.as_mut_ptr()), &mut size) == CR_SUCCESS).then(|| {
+            buf.truncate(size as usize);
+            buf
+        })
+    }
+
+    fn text(b: Vec<u8>) -> Option<String> {
+        let w: Vec<u16> = b
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
+        let end = w.iter().position(|c| *c == 0).unwrap_or(w.len());
+        (end > 0).then(|| String::from_utf16_lossy(&w[..end]))
+    }
+
+    fn node(dev: u32, key: &DEVPROPKEY) -> Option<Vec<u8>> {
+        bytes(|ty, buf, size| {
+            // SAFETY: `buf` is None or has room for `*size` bytes, as `bytes` arranges.
+            unsafe { CM_Get_DevNode_PropertyW(dev, key, ty, buf, size, 0) }
+        })
+    }
+
+    fn node_text(dev: u32, key: &DEVPROPKEY) -> Option<String> {
+        node(dev, key).and_then(text)
+    }
+
+    /// The container id, lower case without braces. A GUID is stored as a little-endian u32,
+    /// two little-endian u16 and eight bytes.
+    fn container(dev: u32) -> Option<String> {
+        let b = node(dev, &DEVPKEY_Device_ContainerId)?;
+        let b: [u8; 16] = b.get(..16)?.try_into().ok()?;
+        let d1 = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let d2 = u16::from_le_bytes([b[4], b[5]]);
+        let d3 = u16::from_le_bytes([b[6], b[7]]);
+        let tail: String = b[10..].iter().map(|x| format!("{x:02x}")).collect();
+        Some(format!(
+            "{d1:08x}-{d2:04x}-{d3:04x}-{:02x}{:02x}-{tail}",
+            b[8], b[9]
+        ))
+    }
+
+    fn parent(dev: u32) -> Option<u32> {
+        let mut p = 0u32;
+        // SAFETY: writes one devnode handle.
+        (unsafe { CM_Get_Parent(&mut p, dev, 0) } == CR_SUCCESS).then_some(p)
+    }
+
+    /// Where the interface `name` sits: its container, and the outermost device of that container.
+    pub(super) fn place(name: &str) -> Option<PnpPlace> {
+        let w = wide(name);
+        let instance = bytes(|ty, buf, size| {
+            // SAFETY: `w` is a NUL-terminated interface name; `buf` as in `bytes`.
+            unsafe {
+                CM_Get_Device_Interface_PropertyW(
+                    PCWSTR(w.as_ptr()),
+                    &DEVPKEY_Device_InstanceId,
+                    ty,
+                    buf,
+                    size,
+                    0,
+                )
+            }
+        })
+        .and_then(text)?;
+        let wi = wide(&instance);
+        let mut dev = 0u32;
+        // SAFETY: `wi` is a NUL-terminated instance id; writes one devnode handle.
+        if unsafe { CM_Locate_DevNodeW(&mut dev, PCWSTR(wi.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) }
+            != CR_SUCCESS
+        {
+            return None;
+        }
+        let own = container(dev);
+        let null = own.as_deref().is_none_or(|c| c == NULL_CONTAINER);
+        let mut top = dev;
+        let mut bus_name = node_text(dev, &DEVPKEY_Device_BusReportedDeviceDesc);
+        for _ in 0..MAX_UP {
+            // A unit of its own: up while the container stays the same. A part of the computer
+            // (null container): up through the HID collections only, or every built-in device
+            // would become one unit.
+            let up = if null {
+                node_text(top, &DEVPKEY_Device_EnumeratorName)
+                    .is_some_and(|e| e.eq_ignore_ascii_case("HID"))
+            } else {
+                true
+            };
+            let Some(p) = parent(top).filter(|_| up) else {
+                break;
+            };
+            if !null && container(p) != own {
+                break;
+            }
+            top = p;
+            if bus_name.is_none() {
+                bus_name = node_text(top, &DEVPKEY_Device_BusReportedDeviceDesc);
+            }
+        }
+        Some(PnpPlace {
+            container_id: own,
+            enumerator: node_text(top, &DEVPKEY_Device_EnumeratorName),
+            bus_name,
+            unit_hash: node_text(top, &DEVPKEY_Device_InstanceId)
+                .map(|i| inputcaps_model::redact::stable_hash(&i.to_ascii_uppercase())),
+        })
     }
 }

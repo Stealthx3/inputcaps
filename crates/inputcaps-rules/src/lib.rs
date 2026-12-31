@@ -173,6 +173,10 @@ pub fn device_facts(s: &Snapshot, d: &Device) -> Facts {
                 via: VirtualVia::Uhid,
                 ..
             } => "uhid",
+            Origin::Virtual {
+                via: VirtualVia::Software,
+                ..
+            } => "software",
         }),
     );
     if let Origin::Virtual {
