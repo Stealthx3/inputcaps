@@ -21,14 +21,14 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows::Win32::System::LibraryLoader::{
-    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
-    GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    GetModuleHandleExW, GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+    LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows::core::{PCWSTR, s};
 
 use super::gameinput_abi::GameInputInitialize;
 use super::gameinput_call::controllers;
-use super::live::{described, runtime_files, same_path};
+use super::live::{described, keep_own_code, runtime_files, same_path};
 use super::{Brought, GameInputAnswer, GameInputRuntime, brought};
 use crate::runtime::GameInputUse;
 
@@ -280,23 +280,6 @@ impl Asked {
             }
         }
     }
-}
-
-/// Keeps the library this code is in (`inputcaps.dll`, or the app itself) loaded until the process
-/// ends. The reader's thread may outlast the probe and the app's use of InputCaps, and it must not
-/// return into code that is gone.
-fn keep_own_code() -> Result<(), String> {
-    let here = PCWSTR(keep_own_code as *const u16);
-    let mut m = HMODULE::default();
-    // SAFETY: with this flag the "name" is an address in the library asked for; it isn't read.
-    unsafe {
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-            here,
-            &mut m,
-        )
-    }
-    .map_err(|e| format!("GetModuleHandleEx: {}", described(&e)))
 }
 
 /// The runtime's export. The library is kept from then on; one without the export is let go.

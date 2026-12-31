@@ -549,6 +549,9 @@ pub enum GameInputAnswer {
     },
 }
 
+#[cfg(windows)]
+pub(crate) use live::keep_own_code;
+
 /// Which copy of GameInput a probe may use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Brought {

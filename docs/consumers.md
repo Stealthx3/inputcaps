@@ -70,6 +70,9 @@ time watched, not "not listed". An app that wants the whole list asks with `gami
 probes again a moment later. Windows.Gaming.Input is asked only when paths are in scope and there
 is a pad or joystick.
 
+On Windows `inputcaps.dll` stays loaded from the first probe until your process ends, even if you unload
+it. A probe that passed its deadline leaves its thread to finish, and that thread needs the library's code.
+
 ### GameInput
 
 InputCaps never installs, ships or downloads Microsoft's GameInput. Whether it uses a copy is up to your
@@ -101,8 +104,6 @@ InputCaps has used a copy, later probes use the same one, also without `true`. W
   until the call returns, and no second one runs meanwhile.
 - GameInput then stays loaded for the life of your process, as with Microsoft's own loader. A library
   without the function InputCaps needs is let go at once and not loaded again.
-- `inputcaps.dll` stays loaded too, even if you unload it: a thread of its own may still be waiting for
-  GameInput.
 - If you ship GameInput, you answer for Microsoft's licence terms.
 
 InputCaps asks for the list of controllers only. It reads no input, sends no rumble and leaves the

@@ -25,9 +25,16 @@ _Standard: VM-LAB-STANDARD v1.4 · Created 2026-12-17_
   ir-keytable and cec-ctl, lirc, kept stopped), the generic Debian kernel (the base image's cloud kernel
   has no rc-loopback or vivid: the script sets the generic kernel as the boot default, then a second run
   after a reboot removes the cloud kernel), Rust by rust-toolchain.toml, cargo-deny, cargo-fuzz on the
-  pinned nightly. Ends by loading uhid, uinput, rc-loopback and vivid.
+  pinned nightly, and Miri on the same one. Ends by loading uhid, uinput, rc-loopback and vivid.
 - The guest's disk is thin (a qcow2 overlay on the base volume) with `discard=unmap`, so freed blocks
   return to VMDisks.
+
+Miri checks the unsafe part of the GameInput calls against a made-up runtime. It leaks on purpose, so the
+leak check is off:
+
+```bash
+MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-ignore-leaks" cargo +nightly-2026-11-25 miri test -p inputcaps-backends --lib gameinput_call
+```
 
 ## Simulated devices (scripts/sim/simdev.py, as root in the guest)
 | Kind | Interface | What the kernel does with it |
