@@ -146,7 +146,6 @@ fn sanitize(s: &str) -> String {
         .to_string()
 }
 
-/// The stable id: where the device is, plus its ids; never a serial or an address in the clear.
 /// Whether this is a Bluetooth device that BlueZ carries over uhid: Bluetooth LE always, classic
 /// Bluetooth by default in recent versions (5.74 has it on, 5.72 off). It then sits under
 /// `/sys/devices/virtual/misc/uhid/` like a program's virtual device.
@@ -169,6 +168,7 @@ fn bluez_pattern(key: &str, bus: Option<u16>, uniq: Option<&str>, phys: Option<&
         && !uniq.eq_ignore_ascii_case(phys)
 }
 
+/// The stable id: where the device is, plus its ids; never a serial or an address in the clear.
 fn device_id(g: &Group, d: &InputDev) -> String {
     let ids = format!(
         "{:04x}:{:04x}",
@@ -536,6 +536,7 @@ pub(crate) fn devices(
                     DriverInfo {
                         name: name.clone(),
                         module: None,
+                        version: None,
                         // A fallback when the quirk pack names another driver for this id; a
                         // specific driver otherwise; unknown for hid-generic on an id the pack
                         // doesn't know.

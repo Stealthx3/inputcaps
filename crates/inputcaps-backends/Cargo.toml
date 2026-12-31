@@ -26,6 +26,7 @@ windows = { workspace = true, features = [
   "Gaming_Input",
   "Gaming_Input_ForceFeedback",
   "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_HumanInterfaceDevice",
   "Win32_Devices_Properties",
   "Wdk_System_SystemServices",
   "Win32_Foundation",

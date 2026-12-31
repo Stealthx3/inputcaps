@@ -44,7 +44,13 @@ Command Prompt or PowerShell, in the folder it is in:
   `virtual`, whatever it calls itself; this is not yet checked against a real ViGEm pad. A USB
   unit's serial and a Bluetooth unit's address are in `uniq`, sensitive, as on Linux. A failed
   Plug and Play or Raw Input call makes the device `partial`, with the call and its code in the
-  fields it left unknown. Driver, mapping and remapper layers
+  fields it left unknown. The driver layer names the unit's driver service and version (the one
+  nearest the interface, past the generic HID keyboard and mouse class drivers). A HID collection's
+  summary (applications, reports, vendor pages) comes from the preparsed data Raw Input already
+  holds, through `HidP_GetCaps`, so no device is opened; Windows gives one size per report kind, so
+  a summary with several report ids of one kind is marked inferred, and a keyboard or mouse that
+  Raw Input lists as such has none. Link speed and polling interval say `not_exposed`. Mapping and
+  remapper layers
   say `not_implemented`; nodes and seats are Linux's. In session 0 the device layer says
   `no_session`.
 - **`watch`** (`inputcaps watch`, `inc_watch_new`) re-probes when a device comes, goes or changes.

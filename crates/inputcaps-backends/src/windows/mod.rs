@@ -207,6 +207,13 @@ pub struct RawDevice {
     /// Where the interface sits in Plug and Play, which groups it with the others of its unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pnp: Option<PnpPlace>,
+    /// A HID collection's capabilities (HID entries only: Raw Input has no preparsed data for
+    /// its keyboard and mouse entries).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hid_caps: Option<HidCaps>,
+    /// Why a HID collection's capabilities are missing: the call that failed, with its code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hid_caps_error: Option<String>,
     /// Why details are missing, when a call failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -244,9 +251,48 @@ pub struct PnpPlace {
     /// ([`bluetooth_address_in_instance`]). Sensitive, likewise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bluetooth_address: Option<String>,
+    /// The driver service nearest the interface, walking up the unit (`HidUsb`, `HidBth`,
+    /// `xusb22`, `i8042prt`, a vendor's), past the generic keyboard and mouse class drivers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<String>,
+    /// That driver's `DriverVersion`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver_version: Option<String>,
     /// Why the place is incomplete, with Configuration Manager's code, when a call failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// The HID class's own keyboard and mouse drivers: generic layers over every HID keyboard and
+/// mouse, not the driver that makes the device work.
+pub const GENERIC_HID_SERVICES: [&str; 2] = ["kbdhid", "mouhid"];
+
+/// What a HID collection's preparsed data says (`HidP_GetCaps` and the button and value caps),
+/// from Raw Input (`RIDI_PREPARSEDDATA`): no device is opened for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HidCaps {
+    /// Top-level collection's usage page.
+    pub usage_page: u16,
+    /// Top-level collection's usage.
+    pub usage: u16,
+    /// The largest input, output and feature report, in bytes, report id byte included (Windows
+    /// gives one size per kind).
+    pub input_bytes: u16,
+    /// As above, output.
+    pub output_bytes: u16,
+    /// As above, feature.
+    pub feature_bytes: u16,
+    /// Report ids the input, output and feature caps name (empty: no ids, one report).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_ids: Vec<u8>,
+    /// As above, output.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_ids: Vec<u8>,
+    /// As above, feature.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feature_ids: Vec<u8>,
+    /// Whether any cap's usage page is vendor-defined (`0xFF00..`).
+    pub vendor_defined: bool,
 }
 
 /// Whether an enumerator is a software bus: devices on it are made by a program, not plugged in.
@@ -298,6 +344,8 @@ impl RawDevice {
             mouse: None,
             keyboard: None,
             pnp: None,
+            hid_caps: None,
+            hid_caps_error: None,
             error: None,
         }
     }
