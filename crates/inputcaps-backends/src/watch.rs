@@ -72,7 +72,9 @@ mod source {
             let (tx, rx) = mpsc::channel();
             let stop = Arc::new(AtomicBool::new(false));
             let s = crate::windows::events::start(tx, stop.clone(), Duration::from_millis(50))
-                .ok_or_else(|| std::io::Error::other("the watch's hidden window couldn't be made"))?;
+                .ok_or_else(|| {
+                    std::io::Error::other("the watch's hidden window couldn't be made")
+                })?;
             Ok(Self {
                 rx,
                 stop,
