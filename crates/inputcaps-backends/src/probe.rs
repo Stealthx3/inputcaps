@@ -192,6 +192,8 @@ pub(crate) fn probe_inner(
     let wants_devices = device_layers.iter().any(|l| scope.layers.includes(l))
         && !scope.device_classes.is_empty()
         && !scope.devices.is_empty();
+    // Live on Windows the devices come from Raw Input and Plug and Play, not the Linux readers.
+    let win = cfg!(windows) && matches!(root, SystemRoot::Live);
     let mut tasks: Vec<Box<dyn Task<Read> + '_>> = vec![];
     if scope.layers.includes(&LayerKind::Environment) {
         tasks.push(Box::new(EnvironmentTask {
@@ -200,7 +202,7 @@ pub(crate) fn probe_inner(
             out: None,
         }));
     }
-    if wants_devices {
+    if wants_devices && !win {
         tasks.push(Box::new(SysfsTask { root, out: None }));
     }
     let mut read = Read::default();
@@ -302,6 +304,14 @@ pub(crate) fn probe_inner(
         }
         _ => vec![],
     };
+    #[cfg(windows)]
+    let win_read = (win && wants_devices).then(|| crate::windows::live_devices(scope, now));
+    #[cfg(not(windows))]
+    let win_read: Option<(Vec<inputcaps_model::Device>, Availability)> = None;
+    let win_availability = win_read.map(|(d, a)| {
+        devices = d;
+        a
+    });
 
     // Stick drift: an opt-in, for pads only, on the live system.
     if let (Some(sample), SystemRoot::Live) = (opts.drift_sample, root)
@@ -352,16 +362,11 @@ pub(crate) fn probe_inner(
     };
     let environment = read.environment.and_then(Result::ok);
     let device_availability = match &enumeration {
+        _ if let Some(a) = &win_availability => a.clone(),
         Some(_) if matches!(root, SystemRoot::Live) && !cfg!(target_os = "linux") => {
             Availability::Unknown {
                 reason: UnknownReason::NotImplemented,
-                detail: Some(if cfg!(windows) {
-                    "devices aren't in snapshots on Windows yet; `inputcaps windows-facts` lists what \
-                     each Windows input API sees"
-                        .into()
-                } else {
-                    "devices are read on Linux only so far".into()
-                }),
+                detail: Some("devices are read on Linux and Windows only so far".into()),
             }
         }
         Some(Ok(en)) if en.listed => Availability::Read,
@@ -482,7 +487,8 @@ pub(crate) fn probe_inner(
     if scope.fields.includes(&FieldGroup::Findings) {
         inputcaps_rules::analyze(&mut snap, &crate::depth::rules(root, opts));
     }
-    if scope.fields.includes(&FieldGroup::Paths) {
+    // The Linux APIs' paths (SDL, evdev, the compositor); none of them exists live on Windows.
+    if scope.fields.includes(&FieldGroup::Paths) && !win {
         inputcaps_rules::paths(&mut snap);
     }
     snap.redact(&opts.redaction.clone().unwrap_or_default());
