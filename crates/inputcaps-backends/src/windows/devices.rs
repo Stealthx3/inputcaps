@@ -274,7 +274,7 @@ fn layer_state(
     layer: LayerKind,
     transport_known: bool,
     partial: bool,
-    driver_known: bool,
+    driver: &Value<DriverInfo>,
 ) -> Option<Availability> {
     let not_yet = |what: &str| Availability::Unknown {
         reason: UnknownReason::NotImplemented,
@@ -286,10 +286,13 @@ fn layer_state(
         LayerKind::Device => Availability::Read,
         LayerKind::Transport if transport_known => Availability::Read,
         LayerKind::Transport => Availability::Partial,
-        LayerKind::KernelDriver if driver_known => Availability::Read,
-        LayerKind::KernelDriver => Availability::Unknown {
-            reason: UnknownReason::NotExposed,
-            detail: Some("Plug and Play names no driver service for this unit".into()),
+        // The field's own reason, so the two always say the same.
+        LayerKind::KernelDriver => match driver {
+            Value::Known { .. } => Availability::Read,
+            Value::Unknown { reason, detail } => Availability::Unknown {
+                reason: *reason,
+                detail: detail.clone(),
+            },
         },
         LayerKind::Nodes => Availability::Unknown {
             reason: UnknownReason::NotExposed,
@@ -610,23 +613,53 @@ pub fn devices(
         }
         let partial = raw_error.is_some() || pnp_error.is_some();
         // The driver: the HID collection's, else any interface's.
-        let driver = g
+        let driver = match g
             .iter()
             .filter(|d| d.kind == RawKind::Hid)
             .chain(g.iter())
-            .find_map(|d| d.pnp.as_ref().filter(|p| p.driver.is_some()));
+            .find_map(|d| d.pnp.as_ref().filter(|p| p.driver.is_some()))
+        {
+            Some(p) => Value::measured(
+                DriverInfo {
+                    name: p.driver.clone().unwrap_or_default(),
+                    module: None,
+                    // Windows has no generic fallback the way Linux's hid-generic is one.
+                    fallback: None,
+                    version: p.driver_version.clone(),
+                },
+                prov(
+                    LayerKind::KernelDriver,
+                    "CfgMgr32",
+                    &cm("DEVPKEY_Device_Service"),
+                ),
+            ),
+            None => pnp_unknown(&pnp_error, "Plug and Play names no driver service"),
+        };
         let hid_caps: Vec<&HidCaps> = g.iter().filter_map(|d| d.hid_caps.as_ref()).collect();
+        // A HID collection whose capabilities couldn't be read, with the call that failed.
+        let hid_error = g
+            .iter()
+            .filter(|d| d.kind == RawKind::Hid && d.hid_caps.is_none())
+            .map(|d| {
+                d.hid_caps_error
+                    .clone()
+                    .or_else(|| d.error.clone())
+                    .unwrap_or_else(|| "the collection's HID capabilities weren't read".into())
+            })
+            .next();
+        let hid_partial = hid_error.is_some() && field(FieldGroup::Capabilities);
         let layers = LayerKind::ALL
             .iter()
             .copied()
             .filter(|l| layer(*l))
             .filter_map(|l| {
-                layer_state(l, transport_v.is_some(), partial, driver.is_some()).map(
-                    |availability| LayerState {
+                let partial = partial || (l == LayerKind::Device && hid_partial);
+                layer_state(l, transport_v.is_some(), partial, &driver).map(|availability| {
+                    LayerState {
                         layer: l,
                         availability,
-                    },
-                )
+                    }
+                })
             })
             .collect();
         out.push(Device {
@@ -644,40 +677,30 @@ pub fn devices(
                 None => pnp_unknown(&pnp_error, "Plug and Play names no enumerator"),
             },
             nodes: vec![],
-            driver: (layer(LayerKind::KernelDriver) && field(FieldGroup::Driver)).then(|| {
-                match driver {
-                    Some(p) => Value::measured(
-                        DriverInfo {
-                            name: p.driver.clone().unwrap_or_default(),
-                            module: None,
-                            // Windows has no generic fallback the way Linux's hid-generic is one.
-                            fallback: None,
-                            version: p.driver_version.clone(),
-                        },
-                        prov(
-                            LayerKind::KernelDriver,
-                            "CfgMgr32",
-                            &cm("DEVPKEY_Device_Service"),
-                        ),
-                    ),
-                    None => pnp_unknown(&pnp_error, "Plug and Play names no driver service"),
-                }
-            }),
+            driver: (layer(LayerKind::KernelDriver) && field(FieldGroup::Driver)).then_some(driver),
             hid: (layer(LayerKind::Device) && field(FieldGroup::Capabilities)).then(|| {
-                if hid_caps.is_empty() {
-                    Value::unknown(
+                match (hid_caps.as_slice(), hid_error) {
+                    ([], Some(e)) => Value::unknown(UnknownReason::ReadError, Some(e)),
+                    ([], None) => Value::unknown(
                         UnknownReason::NotExposed,
                         Some(
                             "Raw Input keeps HID capabilities for HID collections only; this \
                              unit's keyboard or mouse comes through its own driver"
                                 .to_string(),
                         ),
-                    )
-                } else {
-                    hid_descriptor(
-                        &hid_caps,
-                        prov(LayerKind::Device, "hid.dll", "HidP_GetCaps"),
-                    )
+                    ),
+                    (caps, None) => {
+                        hid_descriptor(caps, prov(LayerKind::Device, "hid.dll", "HidP_GetCaps"))
+                    }
+                    // Another collection of the unit failed: what was read, never as the whole.
+                    (caps, Some(e)) => {
+                        let call = format!("HidP_GetCaps (incomplete, one collection failed: {e})");
+                        let p = prov(LayerKind::Device, "hid.dll", &call);
+                        match hid_descriptor(caps, p.clone()) {
+                            Value::Known { value, .. } => Value::inferred(value, p),
+                            unknown => unknown,
+                        }
+                    }
                 }
             }),
             mapping: None,
@@ -1373,6 +1396,104 @@ mod tests {
             state(kbd, LayerKind::KernelDriver),
             Availability::Unknown { .. }
         ));
+    }
+
+    fn layer_of(d: &Device, l: LayerKind) -> Availability {
+        d.layers
+            .iter()
+            .find(|x| x.layer == l)
+            .unwrap()
+            .availability
+            .clone()
+    }
+
+    #[test]
+    fn a_failed_hid_read_names_the_call_and_not_a_keyboard_driver() {
+        let failed = "HidP_GetCaps: 0xc0110001";
+        let mut pad = hid(
+            0x01,
+            0x05,
+            "054c",
+            "0ce6",
+            place(PAD_CONTAINER, "USB", None),
+        );
+        pad.hid_caps_error = Some(failed.into());
+        let one = |raw: &[RawDevice]| {
+            devices(
+                raw,
+                &ControllerApis::default(),
+                &ProbeScope::everything(),
+                9,
+            )
+            .remove(0)
+        };
+        let d = one(&[pad.clone()]);
+        assert_eq!(
+            d.hid,
+            Some(Value::unknown(
+                UnknownReason::ReadError,
+                Some(failed.to_string())
+            ))
+        );
+        assert_eq!(layer_of(&d, LayerKind::Device), Availability::Partial);
+        assert_eq!(layer_of(&d, LayerKind::Transport), Availability::Read);
+        // A second collection that was read: its summary, but never as the whole unit's.
+        let mut other = hid(
+            0xFF00,
+            0x01,
+            "054c",
+            "0ce6",
+            place(PAD_CONTAINER, "USB", None),
+        );
+        other.hid_caps = Some(HidCaps {
+            usage_page: 0xFF00,
+            usage: 0x01,
+            input_bytes: 64,
+            vendor_defined: true,
+            ..HidCaps::default()
+        });
+        let d = one(&[pad, other]);
+        assert!(matches!(
+            d.hid,
+            Some(Value::Known {
+                confidence: Confidence::Inferred,
+                ..
+            })
+        ));
+        assert_eq!(layer_of(&d, LayerKind::Device), Availability::Partial);
+    }
+
+    #[test]
+    fn the_driver_layer_and_field_give_the_same_reason() {
+        let failed = "CM_Locate_DevNodeW: CONFIGRET 0xd";
+        let mut mouse = RawDevice::from_interface(RawKind::Mouse, Some(r"\\?\HID#lost#1"));
+        mouse.pnp = Some(PnpPlace {
+            error: Some(failed.into()),
+            ..PnpPlace::default()
+        });
+        let mut kbd = RawDevice::from_interface(RawKind::Keyboard, Some(r"\\?\HID#kbd#1"));
+        kbd.pnp = place(KBD_CONTAINER, "USB", None);
+        for (raw, why, text) in [
+            (mouse, UnknownReason::ReadError, failed),
+            (kbd, UnknownReason::NotExposed, "names no driver service"),
+        ] {
+            let d = devices(
+                &[raw],
+                &ControllerApis::default(),
+                &ProbeScope::everything(),
+                9,
+            )
+            .remove(0);
+            let Some(Value::Unknown { reason, detail }) = d.driver.clone() else {
+                panic!("{:?}", d.driver);
+            };
+            assert_eq!(reason, why);
+            assert!(detail.as_deref().unwrap().contains(text));
+            assert_eq!(
+                layer_of(&d, LayerKind::KernelDriver),
+                Availability::Unknown { reason, detail }
+            );
+        }
     }
 
     #[test]

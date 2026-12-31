@@ -211,6 +211,9 @@ pub struct RawDevice {
     /// its keyboard and mouse entries).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hid_caps: Option<HidCaps>,
+    /// Why a HID collection's capabilities are missing: the call that failed, with its code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hid_caps_error: Option<String>,
     /// Why details are missing, when a call failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -342,6 +345,7 @@ impl RawDevice {
             keyboard: None,
             pnp: None,
             hid_caps: None,
+            hid_caps_error: None,
             error: None,
         }
     }

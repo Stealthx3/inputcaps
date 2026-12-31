@@ -265,35 +265,45 @@ fn raw_device(entry: &RAWINPUTDEVICELIST) -> RawDevice {
             d.usage_page = Some(h.usUsagePage);
             d.usage = Some(h.usUsage);
             d.usage_name = usage_name(h.usUsagePage, h.usUsage).map(String::from);
-            d.hid_caps = hid_caps(entry.hDevice);
+            match hid_caps(entry.hDevice) {
+                Ok(c) => d.hid_caps = Some(c),
+                Err(e) => d.hid_caps_error = Some(e),
+            }
         }
     }
     d
 }
 
 /// A HID collection's capabilities from the preparsed data Raw Input keeps for it: no device is
-/// opened, so nothing can be refused and nothing reaches the device.
-fn hid_caps(device: HANDLE) -> Option<HidCaps> {
+/// opened, so nothing reaches the device. A failure names the call and its code.
+fn hid_caps(device: HANDLE) -> Result<HidCaps, String> {
     use windows::Win32::Devices::HumanInterfaceDevice::{
         HIDP_BUTTON_CAPS, HIDP_CAPS, HIDP_REPORT_TYPE, HIDP_STATUS_SUCCESS, HIDP_VALUE_CAPS,
         HidP_Feature, HidP_GetButtonCaps, HidP_GetCaps, HidP_GetValueCaps, HidP_Input, HidP_Output,
         PHIDP_PREPARSED_DATA,
     };
+    let raw = "GetRawInputDeviceInfo(RIDI_PREPARSEDDATA)";
     // The size of this query is in bytes.
     let mut n = 0u32;
-    raw_info(device, RIDI_PREPARSEDDATA, std::ptr::null_mut(), &mut n);
-    if n == 0 {
-        return None;
+    if !raw_info(device, RIDI_PREPARSEDDATA, std::ptr::null_mut(), &mut n) {
+        return Err(format!("{raw}: {}", last_error()));
     }
-    let mut buf = vec![0u8; n as usize];
+    if n == 0 {
+        return Err(format!("{raw}: no data"));
+    }
+    // hid.dll reads this as a structure, so it is kept in u64s (rounded up) for the alignment.
+    let mut buf = vec![0u64; (n as usize).div_ceil(size_of::<u64>())];
+    // `buf` has room for the `n` bytes asked for.
     if !raw_info(device, RIDI_PREPARSEDDATA, buf.as_mut_ptr().cast(), &mut n) {
-        return None;
+        return Err(format!("{raw}: {}", last_error()));
     }
     let pp = PHIDP_PREPARSED_DATA(buf.as_ptr() as isize);
     let mut caps = HIDP_CAPS::default();
-    // SAFETY: `pp` points at the preparsed data Windows just wrote, alive for this function.
-    if unsafe { HidP_GetCaps(pp, &mut caps) } != HIDP_STATUS_SUCCESS {
-        return None;
+    // SAFETY: `pp` points at the preparsed data Windows just wrote: 8-byte aligned, as `buf` holds
+    // u64s, and alive and unchanged for this function.
+    let status = unsafe { HidP_GetCaps(pp, &mut caps) };
+    if status != HIDP_STATUS_SUCCESS {
+        return Err(format!("HidP_GetCaps: {:#010x}", status.0));
     }
     let mut vendor = caps.UsagePage >= 0xFF00;
     let mut ids = |kind: HIDP_REPORT_TYPE, buttons: u16, values: u16| -> Vec<u8> {
@@ -343,7 +353,7 @@ fn hid_caps(device: HANDLE) -> Option<HidCaps> {
         caps.NumberFeatureButtonCaps,
         caps.NumberFeatureValueCaps,
     );
-    Some(HidCaps {
+    Ok(HidCaps {
         usage_page: caps.UsagePage,
         usage: caps.Usage,
         input_bytes: caps.InputReportByteLength,
