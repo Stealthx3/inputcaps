@@ -44,7 +44,7 @@ Where each piece can be proved:
 | **7.6 HID descriptor summary** (done, not seen live) | `HidP_GetCaps` on the preparsed data Raw Input holds for a HID collection: no device opened, nothing read or written | **Can't show it:** its mouse and keyboard are listed as mouse and keyboard, which have no preparsed data (seen in the live probe of 31 Dec). Unit tests on made-up facts only | Only with a simulated pad: QEMU's USB tablet is a mouse to Windows too | Pads (usages, reports) |
 | **7.6 Battery** (done) | XInput's level for a lone Xbox-style pad. A Bluetooth LE pad's own battery service is left out: reading it talks to the device | Unit tests on made-up facts | — | A wireless Xbox pad, near empty and full |
 | **7.6 Link** | USB speed and polling interval: Windows exposes neither without talking to the hub, so these say `not_exposed` | Unit test | — | — |
-| **7.6 GameInput's devices** | Loaded only when the app has brought it (decided by the owner, 31 Dec, below). Own declarations after Microsoft's MIT-licensed v3 header; an outside review of the unsafe part before a tag | On the Windows runner: not brought, beside the app but turned off, too old, not a library, an earlier call still running | Whether Windows.Gaming.Input loads GameInput by itself | A pad seen through GameInput with a runtime of version 3 or later |
+| **7.6 GameInput's devices** | Loaded only when the app says that it brings it; without its word only a copy the app loaded itself is asked (the owner's decision of 31 Dec, below, tightened after the outside review). Own declarations after Microsoft's MIT-licensed v3 header; an outside review of the unsafe part before a tag | On Windows: beside the app but not said to be brought, turned off, loaded by the app, too old, not a library, an earlier call still running. Windows.Gaming.Input doesn't load GameInput by itself (build 26200, with a pad) | A pad seen through a real runtime of version 3 or later (owner's hardware) | A pad seen through GameInput with a runtime of version 3 or later |
 | **7.7 Double input** (written) | An `IG_` unit read through Raw Input and XInput: the finding `SEVERAL_INPUT_APIS` | Rule and end-to-end tests on made-up facts; that Windows offers such a pad both ways is from Microsoft's page [DirectInput and XUSB Devices](https://learn.microsoft.com/windows/win32/xinput/directinput-and-xusb-devices), not seen here | A simulated XInput pad | An Xbox pad |
 | **7.7 Four-controller ceiling** (written) | More Xbox-style units than XInput's four slots: the finding `XINPUT_SLOTS_EXCEEDED`. The four are from [Microsoft's XInput guide](https://learn.microsoft.com/windows/win32/xinput/getting-started-with-xinput). Several pads behind one Xbox 360 receiver count as one, so there it stays silent | Rule and end-to-end tests on made-up facts; untested on hardware | Five simulated pads | Five pads |
 | **7.7 Steam Input** | How Steam's virtual pad and the hidden real one look in each API, without looking into Steam's process | — | — (decided: owner's hardware only) | A pad with Steam's Big Picture running |
@@ -71,7 +71,10 @@ Where each piece can be proved:
    bounded; neither Microsoft's header nor its static library in this repository; the docs say that
    an app that ships GameInput answers for its licence terms. The condition on the header was the
    coordinating session's wording. It later agreed to our own declarations written after the v3
-   header, which is under the MIT License, with its notice; the owner's veto on that is open.
+   header, which is under the MIT License, with its notice; the owner's veto on that is open. After
+   the outside review the coordinating session ruled that a file beside the executable doesn't prove
+   that the app brought it, the app saying so does (`gameinput`: true). The copy is then chosen as by
+   Microsoft's own loader, which adds the redistributable's registered folder; owner's veto open.
 2. **Simulated pads** (coordinating session): usbredir HID gadgets from icesuite-lab's device guest;
    nothing installed in Windows. Changes icesuite-lab needs go to the coordinating session as a
    proposal.

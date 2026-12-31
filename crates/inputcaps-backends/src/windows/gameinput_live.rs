@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-//! Asks GameInput which controllers it sees, but only through a runtime the app has brought (see
-//! [`super::brought`]). The device list only: no reading, no rumble, no focus policy.
+//! Asks GameInput which controllers it sees, through a copy the app has loaded or, if the app says that
+//! it brings GameInput, one loaded here (see [`super::brought`]). The device list only: no reading, no
+//! rumble, no focus policy.
 //!
 //! - **Loading.** By full path, with the library's own dependencies looked for in its folder and the
 //!   system directory only. A runtime that has been called stays loaded until the process ends, as
 //!   with Microsoft's own loader, which never unloads it either. That happens once: later probes use
-//!   what is loaded.
+//!   that copy.
 //! - **Time.** The listing call has no time limit of its own, so it runs on a thread of its own. Past
-//!   the deadline the probe goes on without it, and the thread is left to finish. Until it has, no
-//!   other call is started, so a runtime that hangs costs one thread, not one per probe.
+//!   the deadline the probe goes on without it, and the thread is left to finish. One call runs at a
+//!   time: a probe that finds one running waits for it, then asks itself, within its own deadline. So a
+//!   runtime that hangs costs one thread, not one per probe, and no probe gives an older list.
 
 #![allow(unsafe_code)]
 
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{OnceLock, mpsc};
+use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{FreeLibrary, HMODULE};
@@ -27,115 +28,208 @@ use windows::core::{PCWSTR, s};
 
 use super::gameinput_abi::GameInputInitialize;
 use super::gameinput_call::controllers;
-use super::live::{described, runtime_files};
+use super::live::{described, runtime_files, same_path};
 use super::{Brought, GameInputAnswer, GameInputRuntime, brought};
+use crate::runtime::GameInputUse;
 
 /// How long a probe without deadlines waits.
 const LONGEST: Duration = Duration::from_secs(5);
 
 /// The runtime's export, once a runtime has been taken. That runtime stays loaded.
 static ENTRY: OnceLock<GameInputInitialize> = OnceLock::new();
-/// A call is running, perhaps one that a probe has given up on.
-static RUNNING: AtomicBool = AtomicBool::new(false);
-/// The copies this process had loaded before InputCaps first asked any controller API.
-static LOADED_FIRST: OnceLock<Vec<GameInputRuntime>> = OnceLock::new();
+/// Whether a call is running, perhaps one that a probe has given up on.
+static BUSY: Mutex<bool> = Mutex::new(false);
+/// Told when a call ends.
+static FREE: Condvar = Condvar::new();
+/// The copies loaded before InputCaps first asked another controller API, which might load one by
+/// itself; `None` until then.
+static BEFORE_OTHERS: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
 
-/// Notes which copies are loaded before InputCaps asks another API, which might load one by itself.
-pub(super) fn note_loaded() -> &'static [GameInputRuntime] {
-    LOADED_FIRST.get_or_init(|| {
-        runtime_files()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(r, _)| r)
-            .filter(|r| r.loaded)
-            .collect()
-    })
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// To be called right before another controller API is asked.
+pub(super) fn note_loaded() {
+    let mut before = locked(&BEFORE_OTHERS);
+    if before.is_none() {
+        let files = runtime_files().unwrap_or_default();
+        *before = Some(
+            files
+                .into_iter()
+                .filter(|(r, _)| r.loaded)
+                .map(|(_, p)| p)
+                .collect(),
+        );
+    }
+}
+
+/// The right to call the runtime; one at a time.
+struct Turn;
+
+impl Turn {
+    fn take() -> Option<Self> {
+        let mut busy = locked(&BUSY);
+        if *busy {
+            return None;
+        }
+        // Made only here: one made and dropped again would end the other call's turn.
+        *busy = true;
+        Some(Self)
+    }
+
+    /// Whether the running call, if any, ends by then.
+    fn free_by(until: Instant) -> bool {
+        let mut busy = locked(&BUSY);
+        while *busy {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            busy = FREE
+                .wait_timeout(busy, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        true
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *locked(&BUSY) = false;
+        FREE.notify_all();
+    }
 }
 
 /// A question on its way.
-pub(super) enum Asked {
+pub(super) struct Asked {
+    state: State,
+    allowed: GameInputUse,
+    since: Instant,
+    wait: Duration,
+}
+
+enum State {
     /// Answered without asking the runtime.
     Settled(GameInputAnswer),
     /// The runtime is being asked.
-    Running {
-        answer: mpsc::Receiver<GameInputAnswer>,
-        since: Instant,
-        wait: Duration,
-    },
+    Running(mpsc::Receiver<GameInputAnswer>),
+    /// An earlier probe's call is still running.
+    Busy,
 }
 
 /// Starts asking for the controllers, for at most `wait`.
-pub(super) fn ask(enabled: bool, wait: Option<Duration>) -> Asked {
-    let first = note_loaded();
-    if !enabled {
-        return Asked::Settled(GameInputAnswer::Off);
+pub(super) fn ask(allowed: GameInputUse, wait: Option<Duration>) -> Asked {
+    Asked {
+        since: Instant::now(),
+        state: start(allowed),
+        allowed,
+        wait: wait.unwrap_or(LONGEST).min(LONGEST),
     }
-    let files = match runtime_files() {
-        Ok(f) => f,
-        Err(detail) => return Asked::Settled(GameInputAnswer::Failed { detail }),
-    };
-    let copies: Vec<GameInputRuntime> = files.iter().map(|(r, _)| r.clone()).collect();
-    let (path, loaded) = match brought(&copies, first) {
-        Brought::Loaded(i) => (files[i].1.clone(), true),
-        Brought::Beside(i) => (files[i].1.clone(), false),
-        Brought::No { detail } => {
-            return Asked::Settled(GameInputAnswer::NotBrought { detail });
+}
+
+fn start(allowed: GameInputUse) -> State {
+    let failed = |detail| State::Settled(GameInputAnswer::Failed { detail });
+    if allowed == GameInputUse::Never {
+        return State::Settled(GameInputAnswer::Off);
+    }
+    // One taken earlier is used again, so nothing is chosen any more.
+    let source = if ENTRY.get().is_some() {
+        None
+    } else {
+        match choose(allowed == GameInputUse::Brought) {
+            Ok(s) => Some(s),
+            Err(a) => return State::Settled(a),
         }
     };
     if let Err(detail) = keep_own_code() {
-        return Asked::Settled(GameInputAnswer::Failed { detail });
+        return failed(detail);
     }
-    if RUNNING.swap(true, Ordering::AcqRel) {
-        return Asked::Settled(GameInputAnswer::TimedOut {
-            detail: "an earlier call to GameInput hasn't returned yet".into(),
-        });
-    }
+    let Some(turn) = Turn::take() else {
+        return State::Busy;
+    };
     let (tx, answer) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("inputcaps-gameinput".into())
         .spawn(move || {
-            let a = match entry(&path, loaded) {
+            let a = match entry(source.as_ref()) {
                 // SAFETY: the export of that name of a library named as GameInput's runtime.
                 Ok(init) => unsafe { controllers(init) },
                 Err(a) => a,
             };
-            RUNNING.store(false, Ordering::Release);
+            // Before the answer, so that whoever gets it can ask again at once.
+            drop(turn);
             let _ = tx.send(a);
         });
-    if let Err(e) = spawned {
-        RUNNING.store(false, Ordering::Release);
-        return Asked::Settled(GameInputAnswer::Failed {
-            detail: format!("couldn't start the reader: {e}"),
-        });
+    match spawned {
+        Ok(_) => State::Running(answer),
+        Err(e) => failed(format!("couldn't start the reader: {e}")),
     }
-    Asked::Running {
-        answer,
-        since: Instant::now(),
-        wait: wait.unwrap_or(LONGEST).min(LONGEST),
-    }
+}
+
+/// A copy to use: its file, and whether the process already has it loaded.
+struct Chosen {
+    path: PathBuf,
+    loaded: bool,
+}
+
+/// Looks at the copies as they are now.
+fn choose(said: bool) -> Result<Chosen, GameInputAnswer> {
+    // Held meanwhile, so that no other API is asked between the two looks.
+    let before = locked(&BEFORE_OTHERS);
+    let files = runtime_files().map_err(|detail| GameInputAnswer::Failed { detail })?;
+    let by_app: Vec<bool> = files
+        .iter()
+        .map(|(r, p)| {
+            r.loaded
+                && before
+                    .as_ref()
+                    .is_none_or(|b| b.iter().any(|b| same_path(b, p)))
+        })
+        .collect();
+    let copies: Vec<GameInputRuntime> = files.iter().map(|(r, _)| r.clone()).collect();
+    let (i, loaded) = match brought(&copies, &by_app, said) {
+        Brought::Loaded(i) => (i, true),
+        Brought::ToLoad(i) => (i, false),
+        Brought::No { detail } => return Err(GameInputAnswer::NotBrought { detail }),
+    };
+    Ok(Chosen {
+        path: files[i].1.clone(),
+        loaded,
+    })
 }
 
 impl Asked {
     /// The answer, waited for until the deadline.
     pub(super) fn answer(self) -> GameInputAnswer {
-        match self {
-            Self::Settled(a) => a,
-            Self::Running {
-                answer,
-                since,
-                wait,
-            } => match answer.recv_timeout(wait.saturating_sub(since.elapsed())) {
-                Ok(a) => a,
-                Err(mpsc::RecvTimeoutError::Timeout) => GameInputAnswer::TimedOut {
-                    detail: format!(
-                        "GameInput didn't answer within {} ms; its library stays loaded",
-                        wait.as_millis()
-                    ),
-                },
-                Err(mpsc::RecvTimeoutError::Disconnected) => GameInputAnswer::Failed {
-                    detail: "the reader ended without an answer".into(),
-                },
-            },
+        let until = self.since + self.wait;
+        let late = |what: &str| GameInputAnswer::TimedOut {
+            detail: format!("{what} within {} ms", self.wait.as_millis()),
+        };
+        let mut state = self.state;
+        loop {
+            match state {
+                State::Settled(a) => return a,
+                State::Running(answer) => {
+                    let left = until.saturating_duration_since(Instant::now());
+                    return match answer.recv_timeout(left) {
+                        Ok(a) => a,
+                        Err(mpsc::RecvTimeoutError::Timeout) => late(
+                            "GameInput didn't answer (the first call may have to start its service)",
+                        ),
+                        Err(mpsc::RecvTimeoutError::Disconnected) => GameInputAnswer::Failed {
+                            detail: "the reader ended without an answer".into(),
+                        },
+                    };
+                }
+                State::Busy => {
+                    if !Turn::free_by(until) {
+                        return late("an earlier call to GameInput didn't return");
+                    }
+                    state = start(self.allowed);
+                }
+            }
         }
     }
 }
@@ -158,40 +252,20 @@ fn keep_own_code() -> Result<(), String> {
 }
 
 /// The runtime's export. The library is kept from then on; one without the export is let go.
-fn entry(path: &Path, loaded: bool) -> Result<GameInputInitialize, GameInputAnswer> {
+fn entry(source: Option<&Chosen>) -> Result<GameInputInitialize, GameInputAnswer> {
     if let Some(e) = ENTRY.get() {
         return Ok(*e);
     }
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let name = PCWSTR(wide.as_ptr());
-    let failed = |call: &str, e: &windows::core::Error| GameInputAnswer::Failed {
-        detail: format!("{call}: {}", described(e)),
+    let Some(Chosen { path, loaded }) = source else {
+        return Err(GameInputAnswer::Failed {
+            detail: "no runtime was chosen".into(),
+        });
     };
-    let module = if loaded {
-        let mut m = HMODULE::default();
-        // SAFETY: a NUL-terminated path and a handle to fill. Pinned: the app may let go of its
-        // own use while the export is kept here.
-        unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, name, &mut m) }
-            .map_err(|e| failed("GetModuleHandleEx", &e))?;
-        m
-    } else {
-        // SAFETY: a NUL-terminated full path; dependencies come from its folder or the system
-        // directory only. The library's own start-up code runs, as for any app that uses it.
-        unsafe {
-            LoadLibraryExW(
-                name,
-                None,
-                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
-            )
-        }
-        .map_err(|e| failed("LoadLibraryEx", &e))?
-    };
+    let module = hold(path, *loaded)?;
     // SAFETY: a loaded module and a terminated name.
     let Some(f) = (unsafe { GetProcAddress(module, s!("GameInputInitialize")) }) else {
-        if !loaded {
-            // SAFETY: loaded above, and nothing in it was called or kept.
-            let _ = unsafe { FreeLibrary(module) };
-        }
+        // SAFETY: gives back the use taken above; nothing in it was called or kept.
+        let _ = unsafe { FreeLibrary(module) };
         return Err(GameInputAnswer::TooOld {
             detail: "the runtime has no GameInputInitialize".into(),
         });
@@ -203,94 +277,177 @@ fn entry(path: &Path, loaded: bool) -> Result<GameInputInitialize, GameInputAnsw
     Ok(*ENTRY.get_or_init(|| f))
 }
 
+/// The library at `path` with a use of its own counted, so that it stays until that is given back,
+/// even if the app lets go of its own.
+fn hold(path: &Path, loaded: bool) -> Result<HMODULE, GameInputAnswer> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let name = PCWSTR(wide.as_ptr());
+    let failed = |call: &str, e: &windows::core::Error| GameInputAnswer::Failed {
+        detail: format!("{call}: {}", described(e)),
+    };
+    if loaded {
+        let mut m = HMODULE::default();
+        // SAFETY: a NUL-terminated path and a handle to fill; loads nothing.
+        unsafe { GetModuleHandleExW(0, name, &mut m) }
+            .map_err(|e| failed("GetModuleHandleEx", &e))?;
+        return Ok(m);
+    }
+    // SAFETY: a NUL-terminated full path; dependencies come from its folder or the system directory
+    // only. The library's own start-up code runs, as for any app that uses it.
+    unsafe {
+        LoadLibraryExW(
+            name,
+            None,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    }
+    .map_err(|e| failed("LoadLibraryEx", &e))
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
+    use super::super::RuntimePlace;
+    use super::super::gameinput_abi::{Guid, Hresult};
+    use super::super::live::system_directory;
+    use super::GameInputUse::{Brought, IfLoaded, Never};
     use super::*;
 
-    fn beside() -> PathBuf {
-        std::env::current_exe()
-            .unwrap()
-            .with_file_name("GameInputRedist.dll")
+    const WAIT: Option<Duration> = Some(Duration::from_secs(4));
+
+    static SLOW_MS: AtomicU64 = AtomicU64::new(0);
+
+    /// The made-up runtime of the call tests, answering as late as `SLOW_MS` says.
+    unsafe extern "system" fn slow_init(iid: *const Guid, out: *mut *mut c_void) -> Hresult {
+        std::thread::sleep(Duration::from_millis(SLOW_MS.load(Ordering::Acquire)));
+        // SAFETY: the caller's arguments, passed on.
+        unsafe { super::super::gameinput_call::tests::init(iid, out) }
     }
 
-    /// One test, in order: the steps share the folder of the test's executable.
+    fn beside(file: &str) -> PathBuf {
+        std::env::current_exe().unwrap().with_file_name(file)
+    }
+
+    fn loaded_beside() -> bool {
+        runtime_files()
+            .unwrap()
+            .iter()
+            .any(|(r, _)| r.loaded && r.place == RuntimePlace::App)
+    }
+
+    /// One test, in order: the steps share the folder of the test's executable and the process.
     #[test]
     fn only_a_runtime_the_app_brought_is_loaded() {
-        let _ = std::fs::remove_file(beside());
-        let wait = Some(Duration::from_secs(4));
-        let loaded = || {
-            runtime_files()
-                .unwrap()
-                .iter()
-                .any(|(r, _)| r.loaded && r.place == super::super::RuntimePlace::App)
-        };
-        // Not installed beside the app: whatever Windows has in its own folder isn't touched.
-        let a = ask(true, wait).answer();
+        let [plain, redist] = super::super::GAMEINPUT_FILES.map(beside);
+        for f in [&plain, &redist] {
+            let _ = std::fs::remove_file(f);
+        }
+        // A stand-in: a library of Windows without the export, and with a higher version than any
+        // GameInput.
+        let stand_in = system_directory().unwrap().join("version.dll");
+        std::fs::copy(&stand_in, &redist).unwrap();
+
+        // It lies beside the app, but the app hasn't said that it brings it.
+        let a = ask(IfLoaded, WAIT).answer();
         assert!(matches!(a, GameInputAnswer::NotBrought { .. }), "{a:?}");
+        assert_eq!(ask(Never, WAIT).answer(), GameInputAnswer::Off);
+        assert!(!loaded_beside());
 
-        // Beside the app, but turned off: present, not loaded.
-        let system = super::super::live::system_directory().unwrap();
-        std::fs::copy(system.join("version.dll"), beside()).unwrap();
-        assert_eq!(ask(false, wait).answer(), GameInputAnswer::Off);
-        assert!(!loaded());
-
-        // A stand-in without the export is loaded, found too old and let go.
-        let a = ask(true, wait).answer();
+        // The app says so: it is loaded, found too old and let go.
+        let a = ask(Brought, WAIT).answer();
         assert!(matches!(a, GameInputAnswer::TooOld { .. }), "{a:?}");
-        assert!(!loaded(), "let go again");
+        assert!(!loaded_beside(), "let go again");
+
+        // Loaded by the app itself, before any other API was asked: used without its word.
+        let held = hold(&redist, false).unwrap();
+        *locked(&BEFORE_OTHERS) = None;
+        let a = ask(IfLoaded, WAIT).answer();
+        assert!(matches!(a, GameInputAnswer::TooOld { .. }), "{a:?}");
+        assert!(loaded_beside(), "the app's own use stays");
+        // Loaded after another API was asked: only with its word.
+        *locked(&BEFORE_OTHERS) = Some(vec![]);
+        let a = ask(IfLoaded, WAIT).answer();
+        assert!(
+            matches!(&a, GameInputAnswer::NotBrought { detail } if detail.contains("can't be told")),
+            "{a:?}"
+        );
+        let a = ask(Brought, WAIT).answer();
+        assert!(matches!(a, GameInputAnswer::TooOld { .. }), "{a:?}");
+        // SAFETY: the use taken above.
+        unsafe { FreeLibrary(held) }.unwrap();
+        assert!(!loaded_beside());
+
+        // An earlier call still runs: the next probe waits for it, and says so past its deadline.
+        let turn = Turn::take().unwrap();
+        let a = ask(Brought, Some(Duration::from_millis(50))).answer();
+        assert!(
+            matches!(&a, GameInputAnswer::TimedOut { detail } if detail.contains("earlier")),
+            "{a:?}"
+        );
+        let waiting = ask(Brought, WAIT);
+        assert!(matches!(waiting.state, State::Busy));
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(turn);
+        });
+        let a = waiting.answer();
+        assert!(matches!(a, GameInputAnswer::TooOld { .. }), "{a:?}");
+        ends.join().unwrap();
 
         // Not a library at all.
-        std::fs::write(beside(), b"not a library").unwrap();
-        let a = ask(true, wait).answer();
+        std::fs::write(&redist, b"not a library").unwrap();
+        let a = hold(&redist, false).unwrap_err();
         assert!(
             matches!(&a, GameInputAnswer::Failed { detail } if detail.starts_with("LoadLibraryEx")),
             "{a:?}"
         );
-        std::fs::remove_file(beside()).unwrap();
+        std::fs::remove_file(&redist).unwrap();
 
-        // A call that hasn't returned: the next one says so and starts nothing.
-        std::fs::copy(system.join("version.dll"), beside()).unwrap();
-        RUNNING.store(true, Ordering::Release);
-        let a = ask(true, wait).answer();
-        RUNNING.store(false, Ordering::Release);
-        assert!(matches!(a, GameInputAnswer::TimedOut { .. }), "{a:?}");
+        // A GameInput.dll beside the app is never loaded, not even with the app's word. What Windows
+        // has installed is asked instead, if anything; that answer depends on the machine.
+        std::fs::copy(&stand_in, &plain).unwrap();
+        let a = ask(Brought, WAIT).answer();
+        assert!(!loaded_beside());
+        eprintln!("the installed GameInput, as if the app brings it: {a:?}");
+        std::fs::remove_file(&plain).unwrap();
 
-        // Windows' own copy, as if the app had brought it. On Windows 11 (build 26200, version
-        // 0.2309.26100.5074) it refuses to start outside the system directory: 0x8007045a.
-        let inbox = system.join("GameInput.dll");
-        let mut real = "none installed".to_string();
-        if inbox.exists() {
-            std::fs::remove_file(beside()).unwrap();
-            let here = beside().with_file_name("GameInput.dll");
-            std::fs::copy(&inbox, &here).unwrap();
-            let a = ask(true, wait).answer();
-            real = format!("{a:?}");
-            let told = match &a {
-                GameInputAnswer::TooOld { .. } | GameInputAnswer::Read { .. } => true,
-                GameInputAnswer::Failed { detail } => detail.starts_with("LoadLibraryEx"),
-                _ => false,
-            };
-            assert!(told, "{a:?}");
-            // It stays loaded when its export was used, and then its file can't be removed.
-            let _ = std::fs::remove_file(&here);
-            std::fs::copy(system.join("version.dll"), beside()).unwrap();
-        }
-        eprintln!("Windows' own GameInput.dll beside the app: {real}");
-
-        // Once an export has been taken, later probes use it: the file beside the app, which has no
-        // such export, isn't loaded again.
-        if ENTRY.set(super::super::gameinput_call::tests::init).is_ok() {
-            for _ in 0..2 {
-                let a = ask(true, wait).answer();
+        // Once an export has been taken, later probes use it and load nothing.
+        if ENTRY.set(slow_init).is_ok() {
+            std::fs::copy(&stand_in, &redist).unwrap();
+            for allowed in [Brought, IfLoaded] {
+                let a = ask(allowed, WAIT).answer();
                 assert!(
                     matches!(&a, GameInputAnswer::Read { controllers } if controllers.len() == 2),
                     "{a:?}"
                 );
-                assert!(!loaded(), "nothing new is loaded");
+                assert!(!loaded_beside(), "nothing new is loaded");
             }
+            std::fs::remove_file(&redist).unwrap();
+
+            // A probe that first waits for another's call and then for its own ends by its one
+            // deadline: 200 of its 400 ms go to the first, and the second would take 1500.
+            SLOW_MS.store(1500, Ordering::Release);
+            let turn = Turn::take().unwrap();
+            let begun = Instant::now();
+            let waiting = ask(Brought, Some(Duration::from_millis(400)));
+            let ends = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                drop(turn);
+            });
+            let a = waiting.answer();
+            let took = begun.elapsed().as_millis();
+            assert!(
+                matches!(&a, GameInputAnswer::TimedOut { detail } if detail.contains("didn't answer")),
+                "{a:?}"
+            );
+            assert!((400..1000).contains(&took), "{took} ms");
+            ends.join().unwrap();
+            // The call it gave up on ends, and the next probe asks again.
+            SLOW_MS.store(0, Ordering::Release);
+            let a = ask(Brought, WAIT).answer();
+            assert!(matches!(a, GameInputAnswer::Read { .. }), "{a:?}");
         }
-        std::fs::remove_file(beside()).unwrap();
     }
 }

@@ -117,7 +117,8 @@ struct OptionsJson {
     /// Windows: how long a pad's paths wait for Windows.Gaming.Input's list (0: the whole list, up
     /// to 2 s). Default: `deadline_ms`.
     gaming_input_ms: Option<u64>,
-    /// Windows: `false` never loads GameInput, even when the app has brought it. Default: true.
+    /// Windows: `true` says that the app brings GameInput, so that InputCaps may load it; `false`
+    /// neither loads nor asks it. Default: it is asked only if the app has loaded it itself.
     gameinput: Option<bool>,
     /// Windows: how long a pad's paths wait for GameInput (0: up to 5 s). Default: `deadline_ms`.
     gameinput_ms: Option<u64>,
@@ -236,7 +237,11 @@ fn parse_options(s: Option<&str>) -> Result<ProbeOptions, String> {
             Duration::from_millis(wait),
         ));
     }
-    o.gameinput = j.gameinput.unwrap_or(true);
+    o = match j.gameinput {
+        Some(true) => o.with_gameinput(),
+        Some(false) => o.without_gameinput(),
+        None => o,
+    };
     // 0 opts in to the rest position alone (EVIOCGABS); more also samples the pads' axes.
     if let Some(ms) = j.drift_sample_ms {
         o = o.with_drift_sample(Duration::from_millis(ms));
@@ -783,9 +788,12 @@ mod tests {
             o.deadline(inputcaps_backends::runtime::Backend::GamingInput),
             Some(Duration::from_millis(500))
         );
-        assert!(parse_options(None).unwrap().gameinput);
+        use inputcaps_backends::runtime::GameInputUse;
+        let gi = |j| parse_options(j).unwrap().gameinput;
+        assert_eq!(gi(None), GameInputUse::IfLoaded);
+        assert_eq!(gi(Some(r#"{"gameinput":true}"#)), GameInputUse::Brought);
         let o = parse_options(Some(r#"{"gameinput":false,"gameinput_ms":300}"#)).unwrap();
-        assert!(!o.gameinput);
+        assert_eq!(o.gameinput, GameInputUse::Never);
         assert_eq!(
             o.deadline(inputcaps_backends::runtime::Backend::GameInput),
             Some(Duration::from_millis(300))

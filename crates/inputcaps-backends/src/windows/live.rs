@@ -20,8 +20,11 @@ use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
 };
 use windows::Win32::System::LibraryLoader::{
-    GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32,
-    LoadLibraryExW,
+    GetModuleFileNameW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
+use windows::Win32::System::ProcessStatus::K32EnumProcessModules;
+use windows::Win32::System::Registry::{
+    HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RegGetValueW,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, OSVERSIONINFOW};
@@ -36,7 +39,7 @@ use windows::Win32::UI::Input::{
     RAWINPUTDEVICELIST, RID_DEVICE_INFO, RIDI_DEVICEINFO, RIDI_DEVICENAME, RIDI_PREPARSEDDATA,
     RIM_TYPEKEYBOARD, RIM_TYPEMOUSE,
 };
-use windows::core::{HSTRING, PCSTR, PCWSTR, s, w};
+use windows::core::{PCSTR, PCWSTR, s, w};
 
 use super::{
     Answer, GAMEINPUT_FILES, GameInputFacts, GameInputRuntime, GamingController, GamingInputFacts,
@@ -155,8 +158,7 @@ pub(super) fn devices(
             // Windows.Gaming.Input only for a pad's paths, as it takes up to 2 s; XInput for an
             // Xbox-style pad's battery too.
             let x = wants_xinput(&raw, scope).then(xinput);
-            // GameInput is started first, so the two wait side by side; it looks at what is loaded
-            // before Windows.Gaming.Input could load anything.
+            // GameInput is started first, so the two wait side by side.
             let pads = wants_controller_apis(&raw, scope);
             let gi = (pads && scope.app_apis.includes(&AppApi::GameInput)).then(|| {
                 super::gameinput_live::ask(opts.gameinput, opts.deadline(Backend::GameInput))
@@ -405,6 +407,7 @@ fn symbol(module: HMODULE, name: PCSTR) -> Option<unsafe extern "system" fn() ->
 }
 
 pub(super) fn xinput() -> Answer<XInputFacts> {
+    super::gameinput_live::note_loaded();
     let (library, module) = match xinput_library() {
         Ok(m) => m,
         Err(detail) => return Answer::Unavailable { detail },
@@ -597,19 +600,26 @@ pub(super) fn runtime_files() -> Result<Vec<(GameInputRuntime, PathBuf)>, String
     let app = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(PathBuf::from));
-    let key = |p: &Path| p.to_string_lossy().to_lowercase();
+    let redist = redistributable_directory();
+    let modules = loaded_modules()?;
     let mut out: Vec<(GameInputRuntime, PathBuf)> = vec![];
     for file in GAMEINPUT_FILES {
-        let loaded = loaded_module(file);
-        let mut paths: Vec<PathBuf> = [Some(&system), app.as_ref()]
+        let loaded: Vec<&PathBuf> = modules
+            .iter()
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(file))
+            })
+            .collect();
+        let mut paths: Vec<PathBuf> = [Some(&system), redist.as_ref(), app.as_ref()]
             .into_iter()
             .flatten()
             .map(|dir| dir.join(file))
             .filter(|p| p.exists())
             .collect();
-        paths.extend(loaded.clone());
+        paths.extend(loaded.iter().map(|p| (*p).clone()));
         for path in paths {
-            if out.iter().any(|(_, p)| key(p) == key(&path)) {
+            if out.iter().any(|(_, p)| same_path(p, &path)) {
                 continue;
             }
             let (version, version_error) = match module_version(&path) {
@@ -622,8 +632,9 @@ pub(super) fn runtime_files() -> Result<Vec<(GameInputRuntime, PathBuf)>, String
                     &path.parent().unwrap_or(&path).to_string_lossy(),
                     app.as_ref().map(|a| a.to_string_lossy()).as_deref(),
                     &system.to_string_lossy(),
+                    redist.as_ref().map(|r| r.to_string_lossy()).as_deref(),
                 ),
-                loaded: loaded.as_ref().is_some_and(|l| key(l) == key(&path)),
+                loaded: loaded.iter().any(|l| same_path(l, &path)),
                 version,
                 version_error,
             };
@@ -658,30 +669,96 @@ pub(super) fn gameinput() -> Answer<GameInputFacts> {
 
 /// The copies loaded now that weren't in `before`; `None` when that can't be read.
 pub(super) fn newly_loaded(before: &[GameInputRuntime]) -> Option<Vec<String>> {
-    let was = |r: &GameInputRuntime| {
-        before
-            .iter()
-            .any(|b| b.loaded && b.file == r.file && b.place == r.place)
-    };
-    let now = runtime_files().ok()?;
-    Some(
-        now.into_iter()
-            .map(|(r, _)| r)
-            .filter(|r| r.loaded && !was(r))
-            .map(|r| r.file)
-            .collect(),
-    )
+    let mut old: Vec<&GameInputRuntime> = before.iter().filter(|b| b.loaded).collect();
+    let mut new = vec![];
+    for (r, _) in runtime_files().ok()?.into_iter().filter(|(r, _)| r.loaded) {
+        let was = |b: &&GameInputRuntime| {
+            b.file == r.file && b.place == r.place && b.version == r.version
+        };
+        match old.iter().position(was) {
+            Some(i) => {
+                old.remove(i);
+            }
+            None => new.push(r.file),
+        }
+    }
+    Some(new)
 }
 
-/// The path of a library this process already has loaded. Its use count stays as it is.
-fn loaded_module(file: &str) -> Option<PathBuf> {
-    // SAFETY: a NUL-terminated name; the handle is only used for the next call.
-    let module = unsafe { GetModuleHandleW(&HSTRING::from(file)) }.ok()?;
+/// Windows' paths don't tell upper from lower case.
+pub(super) fn same_path(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+/// The paths of every library this process has loaded. Listed rather than asked for by name, as two
+/// copies can have the same name.
+fn loaded_modules() -> Result<Vec<PathBuf>, String> {
+    let mut modules = vec![HMODULE::default(); 512];
+    // The list can grow between two calls.
+    for _ in 0..8 {
+        let mut needed = 0u32;
+        // SAFETY: the pseudo handle of this process, and a buffer of the size given.
+        let ok = unsafe {
+            K32EnumProcessModules(
+                GetCurrentProcess(),
+                modules.as_mut_ptr(),
+                size_of_val(modules.as_slice()) as u32,
+                &mut needed,
+            )
+        };
+        if !ok.as_bool() {
+            return Err(format!("EnumProcessModules: {}", last_error()));
+        }
+        let n = needed as usize / size_of::<HMODULE>();
+        if n <= modules.len() {
+            modules.truncate(n);
+            return Ok(modules.into_iter().filter_map(module_path).collect());
+        }
+        modules = vec![HMODULE::default(); n + 64];
+    }
+    Err("EnumProcessModules: the list kept growing".into())
+}
+
+/// A loaded library's file; `None` when it was let go meanwhile.
+fn module_path(module: HMODULE) -> Option<PathBuf> {
     // Long enough for any path Windows gives.
+    for size in [260, 32_768] {
+        let mut buf = vec![0u16; size];
+        // SAFETY: the call writes at most the buffer's length; it looks the handle up in the loader's
+        // list and fails when it isn't there any more.
+        let n = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
+        if n == 0 {
+            return None;
+        }
+        if n < buf.len() {
+            return Some(PathBuf::from(OsString::from_wide(&buf[..n])));
+        }
+    }
+    None
+}
+
+/// The folder that the redistributable's installer has registered, where Microsoft's loader looks too.
+/// Only administrators can write there.
+fn redistributable_directory() -> Option<PathBuf> {
     let mut buf = vec![0u16; 32_768];
-    // SAFETY: the call writes at most the buffer's length.
-    let n = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
-    (n > 0 && n < buf.len()).then(|| PathBuf::from(OsString::from_wide(&buf[..n])))
+    let mut bytes = size_of_val(buf.as_slice()) as u32;
+    // SAFETY: terminated names, and a buffer of the size given in bytes.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\GameInput"),
+            w!("RedistDir"),
+            RRF_RT_REG_SZ | RRF_SUBKEY_WOW6432KEY,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut bytes),
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    let n = buf.iter().position(|c| *c == 0)?;
+    Some(PathBuf::from(OsString::from_wide(&buf[..n]))).filter(|p| p.is_absolute())
 }
 
 /// A file's version, read from its version resource; the file isn't loaded as a library.

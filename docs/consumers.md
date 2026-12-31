@@ -58,8 +58,8 @@ Each field is `"all"` or a list: `device_classes`, `devices` (ids), `layers`, `f
 | `cec` | false | Opt-in: CEC queries (query messages only). |
 | `drift_sample_ms` | none | Opt-in: stick drift. 0 checks the rest position only; more also samples pads' axes (never keyboards or mice). |
 | `gaming_input_ms` | `deadline_ms` | Windows: how long a pad's paths wait for Windows.Gaming.Input's list; 0 waits for the whole list (up to 2 s). Applies with `deadline_ms` 0 too. |
-| `gameinput` | true | Windows: `false` never loads GameInput, even when the app has brought it (below). |
-| `gameinput_ms` | `deadline_ms` | Windows: how long a pad's paths wait for GameInput; 0 waits up to 5 s. |
+| `gameinput` | if loaded | Windows: `true` says your app brings GameInput, so InputCaps may load it; `false` never asks it; not set, it is asked only if your app has loaded it (below). |
+| `gameinput_ms` | `deadline_ms` | Windows: how long a pad's paths wait for GameInput; 0 waits up to 5 s. Raise it for the first probe (below). |
 | `redact` / `redaction` | on | Serials and Bluetooth addresses hashed. Device names stay plain. |
 
 On Windows a pad's paths include Windows.Gaming.Input, whose controller list starts out empty and
@@ -72,26 +72,42 @@ is a pad or joystick.
 
 ### GameInput
 
-InputCaps never installs, ships or downloads Microsoft's GameInput, and loads it only for an app that
-has brought it: `GameInputRedist.dll` (or `GameInput.dll`) beside the app's executable, or a copy the app
-had loaded before it first asked InputCaps about controllers. Windows' own `GameInput.dll` in the
-system directory doesn't count, loaded or not. If your app counts as having brought it:
+InputCaps never installs, ships or downloads Microsoft's GameInput. Whether it uses a copy is up to your
+app:
 
-- Asking may start the GameInput service.
-- GameInput then stays loaded for the life of your process, as with Microsoft's own loader. It is loaded
-  once, however often you ask: later probes use the same copy. A library without the function InputCaps
-  needs isn't kept, so it is loaded briefly again with each probe.
+| `gameinput` | Rust | What InputCaps does |
+| --- | --- | --- |
+| not set | `GameInputUse::IfLoaded` | Asks GameInput only if your app had loaded it before InputCaps first asked another controller API. Loads nothing, whatever lies beside your app |
+| `true` | `with_gameinput()` | You say that your app brings GameInput. InputCaps uses the copy that is loaded, or else loads one |
+| `false` | `without_gameinput()` | Neither loads nor asks it |
+
+With `true` and nothing loaded, the choice is that of Microsoft's own loader: the highest version among
+`GameInput.dll` and `GameInputRedist.dll` in the system directory, the redistributable in its own folder
+if the system directory has none, and `GameInputRedist.dll` beside your executable. A `GameInput.dll`
+beside your executable is never loaded. **Say `true` only if you control what lies beside your
+executable:** a tool that people run from a downloads folder would load whatever carries that name there.
+
+If your app loads GameInput only after the first probe, or if only Windows' own `GameInput.dll` is
+loaded, InputCaps can't tell your copy from one that another API brought in; say `true` then. Once
+InputCaps has used a copy, later probes use the same one, also without `true`. When GameInput is asked:
+
+- Asking may start the GameInput service, so the first answer can take longer than the usual 150 ms.
+  Give that probe a longer `gameinput_ms`, such as 2000, or probe again: a later probe first waits for a
+  call that is still running, then asks for a fresh list, all within its own deadline.
+- If GameInput doesn't answer by the deadline, the probe goes on without it. The call's thread stays
+  until the call returns, and no second one runs meanwhile.
+- GameInput then stays loaded for the life of your process, as with Microsoft's own loader. A library
+  without the function InputCaps needs is let go, so it is loaded briefly again with each probe.
 - `inputcaps.dll` stays loaded too, even if you unload it: a thread of its own may still be waiting for
   GameInput.
-- If GameInput doesn't answer by the deadline, the probe goes on without it. That thread stays until the
-  call returns, and no second one is started meanwhile.
 - If you ship GameInput, you answer for Microsoft's licence terms.
-- `"gameinput": false` (Rust: `ProbeOptions::without_gameinput`) turns it off.
 
 InputCaps asks for the list of controllers only. It reads no input, sends no rumble and leaves the
-focus policy alone. When a pad's `gameinput` path can't say, its reason does: `not_requested` (turned
-off), `library_missing` (not brought), `not_exposed` (a runtime older than version 3 of the API, or the
-pad isn't listed), `timeout`, or `read_error` with the call and its code.
+focus policy alone. A pad is matched by its container. Where that isn't possible it is matched by model
+and count, which is weaker, and the path's `GameInput` hop says so. When a pad's `gameinput` path can't
+say, its reason does: `not_requested` (turned off), `library_missing` (no copy it may use),
+`not_exposed` (a runtime older than version 3 of the API, the pad isn't listed, or GameInput gives no
+ids to tell), `timeout`, or `read_error` with the call and its code.
 
 Then `inc_snapshot_json`, `inc_snapshot_device_count` / `_device_id` / `_device_json` and
 `inc_snapshot_findings_json` read the result.

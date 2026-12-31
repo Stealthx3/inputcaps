@@ -228,7 +228,7 @@ fn gaming_reach(
 /// GameInput's reach for a unit, matched by container id and, where GameInput names a container no
 /// unit has, by vendor and product id; and the hop's label.
 fn gameinput_reach(apis: &ControllerApis, units: &[Unit], unit: &Unit) -> (Availability, String) {
-    let label = "GameInput".to_string();
+    let mut label = "GameInput".to_string();
     let unknown = |reason, detail: String| Availability::Unknown {
         reason,
         detail: Some(detail),
@@ -296,13 +296,27 @@ fn gameinput_reach(apis: &ControllerApis, units: &[Unit], unit: &Unit) -> (Avail
         .iter()
         .filter(|u| u.ids == unit.ids && !listed(u))
         .count();
-    let a = if loose == 0 {
+    // Nameless ones could be any unit.
+    let nameless = list
+        .iter()
+        .filter(|g| (g.vendor_id, g.product_id) == (0, 0))
+        .count();
+    let a = if loose == 0 && nameless > 0 {
+        not_exposed(format!(
+            "GameInput gave no vendor and product id for {nameless} of its controllers, so whether \
+             it lists {}:{} can't be told",
+            hex4(v),
+            hex4(p)
+        ))
+    } else if loose == 0 {
         not_exposed(format!(
             "GameInput listed no controller {}:{}",
             hex4(v),
             hex4(p)
         ))
     } else if loose >= open {
+        // Weaker than a match by container, so the hop says it.
+        label = format!("GameInput (matched by model and count: {loose} listed, {open} present)");
         Availability::Read
     } else {
         not_exposed(format!(
@@ -1457,6 +1471,41 @@ mod tests {
         assert_eq!(read(&listed(&[strange])), 0);
         assert_eq!(read(&listed(&[strange, NULL_CONTAINER])), 2);
         assert_eq!(read(&listed(&[&first, strange])), 2);
+        // Which way it was matched shows in the hop.
+        let labels = |a: &GameInputAnswer| -> Vec<String> {
+            let apis = ControllerApis {
+                gameinput: Some(a),
+                ..Default::default()
+            };
+            by_class(
+                &devices(&raw, &apis, &ProbeScope::everything(), 9),
+                DeviceClass::Gamepad,
+            )
+            .iter()
+            .flat_map(|d| reach(d, AppApi::GameInput).unwrap().hops.clone())
+            .map(|h| h.label)
+            .filter(|l| l.starts_with("GameInput"))
+            .collect()
+        };
+        assert_eq!(labels(&listed(&[&first, other])), ["GameInput"; 2]);
+        let by_count = labels(&listed(&[&first, strange]));
+        assert_eq!(
+            by_count.iter().filter(|l| l.contains("by model")).count(),
+            1,
+            "{by_count:?}"
+        );
+        // One without ids could be either unit: not "not listed".
+        let nameless = GameInputAnswer::Read {
+            controllers: vec![crate::windows::GameInputController {
+                vendor_id: 0,
+                product_id: 0,
+                container_id: strange.into(),
+            }],
+        };
+        assert!(gameinput_paths(&raw, &nameless).iter().all(|a| matches!(
+            a,
+            Availability::Unknown { detail: Some(d), .. } if d.contains("can't be told")
+        )));
     }
 
     #[test]

@@ -30,4 +30,4 @@ pub mod windows;
 
 pub use probe::{probe, probe_with};
 pub use root::SystemRoot;
-pub use runtime::{Backend, ProbeOptions, Runtime};
+pub use runtime::{Backend, GameInputUse, ProbeOptions, Runtime};

@@ -496,8 +496,8 @@ pub struct GameInputFacts {
     /// `GameInputRedist.dll` is in the system directory. The redistributable can also be installed
     /// elsewhere, so `false` doesn't prove that it is missing.
     pub redistributable_in_system_directory: bool,
-    /// Every copy found: in the system directory, beside the app's executable, or loaded in this
-    /// process. Copies elsewhere aren't searched for.
+    /// Every copy found: in the system directory, in the redistributable's folder, beside the app's
+    /// executable, or loaded in this process. Copies elsewhere aren't searched for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runtimes: Vec<GameInputRuntime>,
     /// Copies that weren't loaded before the other APIs were asked and were afterwards: one of them
@@ -527,7 +527,7 @@ pub enum GameInputAnswer {
     },
     /// The app turned it off.
     Off,
-    /// The app hasn't brought a runtime, so none was loaded.
+    /// The app hasn't brought a runtime, so none was asked.
     NotBrought {
         /// What was found instead.
         detail: String,
@@ -549,57 +549,78 @@ pub enum GameInputAnswer {
     },
 }
 
-/// Whether the app has brought GameInput, and which copy.
+/// Which copy of GameInput a probe may use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Brought {
-    /// This copy, which the process already had loaded.
+    /// This copy, which the process already has loaded.
     Loaded(usize),
-    /// This copy, beside the app's executable.
-    Beside(usize),
+    /// This copy, to be loaded.
+    ToLoad(usize),
     /// None.
     No {
-        /// What was found instead.
+        /// Why.
         detail: String,
     },
 }
 
-/// Which of `copies` the app has brought: one it had loaded itself, else one beside its executable.
+/// Which of `copies` a probe may use. `by_app` says of each whether the process had it loaded before
+/// InputCaps asked any controller API; `said` is whether the app says that it brings GameInput.
 ///
-/// `first` are the copies loaded before InputCaps asked any controller API. One loaded later may have
-/// come with such an API, and so may Windows' own copy at any time (the app may use that API too),
-/// so neither counts as brought.
-pub fn brought(copies: &[GameInputRuntime], first: &[GameInputRuntime]) -> Brought {
-    let inbox =
-        |r: &GameInputRuntime| r.file == GAMEINPUT_FILES[0] && r.place == RuntimePlace::System;
-    let was_first = |r: &GameInputRuntime| {
-        first
-            .iter()
-            .any(|f| f.file == r.file && f.place == r.place && f.loaded)
+/// - Without the app's word only a copy it loaded itself counts. One that turned up later may have come
+///   with another API, and so may Windows' own copy at any time.
+/// - With it, any loaded copy will do, so that no second one is loaded. If there is none, the choice is
+///   that of Microsoft's own loader (`lib/GameInput.cpp`, v3.5.283): the highest version, and at a tie
+///   the redistributable's before Windows' own and the one beside the app before both. A
+///   `GameInput.dll` beside the app is never loaded.
+pub fn brought(copies: &[GameInputRuntime], by_app: &[bool], said: bool) -> Brought {
+    use RuntimePlace::{App, Redistributable, System};
+    let [inbox, redist] = GAMEINPUT_FILES;
+    let is = |r: &GameInputRuntime, file: &str, place| r.file == file && r.place == place;
+    // The last of the highest versions, as the loader takes it.
+    let newest = |of: Vec<usize>| {
+        of.into_iter()
+            .max_by_key(|i| version_key(copies[*i].version.as_deref()))
     };
-    if let Some(i) = copies
-        .iter()
-        .position(|r| r.loaded && !inbox(r) && was_first(r))
-    {
+    let loaded = (0..copies.len())
+        .filter(|i| copies[*i].loaded)
+        .filter(|i| said || (by_app.get(*i) == Some(&true) && !is(&copies[*i], inbox, System)))
+        .collect();
+    if let Some(i) = newest(loaded) {
         return Brought::Loaded(i);
     }
-    // The redistributable's name first: that is how an app ships it.
-    for file in GAMEINPUT_FILES.iter().rev() {
-        if let Some(i) = copies
-            .iter()
-            .position(|r| r.file == *file && r.place == RuntimePlace::App)
-        {
-            return Brought::Beside(i);
+    let detail = if said {
+        let find = |file: &str, place| copies.iter().position(|r| is(r, file, place));
+        // The redistributable's own folder only when the system directory has none.
+        let places = [
+            find(inbox, System),
+            find(redist, System).or_else(|| find(redist, Redistributable)),
+            find(redist, App),
+        ];
+        if let Some(i) = newest(places.into_iter().flatten().collect()) {
+            return Brought::ToLoad(i);
         }
-    }
-    let detail = if copies.is_empty() {
-        "no GameInput runtime was found"
+        "the app says it brings GameInput, but no copy is where Microsoft's loader looks"
+    } else if copies.iter().any(|r| r.loaded) {
+        "GameInput is loaded, but whether the app or another API loaded it can't be told; an app \
+         that brings it says so with the option `gameinput`"
+    } else if copies.is_empty() {
+        "no GameInput runtime was found, and the app doesn't say that it brings one"
     } else {
-        "the app hasn't brought GameInput: a copy is installed, but not beside the app nor loaded by \
-         it first"
+        "a copy of GameInput is installed, but the app hasn't loaded it and doesn't say, with the \
+         option `gameinput`, that it brings it"
     };
     Brought::No {
         detail: detail.into(),
     }
+}
+
+/// A file version as numbers to compare; one that can't be read counts as 0, as for Microsoft's loader.
+fn version_key(version: Option<&str>) -> [u16; 4] {
+    let mut key = [0; 4];
+    for (k, part) in key.iter_mut().zip(version.unwrap_or_default().split('.')) {
+        *k = part.parse().unwrap_or(0);
+    }
+    key
 }
 
 /// GameInput's runtime libraries: the one that comes with Windows, and the redistributable's.
@@ -630,12 +651,19 @@ pub enum RuntimePlace {
     App,
     /// In the system directory.
     System,
+    /// In the folder that the redistributable's installer has registered.
+    Redistributable,
     /// Somewhere else; known only because this process has it loaded.
     Elsewhere,
 }
 
 /// The place of a file in `folder`. Windows' paths don't tell upper from lower case.
-pub fn runtime_place(folder: &str, app: Option<&str>, system: &str) -> RuntimePlace {
+pub fn runtime_place(
+    folder: &str,
+    app: Option<&str>,
+    system: &str,
+    redistributable: Option<&str>,
+) -> RuntimePlace {
     let same = |other: &str| {
         folder.trim_end_matches('\\').to_lowercase() == other.trim_end_matches('\\').to_lowercase()
     };
@@ -644,6 +672,8 @@ pub fn runtime_place(folder: &str, app: Option<&str>, system: &str) -> RuntimePl
         RuntimePlace::System
     } else if app.is_some_and(same) {
         RuntimePlace::App
+    } else if redistributable.is_some_and(same) {
+        RuntimePlace::Redistributable
     } else {
         RuntimePlace::Elsewhere
     }
@@ -1054,65 +1084,118 @@ mod tests {
     fn gameinput_places_and_versions() {
         let system = r"C:\Windows\system32";
         let app = Some(r"C:\Games\Example");
+        let redist = Some(r"C:\Program Files (x86)\Microsoft GameInput\x64\");
         assert_eq!(
-            runtime_place(r"C:\WINDOWS\System32\", app, system),
+            runtime_place(r"C:\WINDOWS\System32\", app, system, redist),
             RuntimePlace::System
         );
         assert_eq!(
-            runtime_place(r"c:\games\example", app, system),
+            runtime_place(r"c:\games\example", app, system, redist),
             RuntimePlace::App
         );
         // A folder below the app's isn't the app's own, and one that only starts alike isn't either.
         for other in [r"C:\Games\Example\bin", r"C:\Games\Example2"] {
-            assert_eq!(runtime_place(other, app, system), RuntimePlace::Elsewhere);
+            assert_eq!(
+                runtime_place(other, app, system, redist),
+                RuntimePlace::Elsewhere
+            );
         }
         assert_eq!(
-            runtime_place(r"C:\Games\Example", None, system),
+            runtime_place(r"C:\Games\Example", None, system, redist),
             RuntimePlace::Elsewhere
         );
         // An executable in the system directory brings nothing.
         assert_eq!(
-            runtime_place(system, Some(system), system),
+            runtime_place(system, Some(system), system, redist),
             RuntimePlace::System
         );
+        assert_eq!(
+            runtime_place(
+                r"C:\Program Files (x86)\Microsoft GameInput\x64",
+                app,
+                system,
+                redist
+            ),
+            RuntimePlace::Redistributable
+        );
         assert_eq!(file_version(0x0003_0005, 0x011b_0001), "3.5.283.1");
+        assert_eq!(version_key(Some("3.5.283.1")), [3, 5, 283, 1]);
+        assert!(version_key(Some("3.10.300.0")) > version_key(Some("3.9.999.0")));
+        assert_eq!(version_key(None), [0; 4]);
     }
 
     #[test]
-    fn only_what_the_app_brought_counts() {
-        let copy = |file: usize, place, loaded| GameInputRuntime {
+    fn which_copy_of_gameinput_is_used() {
+        use RuntimePlace::{App, Elsewhere, Redistributable, System};
+        let copy = |file: usize, place, version: &str| GameInputRuntime {
             file: GAMEINPUT_FILES[file].into(),
             place,
-            loaded,
-            version: None,
+            loaded: false,
+            version: Some(version.into()),
             version_error: None,
         };
-        use RuntimePlace::{App, Elsewhere, System};
+        let loaded = |file, place, version| GameInputRuntime {
+            loaded: true,
+            ..copy(file, place, version)
+        };
         let no = |b: Brought| matches!(b, Brought::No { .. });
-        assert!(no(brought(&[], &[])));
-        // Installed, not brought: Windows' own and the redistributable's.
-        assert!(no(brought(
-            &[copy(0, System, false), copy(1, System, false)],
-            &[]
-        )));
-        // Beside the app.
-        assert_eq!(
-            brought(&[copy(0, System, false), copy(1, App, false)], &[]),
-            Brought::Beside(1)
-        );
-        // Loaded by the app before anything was asked, wherever the installer put it.
-        for place in [System, Elsewhere] {
-            let r = [copy(0, System, false), copy(1, place, true)];
-            assert_eq!(brought(&r, &r[1..]), Brought::Loaded(1));
-            // The same copy, but it turned up only after other APIs were asked.
-            assert!(no(brought(&r, &[])));
+        let inbox = copy(0, System, "0.2309.26100.5074");
+        assert!(no(brought(&[], &[], false)) && no(brought(&[], &[], true)));
+
+        // Without the app's word nothing is loaded, whatever lies beside the app.
+        let beside = [
+            inbox.clone(),
+            copy(1, App, "3.5.283.0"),
+            copy(0, App, "9.0.0.0"),
+        ];
+        assert!(no(brought(&beside, &[false; 3], false)));
+        // With it, the highest version; but never a GameInput.dll beside the app.
+        assert_eq!(brought(&beside, &[false; 3], true), Brought::ToLoad(1));
+        assert!(no(brought(&beside[2..], &[false], true)));
+        let old = [copy(1, App, "0.1.300.0"), inbox.clone()];
+        assert_eq!(brought(&old, &[false; 2], true), Brought::ToLoad(1));
+        // At a tie the one beside the app, then the redistributable's, whatever the order found.
+        let tie = [
+            copy(1, App, "3.0.0.0"),
+            copy(1, System, "3.0.0.0"),
+            copy(0, System, "3.0.0.0"),
+        ];
+        assert_eq!(brought(&tie, &[false; 3], true), Brought::ToLoad(0));
+        assert_eq!(brought(&tie[1..], &[false; 2], true), Brought::ToLoad(0));
+        // The redistributable's folder counts only when the system directory has none.
+        let both = [
+            copy(1, Redistributable, "4.0.0.0"),
+            copy(1, System, "3.0.0.0"),
+        ];
+        assert_eq!(brought(&both, &[false; 2], true), Brought::ToLoad(1));
+        assert_eq!(brought(&both[..1], &[false], true), Brought::ToLoad(0));
+        // A version that can't be read is the lowest.
+        let mut unread = [copy(1, App, ""), inbox.clone()];
+        unread[0].version = None;
+        assert_eq!(brought(&unread, &[false; 2], true), Brought::ToLoad(1));
+
+        // Loaded by the app before anything was asked, wherever it lies.
+        for place in [App, System, Redistributable, Elsewhere] {
+            let r = [inbox.clone(), loaded(1, place, "3.0.0.0")];
+            assert_eq!(brought(&r, &[false, true], false), Brought::Loaded(1));
+            // It turned up only after other APIs were asked: the app's word decides.
+            assert!(no(brought(&r, &[false; 2], false)));
+            assert_eq!(brought(&r, &[false; 2], true), Brought::Loaded(1));
         }
         // Windows' own copy, loaded: another of its APIs may have done that.
-        let own = [copy(0, System, true)];
-        assert!(no(brought(&own, &own)));
-        // A loaded copy wins over one that would have to be loaded.
-        let both = [copy(1, App, false), copy(1, Elsewhere, true)];
-        assert_eq!(brought(&both, &both[1..]), Brought::Loaded(1));
+        let own = [loaded(0, System, "3.0.0.0")];
+        assert!(no(brought(&own, &[true], false)));
+        assert_eq!(brought(&own, &[true], true), Brought::Loaded(0));
+        // A loaded copy wins over a newer one that would have to be loaded: never two.
+        let two = [copy(1, App, "4.0.0.0"), loaded(1, Elsewhere, "3.0.0.0")];
+        assert_eq!(brought(&two, &[false, true], true), Brought::Loaded(1));
+        // Two loaded copies of the same name are told apart.
+        let same = [
+            loaded(1, Elsewhere, "4.0.0.0"),
+            loaded(1, Elsewhere, "3.0.0.0"),
+        ];
+        assert_eq!(brought(&same, &[false, true], false), Brought::Loaded(1));
+        assert_eq!(brought(&same, &[true; 2], false), Brought::Loaded(0));
     }
 
     #[test]
