@@ -216,9 +216,9 @@ fn parse_options(s: Option<&str>) -> Result<ProbeOptions, String> {
     if j.cec {
         o = o.with_cec();
     }
-    if let Some(ms) = j.gaming_input_ms
-        && o.default_deadline.is_some()
-    {
+    // Honoured with or without a default deadline: with `deadline_ms` 0 the rest waits for
+    // completion and Windows.Gaming.Input still only for this long.
+    if let Some(ms) = j.gaming_input_ms {
         let wait = if ms == 0 { 2000 } else { ms };
         o.deadlines.push((
             inputcaps_backends::runtime::Backend::GamingInput,
@@ -537,6 +537,7 @@ fn report(snap: &Snapshot, max_bytes: usize) -> Result<String, String> {
             serde_json::json!({
                 "id": d.id,
                 "class": d.class,
+                "other_classes": d.other_classes,
                 "name": d.identity.name,
                 "transport": d.transport,
                 "origin": d.origin,
@@ -763,6 +764,12 @@ mod tests {
         assert_eq!(
             o.deadline(inputcaps_backends::runtime::Backend::GamingInput),
             Some(Duration::from_secs(2))
+        );
+        let o = parse_options(Some(r#"{"deadline_ms":0,"gaming_input_ms":500}"#)).unwrap();
+        assert!(o.default_deadline.is_none());
+        assert_eq!(
+            o.deadline(inputcaps_backends::runtime::Backend::GamingInput),
+            Some(Duration::from_millis(500))
         );
         assert!(parse_options(Some(r#"{"nope":1}"#)).is_err());
         assert_eq!(parse_scope(Some("{}")).unwrap(), ProbeScope::everything());

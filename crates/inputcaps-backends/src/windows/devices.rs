@@ -200,13 +200,9 @@ fn gaming_reach(
             )),
             label,
         ),
-        n if n >= same_model => (
-            Availability::Read,
-            match seen[0].name.as_deref() {
-                Some(name) => format!("Windows.Gaming.Input: {name}"),
-                None => label,
-            },
-        ),
+        // The controller's display name stays out of the label: labels are plain text, and a
+        // user can rename a Bluetooth pad (a personal name, as Linux's aliases).
+        n if n >= same_model => (Availability::Read, label),
         n => (
             not_exposed(format!(
                 "Windows.Gaming.Input listed {n} of the {same_model} units {vh}:{ph}; which ones \
@@ -914,9 +910,10 @@ mod tests {
             reach(pad, AppApi::XInput).unwrap().hops[1].label,
             "XInput slot 0"
         );
+        // The controller's display name, which a user may have chosen, isn't in the label.
         assert_eq!(
             reach(pad, AppApi::GamingInput).unwrap().hops[1].label,
-            "Windows.Gaming.Input: Controller (Xbox 360)"
+            "Windows.Gaming.Input"
         );
         for k in by_class(&devs, DeviceClass::Keyboard) {
             assert_eq!(apis_of(k), [AppApi::RawInput]);
