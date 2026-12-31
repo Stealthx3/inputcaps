@@ -50,6 +50,11 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   reason `no_session`, the virtual origin `software`, the correlation key `pnp_container`, a device's
   `other_classes` and the app APIs `raw_input`, `xinput` and `gaming_input`.
 - CI for Linux and Windows, and `scripts/package-windows.ps1`, which packs and checks a Windows zip.
+- `inputcaps capture` on Windows: what `windows-facts` reports, as a capture that replays on every
+  system (`replay`, `SystemRoot::fixture`). Instance ids, container ids and unit hashes become numbers of
+  that capture; serials, Bluetooth addresses, names a user can give a device, and the names of the
+  computer, its domain and its user are replaced. The finished document is searched once more and left out,
+  with a reason, if something is found.
 
 ### Changed
 

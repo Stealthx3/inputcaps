@@ -114,7 +114,7 @@ pub(crate) fn lirc(root: &SystemRoot, at: u64) -> Value<LircInfo> {
         return Value::unknown(
             UnknownReason::NotExposed,
             Some(
-                if matches!(root, SystemRoot::Live) && !cfg!(target_os = "linux") {
+                if root.other_than_linux() {
                     "LIRC is read on Linux only"
                 } else {
                     "LIRC isn't installed (no /etc/lirc)"

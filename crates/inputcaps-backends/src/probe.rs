@@ -192,8 +192,10 @@ pub(crate) fn probe_inner(
     let wants_devices = device_layers.iter().any(|l| scope.layers.includes(l))
         && !scope.device_classes.is_empty()
         && !scope.devices.is_empty();
-    // Live on Windows the devices come from Raw Input and Plug and Play, not the Linux readers.
-    let win = cfg!(windows) && matches!(root, SystemRoot::Live);
+    // On Windows, live or captured, the devices come from Raw Input and Plug and Play, not the Linux
+    // readers.
+    let captured = crate::windows::captured(root);
+    let win = captured.is_some() || (cfg!(windows) && matches!(root, SystemRoot::Live));
     let mut tasks: Vec<Box<dyn Task<Read> + '_>> = vec![];
     if scope.layers.includes(&LayerKind::Environment) {
         tasks.push(Box::new(EnvironmentTask {
@@ -304,10 +306,14 @@ pub(crate) fn probe_inner(
         }
         _ => vec![],
     };
-    #[cfg(windows)]
-    let win_read = (win && wants_devices).then(|| crate::windows::live_devices(scope, now, opts));
-    #[cfg(not(windows))]
-    let win_read: Option<(Vec<inputcaps_model::Device>, Availability)> = None;
+    let win_read = match &captured {
+        _ if !win || !wants_devices => None,
+        Some(facts) => Some(crate::windows::captured_devices(facts, scope, now)),
+        #[cfg(windows)]
+        None => Some(crate::windows::live_devices(scope, now, opts)),
+        #[cfg(not(windows))]
+        None => None,
+    };
     let win_availability = win_read.map(|(d, a)| {
         devices = d;
         a
@@ -487,7 +493,7 @@ pub(crate) fn probe_inner(
     if scope.fields.includes(&FieldGroup::Findings) {
         inputcaps_rules::analyze(&mut snap, &crate::depth::rules(root, opts));
     }
-    // The Linux APIs' paths (SDL, evdev, the compositor); none of them exists live on Windows,
+    // The Linux APIs' paths (SDL, evdev, the compositor); none of them exists on Windows,
     // where each device already has its Windows APIs' paths.
     if scope.fields.includes(&FieldGroup::Paths) && !win {
         inputcaps_rules::paths(&mut snap);

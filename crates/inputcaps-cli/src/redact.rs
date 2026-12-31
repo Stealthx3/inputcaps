@@ -14,6 +14,7 @@
 //! - Serial-bearing keys of input devices in text (`ID_SERIAL=`, `ID_SERIAL_SHORT=`,
 //!   `ID_USB_SERIAL=`, `ID_USB_SERIAL_SHORT=`, `UNIQ=`, `Uniq=`) and sysfs `uniq` files →
 //!   `redacted-serial-N`, numbered in order of first appearance within one capture
+//! - Windows captures: see [`crate::windows`]
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -61,6 +62,14 @@ fn is_doc_email(m: &str) -> bool {
     .any(|s| m.ends_with(s))
 }
 
+/// The last part of a Windows device instance id as Plug and Play makes it up (`8&1a2b3c4d&0&0000`),
+/// after `\` or, in an interface name, `#`.
+static PNP_INSTANCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)[\\#][0-9a-f]+&[0-9a-f]{1,8}&[0-9a-f]+").expect("regex"));
+/// A Bluetooth address as Windows writes it in an interface name.
+static PNP_ADDRESS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:\bDev_|_REV&[0-9a-f]{4}_)[0-9a-f]{12}\b").expect("regex"));
+
 static IPV6: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?\b|(?i)\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b")
         .expect("regex")
@@ -93,6 +102,8 @@ fn is_doc_mac(m: &str) -> bool {
 pub struct Redactor {
     host: Option<Regex>,
     user: Option<Regex>,
+    /// On Windows: the computer's and the user's names in any case, and what stands for each.
+    windows: Vec<(Regex, &'static str)>,
     /// Leave documentation addresses alone (when re-redacting an already redacted fixture).
     keep_pseudo: bool,
     /// Addresses seen so far, in order: each gets the next documentation address. Numbering
@@ -130,10 +141,52 @@ impl Redactor {
         Self {
             host: host.and_then(word),
             user: user.and_then(word),
-            keep_pseudo: false,
-            seen: Arc::default(),
-            serials: Arc::default(),
+            ..Self::default()
         }
+    }
+
+    /// A redactor for a Windows computer and its user, whose names Windows writes in different
+    /// cases. Each can have several: an account's name and its profile folder's can differ.
+    pub fn for_windows(computer: &[String], user: &[String]) -> Self {
+        let find = |names: &[String], with: &'static str| -> Vec<(Regex, &'static str)> {
+            let names = names.iter().map(|n| n.trim()).filter(|n| n.len() >= 2);
+            names
+                .map(|n| Regex::new(&format!("(?i){}", regex::escape(n))).expect("regex"))
+                .map(|r| (r, with))
+                .collect()
+        };
+        let mut windows = find(computer, "redacted-host");
+        windows.extend(find(user, "redacted-user"));
+        // The longest first: one name can be part of another.
+        windows.sort_by_key(|(r, _)| std::cmp::Reverse(r.as_str().len()));
+        Self {
+            windows,
+            ..Self::default()
+        }
+    }
+
+    /// Replaces the Windows computer's and user's names where they stand as words of their own.
+    pub fn windows_names(&self, s: &str) -> String {
+        let mut out = s.to_string();
+        for (name, with) in &self.windows {
+            let src = out;
+            out = String::with_capacity(src.len());
+            let mut last = 0;
+            for m in name.find_iter(&src) {
+                let before = src[..m.start()].chars().next_back();
+                let after = src[m.end()..].chars().next();
+                if before.is_some_and(char::is_alphanumeric)
+                    || after.is_some_and(char::is_alphanumeric)
+                {
+                    continue;
+                }
+                out.push_str(&src[last..m.start()]);
+                out.push_str(with);
+                last = m.end();
+            }
+            out.push_str(&src[last..]);
+        }
+        out
     }
 
     /// A redactor for fixtures that were already redacted: pseudo addresses stay as they are.
@@ -170,7 +223,7 @@ impl Redactor {
 
     /// The placeholder for one serial: `redacted-serial-N`, the same N for the same serial within
     /// one capture. An empty value stays empty; an already redacted one is kept.
-    fn serial(&self, v: &str) -> String {
+    pub fn serial(&self, v: &str) -> String {
         let v = v.trim();
         if v.is_empty() || (self.keep_pseudo && v.starts_with("redacted-serial-")) {
             return v.to_string();
@@ -238,7 +291,7 @@ impl Redactor {
         if let Some(u) = &self.user {
             out = u.replace_all(&out, "redacted-user").into_owned();
         }
-        out
+        self.windows_names(&out)
     }
 
     /// Redacts a JSON document in place.
@@ -344,10 +397,21 @@ pub fn leaks(text: &str) -> Vec<String> {
     );
     out.extend(
         IPV4.find_iter(text)
+            // In this library's own facts a driver's version can look like an address.
+            .filter(|m| !text[..m.start()].ends_with(r#"version": ""#))
             .map(|m| m.as_str())
             .filter(|m| *m != "127.0.0.1" && *m != "0.0.0.0")
             .map(|m| format!("ipv4 {m}")),
     );
+    for (what, find) in [
+        ("device instance", &PNP_INSTANCE),
+        ("Bluetooth address", &PNP_ADDRESS),
+    ] {
+        out.extend(
+            find.find_iter(text)
+                .map(|m| format!("{what} {}", m.as_str())),
+        );
+    }
     out
 }
 
