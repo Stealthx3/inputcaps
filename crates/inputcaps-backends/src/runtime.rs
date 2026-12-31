@@ -307,7 +307,10 @@ impl Worker {
         let busy: Busy = Arc::new(Mutex::new(None));
         let thread_busy = busy.clone();
         // Not joined: a probe stuck in the kernel must not hang the application. Once replaced or
-        // dropped, its channel is closed, so it ends after its current probe.
+        // dropped, its channel is closed, so it ends after its current probe. An app may unload
+        // the library before that.
+        #[cfg(windows)]
+        crate::windows::keep_own_code().map_err(std::io::Error::other)?;
         thread::Builder::new()
             .name("inputcaps-probe".into())
             .spawn(move || {

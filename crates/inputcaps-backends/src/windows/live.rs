@@ -20,7 +20,8 @@ use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
 };
 use windows::Win32::System::LibraryLoader::{
-    GetModuleFileNameW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleFileNameW,
+    GetModuleHandleExW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows::Win32::System::ProcessStatus::K32EnumProcessModules;
 use windows::Win32::System::Registry::{
@@ -479,11 +480,31 @@ fn xinput_slot(slot: u32, caps: GetCapabilities, battery: Option<GetBattery>) ->
     out
 }
 
+/// Keeps the library this code is in (`inputcaps.dll`, or the app itself) loaded until the process
+/// ends. For threads that aren't waited for: one may outlast the probe and the app's use of InputCaps,
+/// and it must not return into code that is gone.
+pub(crate) fn keep_own_code() -> Result<(), String> {
+    let here = PCWSTR(keep_own_code as *const u16);
+    let mut m = HMODULE::default();
+    // SAFETY: with this flag the "name" is an address in the library asked for; it isn't read.
+    unsafe {
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            here,
+            &mut m,
+        )
+    }
+    .map_err(|e| format!("GetModuleHandleEx: {}", described(&e)))
+}
+
 /// Runs on its own thread: the app's thread keeps its COM apartment, and a WinRT call that never
 /// returns can't hold it up.
 /// Windows.Gaming.Input's list, watched for at most `wait` (and never past two seconds).
 pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
     super::gameinput_live::note_loaded();
+    if let Err(detail) = keep_own_code() {
+        return Answer::Unavailable { detail };
+    }
     let wait = wait.map_or(GAMING_WAIT, |w| w.min(GAMING_WAIT));
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new()

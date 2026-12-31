@@ -48,6 +48,9 @@ rustup show active-toolchain >/dev/null 2>&1 || rustup toolchain install stable 
 command -v cargo-deny >/dev/null || cargo install --locked cargo-deny --quiet
 # Fuzzing: fuzz/rust-toolchain.toml pins a nightly; cargo-fuzz drives libFuzzer.
 (cd fuzz 2>/dev/null && rustup show active-toolchain >/dev/null 2>&1) || true
+# Miri, on the same nightly: checks the unsafe GameInput calls against a made-up runtime (docs/LAB.md).
+NIGHTLY=$(sed -n 's/^channel = "\(.*\)"/\1/p' fuzz/rust-toolchain.toml 2>/dev/null || true)
+if [ -n "$NIGHTLY" ]; then rustup component add --toolchain "$NIGHTLY" miri rust-src; fi
 command -v cargo-fuzz >/dev/null || cargo install --locked cargo-fuzz --quiet
 grep -q 'cargo/env' "$HOME/.bashrc" || echo '. "$HOME/.cargo/env"' >> "$HOME/.bashrc"
 for m in uhid uinput rc-loopback vivid; do

@@ -4,7 +4,7 @@
 //
 // Runs on the Windows guest's signed-in desktop with usb-pad.sh's plain pad attached and
 // `usb-pad.sh press` running:
-//   cl /nologo /std:c++17 /EHsc focus-test.cpp user32.lib windowsapp.lib xinput.lib
+//   cl /nologo /MT /std:c++17 /EHsc focus-test.cpp user32.lib windowsapp.lib
 //   focus-test.exe [SECONDS per phase, default 8]
 //
 // Phase 1: its own window is in front. Phase 2: a second process of it puts a window in front.
@@ -77,11 +77,22 @@ static bool gaming_input_down(Counter& c) {
     return any;
 }
 
+// Loaded by name: windowsapp.lib would link the Store apps' XINPUTUAP.dll instead of the library that
+// desktop programs use.
+static decltype(&XInputGetState) xinput_get_state() {
+    HMODULE m = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    return m ? reinterpret_cast<decltype(&XInputGetState)>(
+                   reinterpret_cast<void*>(GetProcAddress(m, "XInputGetState")))
+             : nullptr;
+}
+
 static bool xinput_down(Counter& c) {
+    static const auto get_state = xinput_get_state();
+    if (!get_state) return false;
     bool any = false;
     for (DWORD i = 0; i < 4; ++i) {
         XINPUT_STATE s{};
-        if (XInputGetState(i, &s) == ERROR_SUCCESS) {
+        if (get_state(i, &s) == ERROR_SUCCESS) {
             c.listed = true;
             any |= s.Gamepad.wButtons != 0;
         }
@@ -98,7 +109,7 @@ int main(int argc, char** argv) {
     const int secs = argc > 1 ? std::atoi(argv[1]) : 8;
     winrt::init_apartment();
     HWND self = make_window(L"InputCaps focus test");
-    Counter wgi{"Windows.Gaming.Input"}, xi{"XInput"};
+    Counter wgi{"Windows.Gaming.Input"}, xi{"XInput (xinput1_4)"};
     // Its list fills by itself within up to two seconds.
     (void)RawGameController::RawGameControllers();
     for (ULONGLONG end = GetTickCount64() + 2500; GetTickCount64() < end; Sleep(20)) pump();
