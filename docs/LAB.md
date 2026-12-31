@@ -50,6 +50,28 @@ IR (rc-loopback) and CEC (vivid) scenarios.
   capture and a probe. Pull them with `scripts/lab.sh pull /home/lab/src/tests/fixtures <dir>`
   (a `run` pushes the working tree, so pull before the next `run`).
 
+## Release path
+
+Five scripts adapted from DisplayCaps (`main` at 7c40789), each with its provenance line:
+- `scripts/build-portable.sh` builds the CLI and `libinputcaps.so.1` in an Ubuntu 24.04 podman
+  container (glibc 2.39, so they run in the freedesktop 24.08 runtime and in core24 snaps), into
+  `target/portable`, and copies both to `~/portable` for the sandbox gate. `glibc.txt` names the
+  newest symbol version needed. Needs podman (`scripts/provision.sh` installs it).
+- `scripts/package-release.sh` packs `target/dist/inputcaps-<version>-linux-x86_64.tar.gz` and its
+  `.sha256`, then checks it unpacked: CLI version, soname, `inc_version`, and the C example built
+  against the shipped files prints what the examples gate's in-tree build printed for lab-sim. Run
+  `gate-examples.sh` and `build-portable.sh` first.
+- `scripts/fuzz.sh build|seed|start S|summary|stop` seeds the nine fuzz targets from the committed
+  fixtures and packs, runs them detached and reports crashes; `FUZZ_TARGETS` limits the set.
+- `scripts/check-passive.sh [label]` runs `inputcaps capture` (or `PASSIVE_CMD`) under strace and
+  checks the trace with `scripts/sim/check-passive.py`; `PASSIVE_ALLOW_READS` names the pad nodes
+  a drift sample may read.
+- `scripts/scan-history.sh` (host, git only) checks every commit for captures, key files and
+  addresses not in `scripts/scan-history.allow`.
+
+CI on GitHub (`.github/workflows/ci.yml`) runs format, clippy, tests and the header check with
+`--locked`, actions pinned by commit. The full bar stays `scripts/gate.sh` in the lab.
+
 ## Gate
 - `scripts/lab.sh run 'bash scripts/gate-examples.sh'` (phase 6): the C, C++, Python and .NET examples
   print identical output on lab-base and lab-sim, and each sees a live hotplug through a watch (fd

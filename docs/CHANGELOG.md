@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
   `LICENSE` replaces `LICENSE-MIT` and `LICENSE-APACHE`; `deny.toml` takes the caps libraries'
   shared licence list, with Apache-2.0-only crates allowed by named exception only.
 
+### Release path
+
+- DisplayCaps' five release scripts, adapted for InputCaps (C-09): `scripts/build-portable.sh`
+  (Ubuntu 24.04 container build), `package-release.sh` (tarball checked unpacked), `fuzz.sh`,
+  `check-passive.sh` and `scan-history.sh`. CI on GitHub runs format, clippy, tests and the header
+  check. `gate.sh` checks the provenance line of files from DisplayCaps as well as AudioCaps.
+
 ### Added
 
 - `inc_version()`: the library's version at run time, without a context (refinement C-02).

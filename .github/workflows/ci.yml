@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Adapted from DisplayCaps main (commit 7c40789) .github/workflows/ci.yml: no system libraries (InputCaps
+# links only glibc), and --locked so the lock file is what CI builds.
+# Rust checks for pull requests and main: formatting, clippy with warnings as errors, and the
+# workspace tests (fixtures only: the runners have no input devices to simulate). The full
+# quality bar (cargo-deny, fuzz targets, passive checks, simulated devices) runs in the lab with
+# scripts/gate.sh; see docs/LAB.md.
+name: Rust
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace
+      - name: C header is current
+        run: bash scripts/gen-header.sh --check

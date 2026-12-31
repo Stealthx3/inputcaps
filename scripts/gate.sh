@@ -25,8 +25,8 @@ SPDX='SPDX-License-Identifier: LGPL-2.1-or-later'
 spdx_missing="$(find crates scripts fuzz -path fuzz/target -prune -o -type f \( -name '*.rs' -o -name '*.sh' -o -name '*.mjs' -o -name '*.toml' -o -name '*.py' \) -print | grep -Ev "$VERBATIM" | xargs grep -LE "$SPDX" || true)"
 spdx_missing="$spdx_missing$(for f in Cargo.toml deny.toml rust-toolchain.toml rustfmt.toml clippy.toml lab.env; do grep -q 'SPDX-License-Identifier' "$f" || echo "$f"; done)"
 if [ -z "$spdx_missing" ]; then echo "ok   SPDX headers"; else echo "FAIL SPDX headers"; echo "$spdx_missing"; fail=1; fi
-# Every file copied from AudioCaps names its source and commit.
-prov_bad="$(grep -rlE '(Copied|Adapted) from AudioCaps' crates scripts fuzz schema --include='*.rs' --include='*.sh' --include='*.toml' --include='*.md' 2>/dev/null | grep -v '^fuzz/target' | xargs -r grep -LE '(Copied|Adapted) from AudioCaps (main|v[0-9.]+) \(commit [0-9a-f]{7,40}\)' || true)"
+# Every file copied from AudioCaps or DisplayCaps names its source and commit.
+prov_bad="$(grep -rlE '(Copied|Adapted) from (AudioCaps|DisplayCaps)' crates scripts fuzz schema .github --include='*.rs' --include='*.sh' --include='*.toml' --include='*.md' --include='*.yml' --include='*.allow' 2>/dev/null | grep -v '^fuzz/target' | xargs -r grep -LE '(Copied|Adapted) from (AudioCaps|DisplayCaps) (main|v[0-9.]+) \(commit [0-9a-f]{7,40}\)' || true)"
 if [ -z "$prov_bad" ]; then echo "ok   provenance headers"; else echo "FAIL provenance headers"; echo "$prov_bad"; fail=1; fi
 [ $fail -eq 0 ] && echo "gate: PASS" || echo "gate: FAIL"
 exit $fail
