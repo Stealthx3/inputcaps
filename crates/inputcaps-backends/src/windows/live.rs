@@ -206,7 +206,7 @@ fn raw_device(entry: &RAWINPUTDEVICELIST) -> RawDevice {
     };
     let name = raw_name(entry.hDevice);
     let mut d = RawDevice::from_interface(kind, name.as_deref());
-    d.pnp = name.as_deref().and_then(pnp::place);
+    d.pnp = name.as_deref().map(pnp::place);
     let mut info = RID_DEVICE_INFO {
         cbSize: size_of::<RID_DEVICE_INFO>() as u32,
         ..Default::default()
@@ -453,12 +453,15 @@ mod pnp {
     };
     use windows::Win32::Devices::Properties::{
         DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_ContainerId,
-        DEVPKEY_Device_EnumeratorName, DEVPKEY_Device_InstanceId, DEVPROPTYPE,
+        DEVPKEY_Device_EnumeratorName, DEVPKEY_Device_InstanceId, DEVPROP_TYPE_GUID,
+        DEVPROP_TYPE_STRING, DEVPROPTYPE,
     };
     use windows::Win32::Foundation::DEVPROPKEY;
     use windows::core::PCWSTR;
 
-    use crate::windows::{NULL_CONTAINER, PnpPlace};
+    use crate::windows::{
+        NULL_CONTAINER, PnpPlace, bluetooth_address_in_instance, serial_in_instance,
+    };
 
     /// How far up the tree a unit is looked for (a USB composite pad is three or four levels).
     const MAX_UP: usize = 8;
@@ -467,21 +470,27 @@ mod pnp {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// A property's bytes, through a call that first gives the size.
+    /// A property of type `want`, through a call that first gives the size; the failing code.
     fn bytes(
+        want: DEVPROPTYPE,
         get: impl Fn(*mut DEVPROPTYPE, Option<*mut u8>, *mut u32) -> CONFIGRET,
-    ) -> Option<Vec<u8>> {
+    ) -> Result<Vec<u8>, String> {
         let mut ty = DEVPROPTYPE::default();
         let mut size = 0u32;
         let r = get(&mut ty, None, &mut size);
         if r != CR_BUFFER_SMALL || size == 0 {
-            return None;
+            return Err(format!("CONFIGRET {:#x}", r.0));
         }
         let mut buf = vec![0u8; size as usize];
-        (get(&mut ty, Some(buf.as_mut_ptr()), &mut size) == CR_SUCCESS).then(|| {
-            buf.truncate(size as usize);
-            buf
-        })
+        let r = get(&mut ty, Some(buf.as_mut_ptr()), &mut size);
+        if r != CR_SUCCESS {
+            return Err(format!("CONFIGRET {:#x}", r.0));
+        }
+        if ty != want {
+            return Err(format!("property type {:#x}, not {:#x}", ty.0, want.0));
+        }
+        buf.truncate(size as usize);
+        Ok(buf)
     }
 
     fn text(b: Vec<u8>) -> Option<String> {
@@ -495,27 +504,31 @@ mod pnp {
         (end > 0).then(|| String::from_utf16_lossy(&w[..end]))
     }
 
-    fn node(dev: u32, key: &DEVPROPKEY) -> Option<Vec<u8>> {
-        bytes(|ty, buf, size| {
+    fn node(dev: u32, key: &DEVPROPKEY, want: DEVPROPTYPE) -> Result<Vec<u8>, String> {
+        bytes(want, |ty, buf, size| {
             // SAFETY: `buf` is None or has room for `*size` bytes, as `bytes` arranges.
             unsafe { CM_Get_DevNode_PropertyW(dev, key, ty, buf, size, 0) }
         })
     }
 
+    /// A string property; absent when the device has none (most have no bus-reported name).
     fn node_text(dev: u32, key: &DEVPROPKEY) -> Option<String> {
-        node(dev, key).and_then(text)
+        node(dev, key, DEVPROP_TYPE_STRING).ok().and_then(text)
     }
 
     /// The container id, lower case without braces. A GUID is stored as a little-endian u32,
     /// two little-endian u16 and eight bytes.
-    fn container(dev: u32) -> Option<String> {
-        let b = node(dev, &DEVPKEY_Device_ContainerId)?;
-        let b: [u8; 16] = b.get(..16)?.try_into().ok()?;
+    fn container(dev: u32) -> Result<String, String> {
+        let b = node(dev, &DEVPKEY_Device_ContainerId, DEVPROP_TYPE_GUID)?;
+        let b: [u8; 16] = b
+            .get(..16)
+            .and_then(|x| x.try_into().ok())
+            .ok_or("a container id that isn't 16 bytes")?;
         let d1 = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
         let d2 = u16::from_le_bytes([b[4], b[5]]);
         let d3 = u16::from_le_bytes([b[6], b[7]]);
         let tail: String = b[10..].iter().map(|x| format!("{x:02x}")).collect();
-        Some(format!(
+        Ok(format!(
             "{d1:08x}-{d2:04x}-{d3:04x}-{:02x}{:02x}-{tail}",
             b[8], b[9]
         ))
@@ -527,10 +540,19 @@ mod pnp {
         (unsafe { CM_Get_Parent(&mut p, dev, 0) } == CR_SUCCESS).then_some(p)
     }
 
-    /// Where the interface `name` sits: its container, and the outermost device of that container.
-    pub(super) fn place(name: &str) -> Option<PnpPlace> {
+    fn enumerator(dev: u32) -> Option<String> {
+        node_text(dev, &DEVPKEY_Device_EnumeratorName)
+    }
+
+    /// Where the interface `name` sits: its container, the outermost device of that container
+    /// (the unit) and the bus above it. A failed call leaves the reason and code in `error`.
+    pub(super) fn place(name: &str) -> PnpPlace {
+        let failed = |what: &str, why: String| PnpPlace {
+            error: Some(format!("{what}: {why}")),
+            ..PnpPlace::default()
+        };
         let w = wide(name);
-        let instance = bytes(|ty, buf, size| {
+        let instance = match bytes(DEVPROP_TYPE_STRING, |ty, buf, size| {
             // SAFETY: `w` is a NUL-terminated interface name; `buf` as in `bytes`.
             unsafe {
                 CM_Get_Device_Interface_PropertyW(
@@ -543,33 +565,40 @@ mod pnp {
                 )
             }
         })
-        .and_then(text)?;
+        .map(text)
+        {
+            Ok(Some(i)) => i,
+            Ok(None) => return failed("the interface's instance id", "empty".into()),
+            Err(e) => return failed("CM_Get_Device_Interface_PropertyW(InstanceId)", e),
+        };
         let wi = wide(&instance);
         let mut dev = 0u32;
         // SAFETY: `wi` is a NUL-terminated instance id; writes one devnode handle.
-        if unsafe { CM_Locate_DevNodeW(&mut dev, PCWSTR(wi.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) }
-            != CR_SUCCESS
-        {
-            return None;
+        let r = unsafe { CM_Locate_DevNodeW(&mut dev, PCWSTR(wi.as_ptr()), CM_LOCATE_DEVNODE_NORMAL) };
+        if r != CR_SUCCESS {
+            return failed("CM_Locate_DevNodeW", format!("CONFIGRET {:#x}", r.0));
         }
-        let own = container(dev);
+        let (own, mut error) = match container(dev) {
+            Ok(c) => (Some(c), None),
+            Err(e) => (None, Some(format!("CM_Get_DevNode_PropertyW(ContainerId): {e}"))),
+        };
         let null = own.as_deref().is_none_or(|c| c == NULL_CONTAINER);
         let mut top = dev;
         let mut bus_name = node_text(dev, &DEVPKEY_Device_BusReportedDeviceDesc);
         for _ in 0..MAX_UP {
+            let Some(p) = parent(top) else { break };
             // A unit of its own: up while the container stays the same. A part of the computer
-            // (null container): up through the HID collections only, or every built-in device
-            // would become one unit.
+            // (null container): up through the HID collections and a USB composite's interfaces
+            // (`USB\…&MI_xx`) only, or every built-in device would become one unit.
             let up = if null {
-                node_text(top, &DEVPKEY_Device_EnumeratorName)
-                    .is_some_and(|e| e.eq_ignore_ascii_case("HID"))
+                let e = enumerator(top).unwrap_or_default();
+                let inst = node_text(top, &DEVPKEY_Device_InstanceId).unwrap_or_default();
+                e.eq_ignore_ascii_case("HID")
+                    || (e.eq_ignore_ascii_case("USB") && inst.to_ascii_uppercase().contains("&MI_"))
             } else {
-                true
+                container(p).ok() == own
             };
-            let Some(p) = parent(top).filter(|_| up) else {
-                break;
-            };
-            if !null && container(p) != own {
+            if !up {
                 break;
             }
             top = p;
@@ -577,12 +606,33 @@ mod pnp {
                 bus_name = node_text(top, &DEVPKEY_Device_BusReportedDeviceDesc);
             }
         }
-        Some(PnpPlace {
+        let top_enum = enumerator(top);
+        let top_instance = node_text(top, &DEVPKEY_Device_InstanceId);
+        if top_enum.is_none() && error.is_none() {
+            error = Some("the unit names no enumerator".into());
+        }
+        let bluetooth = top_enum.as_deref().is_some_and(|e| {
+            ["BTHENUM", "BTHLEDEVICE", "BTHLE"]
+                .iter()
+                .any(|b| e.eq_ignore_ascii_case(b))
+        });
+        PnpPlace {
             container_id: own,
-            enumerator: node_text(top, &DEVPKEY_Device_EnumeratorName),
-            bus_name,
-            unit_hash: node_text(top, &DEVPKEY_Device_InstanceId)
+            parent_enumerator: parent(top).and_then(enumerator),
+            serial: top_enum
+                .as_deref()
+                .zip(top_instance.as_deref())
+                .and_then(|(e, i)| serial_in_instance(e, i)),
+            bluetooth_address: top_instance
+                .as_deref()
+                .filter(|_| bluetooth)
+                .and_then(bluetooth_address_in_instance),
+            unit_hash: top_instance
+                .as_deref()
                 .map(|i| inputcaps_model::redact::stable_hash(&i.to_ascii_uppercase())),
-        })
+            enumerator: top_enum,
+            bus_name,
+            error,
+        }
     }
 }

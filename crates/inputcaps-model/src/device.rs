@@ -113,6 +113,11 @@ pub struct Device {
     pub id: DeviceId,
     /// Class, with how it was decided.
     pub class: Value<DeviceClass>,
+    /// Other classes the same unit holds, when one device stands for several that can't be told
+    /// apart (Windows: a wireless receiver whose keyboard and mouse share one Plug and Play
+    /// container). A scope that asks for any of them includes the device. Added in 1.2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_classes: Vec<DeviceClass>,
     /// Physical or virtual, and who made it.
     pub origin: Origin,
     /// Identity: ids, name, serial.
@@ -363,7 +368,8 @@ pub enum CorrelationId {
         physical_address: String,
     },
     /// The Plug and Play container that groups one physical unit's interfaces on Windows
-    /// (`DEVPKEY_Device_ContainerId`, lower case without braces). Added in 1.2.
+    /// (`DEVPKEY_Device_ContainerId`, lower case without braces; the null container is never a
+    /// key). The form the caps libraries share. Added in 1.2.
     PnpContainer {
         /// The container's GUID.
         id: String,

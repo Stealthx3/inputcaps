@@ -36,7 +36,14 @@ Command Prompt or PowerShell, in the folder it is in:
   class (from the HID usages; a choice among several is marked inferred), vendor, product and
   version, the name it reports on its bus, its transport from the outermost enumerator (USB,
   Bluetooth, ACPI as platform, `ROOT` and `SWD` as software devices) and the container id as a
-  correlation key. Ids are `input:win-<container>/<vid:pid>`. Driver, mapping and remapper layers
+  correlation key. Ids are `input:win-<container>/<vid:pid>`. A unit whose interfaces hold several classes, such
+  as a wireless receiver's keyboard and mouse in one container, stays one device and lists the others
+  in `other_classes`: Windows gives no reliable sign to split it. A unit on a software bus (the
+  device above it is `ROOT` or `SWD` enumerated, as ViGEmBus is) is virtual, with transport
+  `virtual`, whatever it calls itself; this is not yet checked against a real ViGEm pad. A USB
+  unit's serial and a Bluetooth unit's address are in `uniq`, sensitive, as on Linux. A failed
+  Plug and Play or Raw Input call makes the device `partial`, with the call and its code in the
+  fields it left unknown. Driver, mapping and remapper layers
   say `not_implemented`; nodes and seats are Linux's. In session 0 the device layer says
   `no_session`. XInput and Windows.Gaming.Input don't make devices of their own yet.
 - **The C library** (`inputcaps.dll`, `inputcaps.lib`, `inputcaps.h`) is the same API. It returns what

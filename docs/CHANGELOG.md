@@ -18,9 +18,13 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   report, and whether GameInput's runtime is there. No input is read and nothing is sent to a device.
 - Devices in snapshots on Windows (PLAN 7.4, part 1): Raw Input's interfaces grouped into one device
   per physical unit by Plug and Play's container id, with class, ids, bus name, transport and the
-  container as a correlation key; `windows-facts` shows each interface's Plug and Play place.
+  container as a correlation key (the form the caps libraries share, in `docs/consumers.md`); a unit
+  with several classes lists them in `other_classes`; a unit on a software bus is virtual; serials
+  and Bluetooth addresses in `uniq`; failed calls make a device partial with their codes.
+  `windows-facts` shows each interface's Plug and Play place.
 - Snapshot schema 1.2.0, additive: `windows` (distro family), `app_container` (sandbox), the unknown
-  reason `no_session`, the virtual origin `software` and the correlation key `pnp_container`.
+  reason `no_session`, the virtual origin `software`, the correlation key `pnp_container` and a
+  device's `other_classes`.
 - CI for Linux and Windows, and `scripts/package-windows.ps1`, which packs and checks a Windows zip.
 
 ### Changed

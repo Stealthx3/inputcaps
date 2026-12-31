@@ -123,6 +123,24 @@ stays as it is:
   endpoint and its media buttons share the hash.
 - Device names and CEC OSD names are plain text under every policy, as in AudioCaps and DisplayCaps.
 - A CEC physical address is a 16-bit number (`4096` is `1.0.0.0`), as in AudioCaps and DisplayCaps.
+- On Windows a USB unit's serial (from its Plug and Play instance id) and a Bluetooth unit's address
+  are kept in `identity.uniq` as `Sensitive` values, as Linux keeps `uniq`; the address is written as
+  six lower-case hex pairs joined by `:`, as Linux writes it.
+
+## Joining devices across the caps libraries on Windows
+
+A device's `correlation` keys join it with what the other caps libraries report. On Windows the key
+for one physical unit is its Plug and Play container, the form InputCaps sets for the other caps
+libraries to follow:
+
+```json
+{"kind": "pnp_container", "id": "6f5c3a2e-1b4d-4c8e-9a7f-2d3e4f5a6b7c"}
+```
+
+- `id` is `DEVPKEY_Device_ContainerId`, lower case, without braces.
+- The null container, `00000000-0000-0000-ffff-ffffffffffff`, which Windows gives every part of the
+  computer itself, is never a key: it would join a laptop's keyboard, touchpad and speakers.
+- A Bluetooth unit also carries a `bluetooth` key with its address, as on Linux.
 
 ## Sandboxes
 

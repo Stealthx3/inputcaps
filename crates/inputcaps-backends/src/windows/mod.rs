@@ -224,10 +224,52 @@ pub struct PnpPlace {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus_name: Option<String>,
     /// A hash of the outermost device's instance id, so a unit with no container of its own (the
-    /// computer's keyboard, touchpad) still gets a stable id. The instance id itself can hold a
-    /// serial number, so it isn't kept.
+    /// computer's keyboard, touchpad) still gets a stable id. The instance id itself isn't kept;
+    /// the serial or address in it is, below.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit_hash: Option<String>,
+    /// The enumerator of the device above the unit: the bus it hangs on. A software bus (`ROOT`,
+    /// `SWD`) means the unit is virtual, as a ViGEm pad under ViGEmBus is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_enumerator: Option<String>,
+    /// A USB unit's serial number, from its instance id ([`serial_in_instance`]). Sensitive: the
+    /// library collects it and the app censors it, as Linux's `uniq`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial: Option<String>,
+    /// A Bluetooth unit's address, six lower-case hex pairs joined by `:`, as Linux writes it in `uniq`
+    /// ([`bluetooth_address_in_instance`]). Sensitive, likewise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bluetooth_address: Option<String>,
+    /// Why the place is incomplete, with Configuration Manager's code, when a call failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Whether an enumerator is a software bus: devices on it are made by a program, not plugged in.
+pub fn software_enumerator(e: &str) -> bool {
+    e.eq_ignore_ascii_case("ROOT") || e.eq_ignore_ascii_case("SWD")
+}
+
+/// A USB unit's serial number from its instance id (`USB\VID_046D&PID_C31C\<serial>`). Windows
+/// makes up the last part for a device without a serial, and that part always holds `&`.
+pub fn serial_in_instance(enumerator: &str, instance: &str) -> Option<String> {
+    if !enumerator.eq_ignore_ascii_case("USB") {
+        return None;
+    }
+    let last = instance.rsplit('\\').next()?;
+    (!last.is_empty() && !last.contains('&') && instance.contains('\\')).then(|| last.to_string())
+}
+
+/// A Bluetooth unit's address from its instance id: the twelve-hex-digit part
+/// (`BTHENUM\{…}_VID&…\8&…&0&<address>_C00000000`, `BTHLE\Dev_<address>\…`), as six
+/// lower-case hex pairs joined by `:` (`00:00:5e:00:53:01` for `00005E005301`).
+pub fn bluetooth_address_in_instance(instance: &str) -> Option<String> {
+    let part = instance
+        .split(['\\', '&', '_', '#'])
+        .find(|p| p.len() == 12 && p.bytes().all(|b| b.is_ascii_hexdigit()) && p.bytes().any(|b| b != b'0'))?;
+    let lower = part.to_ascii_lowercase();
+    let pairs: Vec<&str> = (0..6).map(|i| &lower[i * 2..i * 2 + 2]).collect();
+    Some(pairs.join(":"))
 }
 
 /// The container Windows gives devices that are part of the computer itself.
@@ -599,6 +641,23 @@ pub fn read_live(sources: &[Source]) -> Result<WindowsFacts, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn serials_and_addresses_in_instance_ids() {
+        use super::{bluetooth_address_in_instance as bt, serial_in_instance as serial};
+        assert_eq!(serial("USB", r"USB\VID_046D&PID_C31C\SN1234").as_deref(), Some("SN1234"));
+        // Windows' own last part (no serial) holds `&`.
+        assert_eq!(serial("USB", r"USB\VID_046D&PID_C31C\5&1a2b3c4d&0&2"), None);
+        assert_eq!(serial("HID", r"HID\VID_046D&PID_C31C\SN1234"), None);
+        assert_eq!(
+            bt(r"BTHENUM\{00001124-0000-1000-8000-00805f9b34fb}_VID&0002054c_PID&05c4\8&1a2b3c4d&0&00005E005304_C00000000").as_deref(),
+            Some("00:00:5e:00:53:04")
+        );
+        assert_eq!(bt(r"BTHLE\Dev_00005e005305\8&1a2b3c4d&0&00005e005305").as_deref(), Some("00:00:5e:00:53:05"));
+        assert_eq!(bt(r"USB\VID_046D&PID_C31C\5&1a2b3c4d&0&2"), None);
+        assert!(super::software_enumerator("ROOT") && super::software_enumerator("swd"));
+        assert!(!super::software_enumerator("USB"));
+    }
+
     #[test]
     fn an_empty_raw_list_in_session_0_is_unavailable() {
         assert!(super::raw_list_hidden(0, Some(0)).is_some());

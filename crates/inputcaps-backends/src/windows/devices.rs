@@ -15,18 +15,20 @@ use inputcaps_model::redact::stable_hash;
 use inputcaps_model::{
     Availability, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass, DeviceId,
     DeviceIdentity, DeviceName, FieldGroup, LayerKind, LayerState, Origin, ProbeScope, Provenance,
-    Source, Transport, UnknownReason, Value, VirtualVia,
+    Sensitive, SensitiveKind, Source, Transport, UnknownReason, Value, VirtualVia,
 };
 
-use super::{NULL_CONTAINER, RawDevice, RawKind};
+use super::{NULL_CONTAINER, RawDevice, RawKind, software_enumerator};
 
 /// The layers a Windows device answers itself; the rest say why they aren't read.
-fn layer_state(layer: LayerKind, transport_known: bool) -> Option<Availability> {
+fn layer_state(layer: LayerKind, transport_known: bool, partial: bool) -> Option<Availability> {
     let not_yet = |what: &str| Availability::Unknown {
         reason: UnknownReason::NotImplemented,
         detail: Some(format!("{what} isn't read on Windows yet")),
     };
     Some(match layer {
+        // A failed read leaves the reason and code in the device's unknown fields.
+        LayerKind::Device | LayerKind::Transport if partial => Availability::Partial,
         LayerKind::Device => Availability::Read,
         LayerKind::Transport if transport_known => Availability::Read,
         LayerKind::Transport => Availability::Partial,
@@ -124,6 +126,13 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
     };
     let raw_info = "GetRawInputDeviceInfo(RIDI_DEVICEINFO)";
     let cm = |key: &str| format!("CM_Get_DevNode_PropertyW({key})");
+    let enum_prov = || {
+        prov(
+            LayerKind::Transport,
+            "CfgMgr32",
+            &cm("DEVPKEY_Device_EnumeratorName"),
+        )
+    };
 
     // Group by unit, keeping Raw Input's order inside each group.
     let mut groups: Vec<(String, Vec<&RawDevice>)> = vec![];
@@ -148,6 +157,14 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
         } else {
             Confidence::Inferred
         };
+        // The unit's other classes (a receiver's mouse beside its keyboard): Windows gives no
+        // reliable sign to split such a unit, so it stays one device that names them all.
+        // `other` is left out: media and system keys are part of most keyboards.
+        let other_classes: Vec<DeviceClass> = PRIORITY
+            .iter()
+            .copied()
+            .filter(|c| *c != class && *c != DeviceClass::Other && classes.contains(c))
+            .collect();
         // Ids: the HID attributes where there are any, else what an interface name says.
         let with_ids = g
             .iter()
@@ -158,45 +175,48 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
         let version = g.iter().find_map(|d| hex(d.version.as_deref()));
         let ids = format!("{:04x}:{:04x}", vendor.unwrap_or(0), product.unwrap_or(0));
         let id = DeviceId(format!("input:{key}/{ids}"));
-        if !scope.includes_device(class, &id) {
+        if !std::iter::once(class)
+            .chain(other_classes.iter().copied())
+            .any(|c| scope.includes_device(c, &id))
+        {
             continue;
         }
+        // What failed to be read, with its code: the device is then only partly read.
+        let raw_error = g.iter().find_map(|d| d.error.clone());
+        let pnp_error = g.iter().find_map(|d| d.pnp.as_ref()?.error.clone());
         let pnp = g.iter().find_map(|d| d.pnp.as_ref());
         let enumerator = pnp.and_then(|p| p.enumerator.as_deref());
+        let software = enumerator.is_some_and(software_enumerator)
+            || pnp
+                .and_then(|p| p.parent_enumerator.as_deref())
+                .is_some_and(software_enumerator);
         let bluetooth = g.iter().any(|d| d.bluetooth);
-        let transport_v = transport(enumerator, bluetooth);
-        let idv = |v: Option<u16>, what: &str| match v {
-            Some(v) => Value::measured(v, prov(LayerKind::Device, "Raw Input", raw_info)),
-            None => Value::unknown(
+        // A unit on a software bus is virtual whatever it says it is (a ViGEm pad is USB).
+        let transport_v = if software {
+            Some(Transport::Virtual)
+        } else {
+            transport(enumerator, bluetooth)
+        };
+        let idv = |v: Option<u16>, what: &str| match (v, &raw_error) {
+            (Some(v), _) => Value::measured(v, prov(LayerKind::Device, "Raw Input", raw_info)),
+            (None, Some(e)) => Value::unknown(UnknownReason::ReadError, Some(e.clone())),
+            (None, None) => Value::unknown(
                 UnknownReason::NotExposed,
                 Some(format!("Raw Input names no {what}")),
             ),
         };
         let field = |f| scope.fields.includes(&f);
         let layer = |l| scope.layers.includes(&l);
+        let pnp_unknown = |none: &str| match &pnp_error {
+            Some(e) => Value::unknown(UnknownReason::ReadError, Some(e.clone())),
+            None => Value::unknown(UnknownReason::NotExposed, Some(none.to_string())),
+        };
         let identity = DeviceIdentity {
             // Linux's bus numbers, so a bundle compares them across systems (BUS_USB, BUS_BLUETOOTH).
             bustype: match transport_v {
-                Some(Transport::Usb) => Value::measured(
-                    3,
-                    prov(
-                        LayerKind::Transport,
-                        "CfgMgr32",
-                        &cm("DEVPKEY_Device_EnumeratorName"),
-                    ),
-                ),
-                Some(Transport::Bluetooth) => Value::measured(
-                    5,
-                    prov(
-                        LayerKind::Transport,
-                        "CfgMgr32",
-                        &cm("DEVPKEY_Device_EnumeratorName"),
-                    ),
-                ),
-                _ => Value::unknown(
-                    UnknownReason::NotExposed,
-                    Some("no Linux bus number for this enumerator".to_string()),
-                ),
+                Some(Transport::Usb) => Value::measured(3, enum_prov()),
+                Some(Transport::Bluetooth) => Value::measured(5, enum_prov()),
+                _ => pnp_unknown("no Linux bus number for this enumerator"),
             },
             vendor: idv(vendor, "vendor id"),
             product: idv(product, "product id"),
@@ -214,22 +234,25 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
                     UnknownReason::NotRequested,
                     Some("the identity field group isn't in scope".to_string()),
                 ),
-                None => Value::unknown(
-                    UnknownReason::NotExposed,
-                    Some("the device reports no name on its bus".to_string()),
-                ),
+                None => pnp_unknown("the device reports no name on its bus"),
             },
-            uniq: None,
+            // The serial or address, as Linux's `uniq`: sensitive, for the app to censor.
+            uniq: pnp.and_then(|p| match (&p.bluetooth_address, &p.serial) {
+                (Some(a), _) => Some(Sensitive::new(SensitiveKind::BluetoothAddress, a.clone())),
+                (None, Some(s)) => Some(Sensitive::new(SensitiveKind::Serial, s.clone())),
+                (None, None) => None,
+            }),
             sdl_guid: None,
         };
-        let origin = match enumerator.map(str::to_ascii_uppercase).as_deref() {
-            Some("ROOT" | "SWD") => Origin::Virtual {
+        let origin = if software {
+            Origin::Virtual {
                 via: VirtualVia::Software,
                 creator: None,
-            },
-            _ => Origin::Physical,
+            }
+        } else {
+            Origin::Physical
         };
-        let correlation = pnp
+        let mut correlation: Vec<CorrelationKey> = pnp
             .and_then(|p| p.container_id.as_deref())
             .filter(|c| *c != NULL_CONTAINER)
             .map(|c| CorrelationKey {
@@ -238,12 +261,21 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
             })
             .into_iter()
             .collect();
+        if let Some(a) = pnp.and_then(|p| p.bluetooth_address.as_ref()) {
+            correlation.push(CorrelationKey {
+                id: CorrelationId::Bluetooth {
+                    address: Sensitive::new(SensitiveKind::BluetoothAddress, a.clone()),
+                },
+                confidence: Confidence::Measured,
+            });
+        }
+        let partial = raw_error.is_some() || pnp_error.is_some();
         let layers = LayerKind::ALL
             .iter()
             .copied()
             .filter(|l| layer(*l))
             .filter_map(|l| {
-                layer_state(l, transport_v.is_some()).map(|availability| LayerState {
+                layer_state(l, transport_v.is_some(), partial).map(|availability| LayerState {
                     layer: l,
                     availability,
                 })
@@ -256,21 +288,12 @@ pub fn devices(raw: &[RawDevice], scope: &ProbeScope, at: u64) -> Vec<Device> {
                 confidence: class_conf,
                 provenance: prov(LayerKind::Device, "Raw Input", raw_info),
             },
+            other_classes,
             origin,
             identity,
             transport: match transport_v {
-                Some(t) => Value::measured(
-                    t,
-                    prov(
-                        LayerKind::Transport,
-                        "CfgMgr32",
-                        &cm("DEVPKEY_Device_EnumeratorName"),
-                    ),
-                ),
-                None => Value::unknown(
-                    UnknownReason::NotExposed,
-                    Some("Plug and Play names no enumerator".to_string()),
-                ),
+                Some(t) => Value::measured(t, enum_prov()),
+                None => pnp_unknown("Plug and Play names no enumerator"),
             },
             nodes: vec![],
             driver: None,
@@ -307,6 +330,8 @@ mod tests {
             enumerator: Some(enumerator.into()),
             bus_name: name.map(str::to_string),
             unit_hash: Some(stable_hash(&format!("{enumerator}-unit"))),
+            parent_enumerator: Some("USB".into()),
+            ..PnpPlace::default()
         })
     }
 
@@ -476,18 +501,23 @@ mod tests {
             Some(PnpPlace {
                 container_id: Some(NULL_CONTAINER.into()),
                 enumerator: Some("VMBUS".into()),
-                bus_name: None,
                 unit_hash: Some(format!("sha256:{hash}")),
+                parent_enumerator: Some("ACPI".into()),
+                ..PnpPlace::default()
             })
         };
         let mut mouse = RawDevice::from_interface(
             RawKind::Mouse,
-            Some(r"\\?\HID#{cfa8b69e-5b4a-4cc0-b98b-8ba1a1f3f95a}#5&1a8c06af&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}"),
+            Some(
+                r"\\?\HID#{cfa8b69e-5b4a-4cc0-b98b-8ba1a1f3f95a}#5&1a8c06af&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}",
+            ),
         );
         mouse.pnp = vmbus("a514f6c5411f9125");
         let mut kbd = RawDevice::from_interface(
             RawKind::Keyboard,
-            Some(r"\\?\VMBUS#{f912ad6d-2b17-48ea-bd65-f927a61c7684}#{d34b2567-b9b6-42b9-8778-0a4ec0b955bf}#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"),
+            Some(
+                r"\\?\VMBUS#{f912ad6d-2b17-48ea-bd65-f927a61c7684}#{d34b2567-b9b6-42b9-8778-0a4ec0b955bf}#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}",
+            ),
         );
         kbd.pnp = vmbus("e0870d391765db97");
         let devs = devices(&[mouse, kbd], &ProbeScope::everything(), 9);
@@ -506,6 +536,80 @@ mod tests {
             assert_eq!(d.origin, Origin::Physical);
             assert!(d.identity.name.known().is_none() && d.correlation.is_empty());
         }
+    }
+
+    #[test]
+    fn a_receiver_with_a_keyboard_and_a_mouse_names_both() {
+        // One container, no reliable sign to split: one device that lists both classes.
+        let rx = "0b0b0b0b-1c1c-4d4d-8e8e-9f9f9f9f9f9f";
+        let mut kbd = hid(0x01, 0x06, "046d", "c52b", place(rx, "USB", Some("USB Receiver")));
+        kbd.kind = RawKind::Keyboard;
+        let mut mouse = hid(0x01, 0x02, "046d", "c52b", place(rx, "USB", None));
+        mouse.kind = RawKind::Mouse;
+        let raw = [kbd, mouse];
+        let devs = devices(&raw, &ProbeScope::everything(), 9);
+        assert_eq!(devs.len(), 1);
+        assert_eq!(devs[0].class.known(), Some(&DeviceClass::Keyboard));
+        assert_eq!(devs[0].other_classes, [DeviceClass::Mouse]);
+        // A scope asking for mice only still gets the receiver.
+        let mut scope = ProbeScope::everything();
+        scope.device_classes = inputcaps_model::Selection::Only(vec![DeviceClass::Mouse]);
+        assert_eq!(devices(&raw, &scope, 9).len(), 1);
+    }
+
+    #[test]
+    fn a_pad_on_a_software_bus_is_virtual() {
+        // A ViGEm pad: USB-enumerated, under ViGEmBus, which is ROOT-enumerated.
+        let mut p = place(PAD_CONTAINER, "USB", Some("Controller")).unwrap();
+        p.parent_enumerator = Some("ROOT".into());
+        let mut pad = hid(0x01, 0x05, "045e", "028e", Some(p));
+        pad.xinput_interface = true;
+        let devs = devices(&[pad], &ProbeScope::everything(), 9);
+        let d = &devs[0];
+        assert!(matches!(d.origin, Origin::Virtual { via: VirtualVia::Software, .. }));
+        assert_eq!(d.transport.known(), Some(&Transport::Virtual));
+        assert!(d.identity.bustype.known().is_none());
+    }
+
+    #[test]
+    fn failed_reads_are_partial_with_the_code() {
+        let mut lost = RawDevice::from_interface(RawKind::Mouse, Some(r"\\?\HID#lost#{378de44c}"));
+        lost.pnp = Some(PnpPlace {
+            error: Some("CM_Locate_DevNodeW: CONFIGRET 0xd".into()),
+            ..PnpPlace::default()
+        });
+        let mut half = hid(0x01, 0x05, "045e", "028e", place(PAD_CONTAINER, "USB", None));
+        half.vendor_id = None;
+        half.product_id = None;
+        half.error = Some("GetRawInputDeviceInfo: Access is denied. (0x80070005)".into());
+        let devs = devices(&[lost, half], &ProbeScope::everything(), 9);
+        let state = |d: &Device, l| d.layers.iter().find(|x| x.layer == l).unwrap().availability.clone();
+        for d in &devs {
+            assert_eq!(state(d, LayerKind::Device), Availability::Partial, "{}", d.id.0);
+        }
+        let lost = devs.iter().find(|d| d.id.0.starts_with("input:win-if-")).unwrap();
+        assert!(matches!(&lost.transport, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0xd")));
+        let half = devs.iter().find(|d| d.id.0.contains(PAD_CONTAINER)).unwrap();
+        assert!(matches!(&half.identity.vendor, Value::Unknown { reason: UnknownReason::ReadError, detail: Some(x) } if x.contains("0x80070005")));
+    }
+
+    #[test]
+    fn serials_and_addresses_are_kept_as_sensitive() {
+        let mut p = place(KBD_CONTAINER, "USB", None).unwrap();
+        p.serial = Some("SN1234".into());
+        let usb = hid(0x01, 0x06, "046d", "c31c", Some(p));
+        let mut p = place(PAD_CONTAINER, "BTHENUM", None).unwrap();
+        p.bluetooth_address = Some("00:00:5e:00:53:03".into());
+        let mut bt = hid(0x01, 0x05, "054c", "0ce6", Some(p));
+        bt.bluetooth = true;
+        let devs = devices(&[usb, bt], &ProbeScope::everything(), 9);
+        let kbd = devs.iter().find(|d| d.id.0.contains(KBD_CONTAINER)).unwrap();
+        let uniq = kbd.identity.uniq.as_ref().unwrap();
+        assert_eq!(uniq.kind, SensitiveKind::Serial);
+        let pad = devs.iter().find(|d| d.id.0.contains(PAD_CONTAINER)).unwrap();
+        assert_eq!(pad.identity.uniq.as_ref().unwrap().kind, SensitiveKind::BluetoothAddress);
+        assert!(pad.correlation.iter().any(|k| matches!(k.id, CorrelationId::Bluetooth { .. })));
+        assert_eq!(pad.transport.known(), Some(&Transport::Bluetooth));
     }
 
     #[test]

@@ -250,6 +250,14 @@ fn cmd_windows_facts(args: &[String]) -> Result<(), String> {
     if let Some(Answer::Read { facts: raw }) = facts.raw_input.as_mut() {
         for d in &mut raw.devices {
             d.interface = d.interface.as_deref().map(mask_addresses);
+            // Serials and addresses as the default redaction shows them: a short hash.
+            if let Some(p) = d.pnp.as_mut() {
+                p.serial = p.serial.as_deref().map(inputcaps_model::redact::stable_hash);
+                p.bluetooth_address = p
+                    .bluetooth_address
+                    .as_deref()
+                    .map(|a| inputcaps_model::redact::stable_hash(&a.to_ascii_uppercase()));
+            }
         }
     }
     println!(
