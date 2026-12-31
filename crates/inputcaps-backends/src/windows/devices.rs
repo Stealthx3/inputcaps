@@ -468,6 +468,46 @@ mod tests {
         assert!(devs.iter().all(|d| d.identity.name.known().is_none()));
     }
 
+    /// What GitHub's Windows runner listed on its signed-in desktop (31 Dec 2026): Hyper-V's
+    /// synthetic mouse and keyboard, both in the null container on VMBus, no ids and no bus name.
+    #[test]
+    fn the_runners_hyper_v_keyboard_and_mouse_are_two_devices() {
+        let vmbus = |hash: &str| {
+            Some(PnpPlace {
+                container_id: Some(NULL_CONTAINER.into()),
+                enumerator: Some("VMBUS".into()),
+                bus_name: None,
+                unit_hash: Some(format!("sha256:{hash}")),
+            })
+        };
+        let mut mouse = RawDevice::from_interface(
+            RawKind::Mouse,
+            Some(r"\\?\HID#{cfa8b69e-5b4a-4cc0-b98b-8ba1a1f3f95a}#5&1a8c06af&0&0000#{378de44c-56ef-11d1-bc8c-00a0c91405dd}"),
+        );
+        mouse.pnp = vmbus("a514f6c5411f9125");
+        let mut kbd = RawDevice::from_interface(
+            RawKind::Keyboard,
+            Some(r"\\?\VMBUS#{f912ad6d-2b17-48ea-bd65-f927a61c7684}#{d34b2567-b9b6-42b9-8778-0a4ec0b955bf}#{884b96c3-56ef-11d1-bc8c-00a0c91405dd}"),
+        );
+        kbd.pnp = vmbus("e0870d391765db97");
+        let devs = devices(&[mouse, kbd], &ProbeScope::everything(), 9);
+        let ids: Vec<_> = devs.iter().map(|d| d.id.0.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "input:win-unit-a514f6c5411f9125/0000:0000",
+                "input:win-unit-e0870d391765db97/0000:0000"
+            ]
+        );
+        assert_eq!(devs[0].class.known(), Some(&DeviceClass::Mouse));
+        assert_eq!(devs[1].class.known(), Some(&DeviceClass::Keyboard));
+        for d in &devs {
+            assert_eq!(d.transport.known(), Some(&Transport::Other("vmbus".into())));
+            assert_eq!(d.origin, Origin::Physical);
+            assert!(d.identity.name.known().is_none() && d.correlation.is_empty());
+        }
+    }
+
     #[test]
     fn ids_are_stable_and_unique() {
         let a = devices(&machine(), &ProbeScope::everything(), 1);

@@ -97,7 +97,7 @@ never loaded.
 | Where | What |
 | --- | --- |
 | Every system | The facts' types, id parsing, address masking, sightings, the Windows environment |
-| GitHub's Windows runner (MSVC) | clippy, the tests that need no Linux fixture, each source answering on its own, then the package: imports, the exe alone from both shells, the DLL through its C interface. The runner has a signed-in desktop: its run of 31 Dec 2026 was the first live Raw Input reading (2 devices), with XInput and Windows.Gaming.Input read too |
+| GitHub's Windows runner (MSVC) | clippy, the tests that need no Linux fixture, each source answering on its own, then the package: imports, the exe alone from both shells, the DLL through its C interface. The runner has a signed-in desktop: its run of 31 Dec 2026 was the first live Raw Input reading (2 devices), with XInput and Windows.Gaming.Input read too. A live probe there lists its devices: Hyper-V's synthetic keyboard and mouse as two devices on VMBus (transport `other: vmbus`), with no findings |
 | The Windows 11 lab guest (MSVC, over SSH) | The same checks. An SSH login runs in session 0, where Raw Input lists no devices, so there it says `unavailable`; XInput, Windows.Gaming.Input and the GameInput check answer |
 | Not yet | A real or simulated controller on Windows. The runner has none, so nothing here shows that a pad is described correctly |
 
