@@ -3,7 +3,8 @@
 InputCaps ships one C ABI, `libinputcaps.so.1` with `include/inputcaps.h`, which every language binds
 without a binding package. Results are JSON in the published schema
 (`schema/inputcaps-snapshot-v1.schema.json`). Working examples, which print identical output, are in
-`examples/` (C, C++, Python with ctypes, .NET with P/Invoke); `scripts/gate-examples.sh` builds and
+`examples/` (C, C++, Python with ctypes, .NET with P/Invoke); `scripts/gate-examples.sh` (on Windows
+`scripts/gate-examples.ps1`, against the zip) builds and
 runs them.
 
 ## The handles

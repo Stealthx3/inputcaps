@@ -2,6 +2,7 @@
 // InputCaps from C++: the C header with small RAII owners; output identical to examples/c.
 // Build: c++ -std=c++17 -Iinclude examples/cpp/probe.cpp -Ltarget/release -linputcaps -o probe-cpp
 // Run:   LD_LIBRARY_PATH=target/release ./probe-cpp [fixture-dir]
+// Windows, with the release zip's files in one folder: cl /std:c++17 /EHsc /I. probe.cpp inputcaps.lib
 #include <cstdio>
 #include <memory>
 #include <stdexcept>

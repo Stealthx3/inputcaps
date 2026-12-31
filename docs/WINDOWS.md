@@ -95,7 +95,6 @@ through a real runtime proves it, and that is on the hardware list.
 ## What doesn't work yet
 
 - A finding for Steam Input (the W2 checks below).
-- `explain` hasn't been tried on Windows yet.
 - `import` of a Linux capture (its symbolic links and `:` file names don't fit Windows). A Windows capture
   can be imported and replayed on every system.
 - Remappers, LIRC and CEC layers. Windows has no LIRC and no CEC interface of its own.
@@ -140,6 +139,8 @@ through a real runtime proves it, and that is on the hardware list.
   as one for `XINPUT_SLOTS_EXCEEDED`, so a fifth pad can go unnoticed there.
 - **Virtual pads** are told by their software bus (`ROOT` or `SWD` above the unit, as ViGEmBus);
   not yet checked against a real ViGEm pad.
+- **In a virtual machine** the host's keyboard and mouse (transport `other: vmbus` on Hyper-V) have the origin
+  `physical`: origin says whether software on this system made a device, and the schema has no "not known" for it.
 - **Windows.Gaming.Input's display name** stays out of the paths' labels: a user can rename a
   Bluetooth pad, and labels are plain text. The device's name is the one it reports on its bus.
 

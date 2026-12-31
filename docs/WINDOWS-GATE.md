@@ -14,7 +14,7 @@ controllers are connected than XInput can handle. Nothing is released.
 | Work | State |
 | --- | --- |
 | `inputcaps capture` on Windows: the file people attach to a bug report | Written, with tests. A real capture from Windows 11 is still to be made |
-| The example programs in C, Python and .NET, run on Windows | Not started |
+| The example programs in C, C++, Python and .NET, and `explain`, run on Windows | Written, checked on GitHub's machine with every pull request |
 | Comparing each simulated controller with what Windows' own tools say about it | Not started, apart from the two controllers' report layout (below) |
 | One more run on Windows 11 with everything merged | Waits for a place in the lab. Each part has run there, but not yet all of them together |
 | Release notes | Not written |

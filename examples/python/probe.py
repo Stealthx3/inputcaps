@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""InputCaps from Python with ctypes (no binding package; bundle libinputcaps.so.1 with the app).
+"""InputCaps from Python with ctypes (no binding package; bundle the library with the app).
 
 Output is identical to examples/c. Run:
   INPUTCAPS_LIB=target/release/libinputcaps.so python3 examples/python/probe.py [fixture-dir]
+On Windows INPUTCAPS_LIB is the full path of inputcaps.dll; without it, the one beside this file is used.
 No argument: the live system, then a watch for INC_EXAMPLE_WATCH_S seconds (default 0).
 """
 import ctypes as C
@@ -13,7 +14,10 @@ import select
 import sys
 import time
 
-lib = C.CDLL(os.environ.get("INPUTCAPS_LIB", "libinputcaps.so.1"))
+WINDOWS = os.name == "nt"
+# Windows wants a full path: the current folder isn't searched.
+DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inputcaps.dll") if WINDOWS else "libinputcaps.so.1"
+lib = C.CDLL(os.environ.get("INPUTCAPS_LIB", DEFAULT))
 lib.inc_abi_version.restype = C.c_uint32
 lib.inc_schema_version.restype = C.c_char_p
 lib.inc_version.restype = C.c_char_p
@@ -66,6 +70,15 @@ def check(handle, what):
     return handle
 
 
+def update_ready(w):
+    """Waits up to 100 ms for an update: a file descriptor to poll or, on Windows, an event."""
+    if WINDOWS:
+        wait = C.WinDLL("kernel32").WaitForSingleObject
+        wait.argtypes = [C.c_void_p, C.c_uint32]
+        return wait(lib.inc_watch_fd(w), 100) == 0
+    return bool(select.select([lib.inc_watch_fd(w)], [], [], 0.1)[0])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     print(f"abi {lib.inc_abi_version()}\nversion {lib.inc_version().decode()}\nschema {lib.inc_schema_version().decode()}")
@@ -96,7 +109,7 @@ def main():
         w = check(lib.inc_watch_new(ctx, None, OPTIONS, INC_WATCH_DISPATCH, on_update, None), "watch")
         end = time.monotonic() + int(os.environ.get("INC_EXAMPLE_WATCH_S", "0"))
         while time.monotonic() < end:
-            if select.select([lib.inc_watch_fd(w)], [], [], 0.1)[0]:
+            if update_ready(w):
                 lib.inc_watch_dispatch(w)
         lib.inc_watch_free(w)
     lib.inc_context_free(ctx)

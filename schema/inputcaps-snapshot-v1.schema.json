@@ -4147,7 +4147,7 @@
           ]
         },
         {
-          "description": "The HID device (`/sys/bus/hid/devices/0005:054C:0CE6.0003`).",
+          "description": "The HID device (`/sys/bus/hid/devices/<bus>:<vendor>:<product>.<number>`).",
           "type": "object",
           "properties": {
             "kind": {

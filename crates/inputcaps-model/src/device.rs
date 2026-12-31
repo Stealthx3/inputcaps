@@ -351,7 +351,7 @@ pub enum CorrelationId {
         /// The path.
         path: String,
     },
-    /// The HID device (`/sys/bus/hid/devices/0005:054C:0CE6.0003`).
+    /// The HID device (`/sys/bus/hid/devices/<bus>:<vendor>:<product>.<number>`).
     Hid {
         /// The HID device name.
         name: String,
