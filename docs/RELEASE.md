@@ -5,8 +5,14 @@ Status, 31 December 2026: **not ready.** Windows phases 7.1 to 7.5 are merged (t
 devices in snapshots with their paths per API, the watch); 7.6 to 7.9 remain. Nothing for 1.2 is
 tagged or released. The tag and the release are the owner's, through the coordinating session.
 
-Previous release: 1.1.0 (Linux), published 2026-12-30 as
-[`v1.1.0`](https://github.com/Stealthx3/inputcaps/releases/tag/v1.1.0).
+Previous releases (Linux):
+
+- [x] 1.1.1, published 2026-12-31 as
+  [`v1.1.1`](https://github.com/Stealthx3/inputcaps/releases/tag/v1.1.1) (tag on `3834794`, on
+  `release/1.1.x`; the tarball's SHA-256 is
+  `04a3bbed4b63731cbd48592b93bbfcca9725d1c8af69e7fbf5cd8e684ed3980f`). Its fix is on `main` too.
+- [x] 1.1.0, published 2026-12-30 as
+  [`v1.1.0`](https://github.com/Stealthx3/inputcaps/releases/tag/v1.1.0).
 
 ## What ships
 
@@ -36,7 +42,7 @@ Where each piece can be proved:
 | --- | --- | --- | --- | --- |
 | **7.6 Driver** (done) | The driver service and version per unit (Configuration Manager, read only) | Proves it for Hyper-V's keyboard and mouse | QEMU's USB tablet and keyboard | A pad on `xusb22`, `HidUsb`, a vendor driver |
 | **7.6 HID descriptor summary** (done, not seen live) | `HidP_GetCaps` on the preparsed data Raw Input holds for a HID collection: no device opened, nothing read or written | **Can't show it:** its mouse and keyboard are listed as mouse and keyboard, which have no preparsed data (seen in the live probe of 31 Dec). Unit tests on made-up facts only | Only with a simulated pad: QEMU's USB tablet is a mouse to Windows too | Pads (usages, reports) |
-| **7.6 Battery** | XInput's battery (in the facts already) into the device; Bluetooth LE battery service | — | — | Wireless Xbox pad; a Bluetooth pad |
+| **7.6 Battery** (done) | XInput's level for a lone Xbox-style pad. A Bluetooth LE pad's own battery service is left out: reading it talks to the device | Unit tests on made-up facts | — | A wireless Xbox pad, near empty and full |
 | **7.6 Link** | USB speed and polling interval: Windows exposes neither without talking to the hub, so these say `not_exposed` | Unit test | — | — |
 | **7.6 GameInput's devices** | Loading GameInput only when the app has brought it (decided). The owner decided on 31 Dec to load it knowing that Microsoft's terms are unclear for a library (below). Built last in 7.6 | — | With an app that brings it | A pad seen through GameInput |
 | **7.7 Double input** | An `IG_` unit read through Raw Input and XInput: a finding naming both APIs | Rule test on made-up facts | A simulated XInput pad | An Xbox pad |
@@ -85,6 +91,7 @@ Where each piece can be proved:
 | `scripts/gate-examples.sh`, `gate-diag.sh`, `gate-enum.sh`, `gate-depth.sh`, `gate-remotes.sh` (Linux unchanged by Windows) | Linux guest | to rerun on the release commit |
 | `scripts/gate-sandbox.sh`: Flatpak and strict snap | Linux guests | to rerun on the release commit |
 | `scripts/package-release.sh` (Linux tarball) and `scripts/package-windows.ps1 -Release` (Windows zip) | Linux guest; runner | to run on the release commit |
+| The HID summary (7.6) read from a real HID collection, compared with the pad's known descriptor. **No version with Windows support is tagged before this** (coordinating session, 31 Dec) | Windows guest, a usbredir pad (7.7) | not started |
 | Windows oracles (7.9) for every simulated pad | Windows guest | not started |
 | Owner's hardware checks in `testing/HARDWARE-CHECKS.md` | Owner | three listed (a ViGEm pad, an Xbox 360 wireless receiver with two pads, a renamed Bluetooth pad) |
 | PII scan of the tree and history; `scripts/scan-history.sh` | Host | clean |

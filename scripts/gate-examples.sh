@@ -60,9 +60,14 @@ c++ -std=c++17 -Wall -Wextra -Werror -Iinclude examples/cpp/probe.cpp -Ltarget/r
 echo '#include "inputcaps.h"' | cc -std=c99 -pedantic -Werror -Iinclude -x c -c - -o /dev/null
 echo '#include "inputcaps.h"' | c++ -std=c++11 -pedantic -Werror -Iinclude -x c++ -c - -o /dev/null
 say "C and C++ build (-Werror; header c99, c++11)" ok
+# A missing compiler and a C# example that doesn't compile are different failures (as in AudioCaps).
 have_cs=0
-if command -v mcs >/dev/null && command -v mono >/dev/null; then
-  mcs -nologo -out:"$out/probe-cs.exe" examples/dotnet/Probe.cs && have_cs=1
+if ! command -v mcs >/dev/null || ! command -v mono >/dev/null; then
+  bad ".NET example" "no mcs/mono"
+elif mcs -nologo -out:"$out/probe-cs.exe" examples/dotnet/Probe.cs; then
+  have_cs=1
+else
+  bad ".NET example" "Probe.cs doesn't compile"
 fi
 
 export LD_LIBRARY_PATH="$PWD/target/release" INPUTCAPS_LIB="$PWD/$lib"
@@ -79,7 +84,6 @@ for fx in lab-base lab-sim ${EXTRA_FIXTURES:-}; do
   grep -q '^report_bytes [1-9]' "$out/$fx.c.txt" || bad "$fx: report"
   say "$fx ($(sed -n 's/^devices //p' "$out/$fx.c.txt") devices, $(wc -l < "$out/$fx.c.txt") lines)" "identical: c $langs"
 done
-[ "$have_cs" = 1 ] || bad ".NET example" "no mcs/mono"
 
 # Live: each watch's first delivery is the starting snapshot; a pad plugged in arrives next.
 live_watch() { # $1 label, then the command

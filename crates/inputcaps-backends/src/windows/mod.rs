@@ -418,6 +418,10 @@ pub struct XInputController {
     /// Battery, when it states one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battery: Option<XInputBattery>,
+    /// Why the battery wasn't read: the call that failed, with its code. Without it, an absent
+    /// battery is XInput's own answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery_error: Option<String>,
 }
 
 /// XInput's battery answer.

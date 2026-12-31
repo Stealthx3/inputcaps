@@ -220,8 +220,8 @@ over usbredir reach a Windows guest as real USB devices).
 - [x] **7.3** The tool runs by itself from Command Prompt and PowerShell; a checked zip (`scripts/package-windows.ps1`)
 - [x] **7.4** Devices in snapshots, grouped by physical unit, with their paths per API (part 1: Raw Input's devices by Plug and Play container; part 2: a path per Windows API)
 - [x] **7.5** Hotplug watch on Windows, by callback or event handle (`WM_DEVICECHANGE` on a hidden window)
-- [ ] **7.6** Device depth: descriptors, driver, battery and link where Windows says so; GameInput's devices when an app brings the runtime — driver and HID summary done; battery, and GameInput after its terms, to come
-- [ ] **7.7** Checks: Steam Input, the four-controller ceiling, double input, background input loss
+- [ ] **7.6** Device depth: descriptors, driver, battery and link where Windows says so; GameInput's devices when an app brings the runtime — driver, HID summary and XInput's battery done; GameInput to come
+- [ ] **7.7** Checks: Steam Input, the four-controller ceiling, double input, background input loss. Its gate also runs the HID summary (7.6) once on a real HID collection: a usbredir pad in the Windows guest
 - [ ] **7.8** Simulated controllers in the Windows 11 dev guest; capture on Windows; consumer docs and examples
 - [ ] **7.9** Gate: each simulated pad is described as Windows' own tools do, each check fires in its scenario and stays silent in the clean one; release notes drafted (the tag is the owner's)
 
