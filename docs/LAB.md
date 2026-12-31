@@ -59,6 +59,12 @@ connection, and `down` ends it in every case. Tried on 31 Dec 2026 with the plai
 `HidUsb`, and Windows.Gaming.Input listed it even over SSH. Raw Input, and so the HID summary, needs the
 Windows guest's signed-in desktop.
 
+`scripts/sim/focus-test.cpp` measures whether XInput and Windows.Gaming.Input still give a program a pad's
+button presses while another window is in front. Build it in a Visual Studio command prompt (its first
+lines give the command), then run it on the desktop with a pad attached: either while `usb-pad.sh press`
+presses a button of the simulated pad, or while someone presses one on a real controller. It needs nothing
+else installed. XInput gives a verdict only with a controller that XInput lists.
+
 The HID summary's gate, once per pad (`plain` is 1209:0005, `ids` 1209:0006): probe it here before it is
 offered (`NO_OFFER=1 … up ids`), then on Windows, then `scripts/sim/compare_hid.py LINUX WINDOWS
 VID:PID`. Linux reads the report descriptor itself, so it is the reference.
