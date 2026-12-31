@@ -137,3 +137,22 @@ jobs:
           path: |
             target/package/*.zip
             target/package/*.zip.sha256
+  release-files:
+    name: No personal data in the release files
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      # The lab fixtures' paths are fine here; .pii-redaction.json comes from this checkout.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Stealthx3/icesuite-devkit
+          ref: 49d1d758e7fc47155e865c56beac890e61859acc # icesuite-devkit#50; the first release with `pii archive` replaces it
+          path: target/devkit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inputcaps-windows-x86_64-dev
+          path: target/release-files
+      # Unpacks the zip and reads everything in it, compiled files too. Fails on a home directory and on
+      # anything it can't read. The Linux tarball is built in the lab, so it isn't here.
+      - run: node target/devkit/bin/icesuite.mjs pii archive target/release-files/*.zip
