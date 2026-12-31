@@ -364,12 +364,16 @@ pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
         .name("inputcaps-gaming-input".into())
         .spawn(move || {
             // SAFETY: paired with RoUninitialize below when it succeeds.
-            let r = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.and_then(|()| {
-                let r = gaming_controllers(wait);
-                // SAFETY: the matching call; every WinRT object is gone by now.
-                unsafe { RoUninitialize() };
-                r
-            });
+            // An error becomes its text and code here, before RoUninitialize: nothing WinRT
+            // crosses to the caller's thread.
+            let r = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
+                .map_err(|e| described(&e))
+                .and_then(|()| {
+                    let r = gaming_controllers(wait).map_err(|e| described(&e));
+                    // SAFETY: the matching call; every WinRT object is gone by now.
+                    unsafe { RoUninitialize() };
+                    r
+                });
             let _ = tx.send(r);
         });
     if let Err(e) = spawned {
@@ -387,7 +391,7 @@ pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
     match rx.recv_timeout(wait + grace) {
         Ok(Ok(facts)) => Answer::Read { facts },
         Ok(Err(e)) => Answer::Unavailable {
-            detail: format!("Windows.Gaming.Input: {}", described(&e)),
+            detail: format!("Windows.Gaming.Input: {e}"),
         },
         Err(_) if wait < GAMING_WAIT => Answer::Read {
             facts: GamingInputFacts {

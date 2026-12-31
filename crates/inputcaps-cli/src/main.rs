@@ -254,10 +254,14 @@ fn cmd_windows_facts(args: &[String]) -> Result<(), String> {
             if let Some(p) = d.pnp.as_mut() {
                 // The container id stands for the unit like a serial (it is usually derived
                 // from one), so it is hashed too.
-                p.container_id = p
-                    .container_id
-                    .as_deref()
-                    .map(inputcaps_model::redact::stable_hash);
+                // The null container is no unit's: say what it means instead.
+                p.container_id = p.container_id.as_deref().map(|c| {
+                    if c == inputcaps_backends::windows::NULL_CONTAINER {
+                        "part of the computer".to_string()
+                    } else {
+                        inputcaps_model::redact::stable_hash(c)
+                    }
+                });
                 p.serial = p
                     .serial
                     .as_deref()

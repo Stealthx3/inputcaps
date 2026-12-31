@@ -57,7 +57,7 @@ Each field is `"all"` or a list: `device_classes`, `devices` (ids), `layers`, `f
 | `rule_dirs`, `quirk_dirs` | none | The app's own rule and quirk packs. |
 | `cec` | false | Opt-in: CEC queries (query messages only). |
 | `drift_sample_ms` | none | Opt-in: stick drift. 0 checks the rest position only; more also samples pads' axes (never keyboards or mice). |
-| `gaming_input_ms` | `deadline_ms` | Windows: how long a pad's paths wait for Windows.Gaming.Input's list; 0 waits for the whole list (up to 2 s). |
+| `gaming_input_ms` | `deadline_ms` | Windows: how long a pad's paths wait for Windows.Gaming.Input's list; 0 waits for the whole list (up to 2 s). Applies with `deadline_ms` 0 too. |
 | `redact` / `redaction` | on | Serials and Bluetooth addresses hashed, names masked. |
 
 On Windows a pad's paths include Windows.Gaming.Input, whose controller list starts out empty and

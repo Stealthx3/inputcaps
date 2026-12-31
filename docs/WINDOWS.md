@@ -106,6 +106,23 @@ never loaded.
 - The release zip from `scripts/package-windows.ps1 -Release`. The binaries aren't code-signed, so
   SmartScreen may ask before the first run.
 
+## Known limits
+
+- **One container, several units.** Windows puts everything behind one receiver in one container,
+  and gives no reliable sign to tell the units apart. An Xbox 360 wireless receiver with several pads
+  becomes one device, as does a receiver with a keyboard and a mouse (its other classes are in
+  `other_classes`). Linux sees each pad separately.
+- **Virtual pads** are told by their software bus (`ROOT` or `SWD` above the unit, as ViGEmBus);
+  not yet checked against a real ViGEm pad.
+- **Windows.Gaming.Input's display name** stays out of the paths' labels: a user can rename a
+  Bluetooth pad, and labels are plain text. The device's name is the one it reports on its bus.
+
+### For the owner's hardware list
+
+- A ViGEm (or other ViGEmBus) virtual pad: virtual, transport `virtual`.
+- An Xbox 360 wireless receiver with two pads: one device, as documented above.
+- A Bluetooth pad that the user renamed: the name appears nowhere in plain text.
+
 ## How it is tested
 
 | Where | What |

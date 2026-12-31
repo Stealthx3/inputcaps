@@ -95,11 +95,16 @@ pub fn global_facts(s: &Snapshot) -> Facts {
     f
 }
 
+/// A pad or joystick, as its class or as one of the other classes its unit holds (Windows: a
+/// receiver whose pad shares a container with a keyboard).
 fn is_pad(d: &Device) -> bool {
     matches!(
         d.class.known(),
         Some(DeviceClass::Gamepad | DeviceClass::Joystick)
-    )
+    ) || d
+        .other_classes
+        .iter()
+        .any(|c| matches!(c, DeviceClass::Gamepad | DeviceClass::Joystick))
 }
 
 /// Whether the device's event nodes can be read: `Some(true)` when one can, `Some(false)` when
@@ -161,6 +166,7 @@ pub fn device_facts(s: &Snapshot, d: &Device) -> Facts {
     let at = s.taken_at_ms;
     let mut f = Facts::default();
     f.set_value("d.class", &d.class, snake);
+    f.set("d.other_classes", json!(d.other_classes.iter().map(snake).collect::<Vec<_>>()));
     f.set(
         "d.origin",
         json!(match &d.origin {
