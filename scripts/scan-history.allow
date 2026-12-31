@@ -13,3 +13,5 @@
 ^1\.1\.1\.1$
 # A CEC physical address in the dotted form InputCaps 1.0 printed (e.g. 1.0.0.0, a TV's first input).
 ^[0-9a-f]\.[0-9a-f]\.[0-9a-f]\.[0-9a-f]$
+# A made-up Windows driver version in a redaction test (crates/inputcaps-cli/src/windows.rs), not an address.
+^10\.18\.10\.4$

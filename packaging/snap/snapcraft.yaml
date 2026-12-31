@@ -24,7 +24,8 @@ apps:
       # Every other input node (keyboards, mice, remotes, touch). Optional: apps usually take
       # keyboard and mouse input from the display server.
       - raw-input
-      # sysfs device attributes beyond the input class (USB link speed, power_supply batteries).
+      # sysfs device attributes beyond the input class (USB link speed, power_supply batteries). Needed to
+      # tell a Bluetooth LE pad from a program's virtual one.
       - hardware-observe
       # Other processes' names in /proc (Steam, InputPlumber, lircd: the Remapper layer).
       - system-observe

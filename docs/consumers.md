@@ -244,8 +244,11 @@ appear in `environment.sandbox.missing` only.
 
 In a strict snap with only `joystick`, sysfs refuses a device's addresses, so a Bluetooth device that
 BlueZ carries over uhid (every Bluetooth LE one) is reported as virtual, with an id that changes on
-every reconnect. With `raw-input`, `hardware-observe` and `system-observe` connected too it is
-reported as the physical Bluetooth device it is. Don't hide virtual pads in such a snap.
+every reconnect. In the lab the names and vendor and product ids of such a pad and of a virtual one were
+refused as well; a USB pad wasn't tried. **Connecting `hardware-observe` too is enough:** the device is then the
+physical Bluetooth device it is, with the same id as outside the snap. `raw-input` and `system-observe` don't help
+here. Without `hardware-observe`, don't hide virtual pads in a snap. A Flatpak shows such a device correctly with
+any permissions, even with none.
 
 ## SDL3 notes for IceBreaker and IceFin Player
 
