@@ -16,10 +16,10 @@
 
 use inputcaps_model::redact::stable_hash;
 use inputcaps_model::{
-    AppApi, Availability, Battery, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass, DeviceId,
-    DeviceIdentity, DeviceName, DriverInfo, FieldGroup, HidDescriptor, HidReport, HidReportKind,
-    Hop, InputPath, LayerKind, LayerState, Origin, ProbeScope, Provenance, Sensitive,
-    SensitiveKind, Source, Transport, UnknownReason, Value, VirtualVia,
+    AppApi, Availability, Battery, Confidence, CorrelationId, CorrelationKey, Device, DeviceClass,
+    DeviceId, DeviceIdentity, DeviceName, DriverInfo, FieldGroup, HidDescriptor, HidReport,
+    HidReportKind, Hop, InputPath, LayerKind, LayerState, Origin, ProbeScope, Provenance,
+    Sensitive, SensitiveKind, Source, Transport, UnknownReason, Value, VirtualVia,
 };
 
 use super::{
@@ -780,17 +780,15 @@ pub fn devices(
             }),
             mapping: None,
             leds: None,
-            battery: (units[n].xinput
-                && layer(LayerKind::Device)
-                && field(FieldGroup::Battery))
-            .then(|| {
-                xinput_battery_of(
-                    apis,
-                    &units,
-                    prov(LayerKind::Device, "XInput", "XInputGetBatteryInformation"),
-                )
-            })
-            .flatten(),
+            battery: (units[n].xinput && layer(LayerKind::Device) && field(FieldGroup::Battery))
+                .then(|| {
+                    xinput_battery_of(
+                        apis,
+                        &units,
+                        prov(LayerKind::Device, "XInput", "XInputGetBatteryInformation"),
+                    )
+                })
+                .flatten(),
             link: None,
             keyboard: None,
             ir: None,
