@@ -487,7 +487,8 @@ pub(crate) fn probe_inner(
     if scope.fields.includes(&FieldGroup::Findings) {
         inputcaps_rules::analyze(&mut snap, &crate::depth::rules(root, opts));
     }
-    if scope.fields.includes(&FieldGroup::Paths) {
+    // The Linux APIs' paths; live on Windows each device already has its Windows APIs' paths.
+    if scope.fields.includes(&FieldGroup::Paths) && !win {
         inputcaps_rules::paths(&mut snap);
     }
     snap.redact(&opts.redaction.clone().unwrap_or_default());

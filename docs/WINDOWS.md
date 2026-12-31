@@ -38,7 +38,15 @@ Command Prompt or PowerShell, in the folder it is in:
   Bluetooth, ACPI as platform, `ROOT` and `SWD` as software devices) and the container id as a
   correlation key. Ids are `input:win-<container>/<vid:pid>`. Driver, mapping and remapper layers
   say `not_implemented`; nodes and seats are Linux's. In session 0 the device layer says
-  `no_session`. XInput and Windows.Gaming.Input don't make devices of their own yet.
+  `no_session`.
+- **Input paths**: one per Windows API that can reach a device. Every device has Raw Input; a pad or
+  joystick also has Windows.Gaming.Input, and XInput when the unit has an XInput interface (`IG_`).
+  XInput and Windows.Gaming.Input don't make devices of their own. XInput names no ids, so its slot
+  is named only when one Xbox-style unit and one connected slot leave no doubt; with more, the path
+  lists the slots it may be, or says that some units have no slot (XInput has four).
+  Windows.Gaming.Input is matched by vendor and product id, so units of one model are told apart only
+  by count. Both are asked only when a pad's paths are wanted (Windows.Gaming.Input takes up to two
+  seconds).
 - **The C library** (`inputcaps.dll`, `inputcaps.lib`, `inputcaps.h`) is the same API. It returns what
   `probe` does. `windows-facts` has no C function yet: its layout may change before 1.2.
 
@@ -54,8 +62,7 @@ never loaded.
 
 ## What doesn't work yet
 
-- Input paths per API, XInput's and Windows.Gaming.Input's controllers joined to the devices, and with
-  them findings and `explain`.
+- Findings on Windows (the W2 checks below) and `explain`.
 - `watch`: it says that hotplug isn't watched on this system. `inc_watch_new` returns an error the same
   way. The wake-up for dispatch mode is ready: `inc_watch_fd` will give an event handle.
 - `capture`, and `import` of a Linux capture (its symbolic links and `:` file names don't fit Windows).
@@ -68,8 +75,7 @@ never loaded.
    facts.~~ Done.
 2. Devices in snapshots. A physical device is found by its container id (Plug and Play), which groups
    the interfaces of one unit; no source is made primary, and what each one sees becomes the device's
-   paths. Part 1, Raw Input's devices, is done; part 2 joins XInput and Windows.Gaming.Input and adds
-   the paths.
+   paths. Done: Raw Input's devices (part 1) and the paths per API (part 2).
 3. Hotplug through `CM_Register_Notification`, which needs no window.
 4. HID report descriptors, driver names, battery and link, as on Linux where Windows says so.
 5. GameInput's device list, only when an app has brought the runtime. Open: the redistributable's licence

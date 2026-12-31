@@ -19,8 +19,12 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
 - Devices in snapshots on Windows (PLAN 7.4, part 1): Raw Input's interfaces grouped into one device
   per physical unit by Plug and Play's container id, with class, ids, bus name, transport and the
   container as a correlation key; `windows-facts` shows each interface's Plug and Play place.
+- Input paths on Windows (PLAN 7.4, part 2): Raw Input for every device, and for a pad Windows.Gaming.Input
+  and XInput (Xbox-style units), each saying whether it reaches the app and, where it can, which slot
+  or controller.
 - Snapshot schema 1.2.0, additive: `windows` (distro family), `app_container` (sandbox), the unknown
-  reason `no_session`, the virtual origin `software` and the correlation key `pnp_container`.
+  reason `no_session`, the virtual origin `software`, the correlation key `pnp_container` and the app
+  APIs `raw_input`, `xinput` and `gaming_input`.
 - CI for Linux and Windows, and `scripts/package-windows.ps1`, which packs and checks a Windows zip.
 
 ### Changed
