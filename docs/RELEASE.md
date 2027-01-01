@@ -104,8 +104,9 @@ Where each piece can be proved:
 | `scripts/package-release.sh` (Linux tarball) and `scripts/package-windows.ps1 -Release` (Windows zip) | Linux guest; runner | to run on the release commit |
 | The HID summary (7.6) read from a real HID collection, compared with the pad's known descriptor. **No version with Windows support is tagged before this** (coordinating session, 31 Dec) | Windows guest, a usbredir pad (7.7) | **passed** on 31 Dec 2026 at e1f39fa, Windows 11 build 26200 (results below). Run it again if the HID reader changes |
 | Windows oracles (7.9) for every simulated pad | Windows guest | **passed** on 31 Dec 2026 (results below) |
-| Owner's hardware checks in `testing/HARDWARE-CHECKS.md` | Owner | listed, none run yet; Steam Input and five Xbox pads still to be added |
+| Owner's hardware checks in `testing/HARDWARE-CHECKS.md` | Owner | all listed (rows 7 to 11, 16 to 18, 21 and 22), none run yet |
 | PII scan of the tree and history; `scripts/scan-history.sh` | Host | clean |
+| Everything inside the Windows release files read for personal data (CI job `release-files`) | Runner | passes on `main` |
 
 ## Steps to cut the release
 

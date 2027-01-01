@@ -32,8 +32,8 @@ controllers are connected than XInput can handle. Nothing is released.
 
 ## What was not checked
 
-No real controller has been connected to a Windows PC running InputCaps. The first five are on the owner's
-hardware list; the last three aren't yet.
+No real controller has been connected to a Windows PC running InputCaps. All but the last are on the owner's
+hardware list.
 
 - a real controller by USB and Bluetooth, and an Xbox controller by cable and wireless adapter, with its battery
 - a keyboard and mouse that share one receiver, and an Xbox 360 receiver with two controllers
