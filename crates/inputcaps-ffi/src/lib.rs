@@ -591,9 +591,11 @@ fn report(snap: &Snapshot, max_bytes: usize) -> Result<String, String> {
 
 /// Watches `scope_json` with `options_json` and delivers each new snapshot with its diff to `cb`.
 /// The first delivery is the starting snapshot (every device in `added`, `from_generation` 0);
-/// later ones follow hotplug. `mode` is [`INC_WATCH_THREAD`] or [`INC_WATCH_DISPATCH`]. Live
-/// system only (a fixture context has no hotplug), on Linux and Windows. Returns a watch to free with
-/// [`inc_watch_free`], or NULL on error.
+/// later ones follow hotplug. If a look fails inside the library, the update has the old contents
+/// with every layer `unknown` (`internal`), and the next change is looked at again. If the watch
+/// can't go on, its last update's diff has `watch_ended` with the reason; still free it. `mode` is
+/// [`INC_WATCH_THREAD`] or [`INC_WATCH_DISPATCH`]. Live system only (a fixture context has no
+/// hotplug), on Linux and Windows. Returns a watch to free with [`inc_watch_free`], or NULL on error.
 ///
 /// # Safety
 /// `ctx` must be a valid context; strings NULL or valid; `cb` valid for the watch's lifetime and,
@@ -661,8 +663,16 @@ pub unsafe extern "C" fn inc_watch_new(
         .name("inputcaps-events".into())
         .spawn(move || {
             while !st.load(Ordering::SeqCst) {
-                let Ok(u) = rx.recv_timeout(Duration::from_millis(100)) else {
-                    continue;
+                let wait = Duration::from_millis(100);
+                let u = match rx.recv_timeout(wait) {
+                    Ok(u) => u,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    // The watch has ended, and its last update said so. This thread stays for the
+                    // app's fd: closing the other end would make it readable for good.
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        thread::sleep(wait);
+                        continue;
+                    }
                 };
                 let diff = CString::new(serde_json::to_string(&u.diff).unwrap_or_default())
                     .unwrap_or_default();

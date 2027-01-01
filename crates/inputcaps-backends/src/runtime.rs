@@ -334,14 +334,7 @@ impl Worker {
                         snap.generation = req.generation;
                         snap
                     })
-                    .map_err(|e| {
-                        let msg = e
-                            .downcast_ref::<&str>()
-                            .map(|s| s.to_string())
-                            .or_else(|| e.downcast_ref::<String>().cloned())
-                            .unwrap_or_else(|| "a panic".into());
-                        format!("the probe failed inside the library (a bug): {msg}")
-                    });
+                    .map_err(|e| panicked("the probe", e.as_ref()));
                     *thread_busy.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     // The caller may have given up; a late result is dropped.
                     let _ = req.reply.send(out);
@@ -558,9 +551,24 @@ impl Drop for Runtime {
     }
 }
 
+/// What a caught panic says to the app; `what` failed.
+pub(crate) fn panicked(what: &str, e: &(dyn std::any::Any + Send)) -> String {
+    let msg = e
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| e.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic".into());
+    format!("{what} failed inside the library (a bug): {msg}")
+}
+
 /// A snapshot for a probe whose thread didn't answer or failed: every layer in scope is unknown
 /// with `reason` (`timeout`, or `internal` for a stopped thread or a panic).
-fn timed_out(scope: &ProbeScope, generation: u64, reason: UnknownReason, why: &str) -> Snapshot {
+pub(crate) fn timed_out(
+    scope: &ProbeScope,
+    generation: u64,
+    reason: UnknownReason,
+    why: &str,
+) -> Snapshot {
     let layers = LayerKind::ALL
         .iter()
         .filter(|l| scope.layers.includes(l))

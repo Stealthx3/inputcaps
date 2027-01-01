@@ -121,6 +121,9 @@ pub struct SnapshotDiff {
     pub changed: Vec<crate::device::DeviceId>,
     /// System-wide parts (layers, environment, remappers) changed.
     pub system_changed: bool,
+    /// Why the watch ended, in its last update: nothing follows it. Absent otherwise. Added in 1.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch_ended: Option<String>,
 }
 
 impl SnapshotDiff {
@@ -130,6 +133,7 @@ impl SnapshotDiff {
             && self.removed.is_empty()
             && self.changed.is_empty()
             && !self.system_changed
+            && self.watch_ended.is_none()
     }
 }
 

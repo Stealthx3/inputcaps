@@ -138,6 +138,14 @@ hotplug inside the scope delivers the new snapshot and a diff (`added`, `removed
 - `INC_WATCH_DISPATCH`: poll `inc_watch_fd(w)` for readability in the app's own loop, then call
   `inc_watch_dispatch(w)`; the callback runs on that thread. At most 32 undelivered updates are kept.
 
+If a look fails inside the library (a bug), the watch goes on. You get an update with the old contents, in which
+every layer in scope is `unknown` with reason `internal` and `system_changed` is true; the values are as old as their
+read times say. The next change is looked at again, and a look that works brings an update with the real state.
+
+If the watch itself can't go on (Windows or the kernel stops telling it about changes, or it fails inside the
+library), its last update looks the same and its diff has `watch_ended` with the reason in words (1.2 and later; the
+field is absent otherwise). Nothing follows. Free the watch and start a new one if you still need it.
+
 `inc_watch_free` stops the watch and returns once no callback is running. Never call it from inside
 the callback. A fixture context has no hotplug and refuses a watch.
 
