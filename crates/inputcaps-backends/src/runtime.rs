@@ -39,6 +39,9 @@ pub const EVDEV_DEADLINE: Duration = Duration::from_millis(500);
 /// Extra time the caller waits for the probe thread beyond the longest deadline.
 const GRACE: Duration = Duration::from_millis(250);
 
+/// How many probe threads stuck in a call one context may leave behind at once.
+const MAX_ABANDONED: usize = 4;
+
 /// The backends a probe runs. Deadlines are set per backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Backend {
@@ -282,6 +285,8 @@ pub(crate) fn run<'a, Out>(
 }
 
 struct Request {
+    /// When the caller stops waiting. Nobody would get the answer to a request taken after that.
+    until: Option<Instant>,
     generation: u64,
     scope: ProbeScope,
     opts: ProbeOptions,
@@ -315,6 +320,9 @@ impl Worker {
             .name("inputcaps-probe".into())
             .spawn(move || {
                 for req in rx {
+                    if req.until.is_some_and(|t| Instant::now() > t) {
+                        continue;
+                    }
                     *thread_busy.lock().unwrap_or_else(|e| e.into_inner()) =
                         Some((Instant::now(), req.opts.longest()));
                     let previous = shared.latest();
@@ -387,6 +395,8 @@ impl Shared {
 /// A probe context: the probe thread, the generation counter and the latest snapshot.
 pub struct Runtime {
     worker: Mutex<Option<Worker>>,
+    /// Threads given up on, until they end.
+    abandoned: Mutex<Vec<Busy>>,
     shared: Arc<Shared>,
     root: SystemRoot,
     probe_fn: ProbeFn,
@@ -403,6 +413,7 @@ impl Runtime {
         let worker = Worker::spawn(root.clone(), shared.clone(), probe_fn)?;
         Ok(Self {
             worker: Mutex::new(Some(worker)),
+            abandoned: Mutex::new(vec![]),
             shared,
             root,
             probe_fn,
@@ -410,12 +421,18 @@ impl Runtime {
     }
 
     /// Sends `req` to the probe thread. A thread that has stopped, or is stuck past its deadline on
-    /// an earlier probe, is replaced first, at most once per call.
+    /// an earlier probe, is replaced first, at most once per call. A call that never returns would
+    /// cost a thread per probe, so past [`MAX_ABANDONED`] of them the last one is waited for.
     fn send(&self, mut req: Request) -> bool {
         let mut w = self.worker.lock().unwrap_or_else(|e| e.into_inner());
-        if w.as_ref().is_some_and(Worker::stuck) {
-            // Abandon it: its channel closes here, and it ends whenever its probe returns.
-            *w = None;
+        if let Some(busy) = w.as_ref().filter(|w| w.stuck()).map(|w| w.busy.clone()) {
+            let mut old = self.abandoned.lock().unwrap_or_else(|e| e.into_inner());
+            old.retain(|b| b.lock().unwrap_or_else(|e| e.into_inner()).is_some());
+            if old.len() < MAX_ABANDONED {
+                // Abandon it: its channel closes here, and it ends whenever its probe returns.
+                old.push(busy);
+                *w = None;
+            }
         }
         if let Some(worker) = w.as_ref() {
             match worker.tx.send(req) {
@@ -442,6 +459,7 @@ impl Runtime {
         let generation = self.shared.next_generation();
         let (reply, rx) = mpsc::sync_channel(1);
         let sent = self.send(Request {
+            until: opts.longest().map(|d| Instant::now() + d + GRACE),
             generation,
             scope: scope.clone(),
             opts: opts.clone(),
@@ -717,6 +735,65 @@ mod tests {
         };
         let second = rt.probe(&ProbeScope::everything(), &o);
         assert_eq!(reason(&second), Some(UnknownReason::NotExposed));
+    }
+
+    fn short() -> ProbeOptions {
+        ProbeOptions {
+            default_deadline: Some(Duration::from_millis(1)),
+            deadlines: vec![],
+            ..ProbeOptions::default()
+        }
+    }
+
+    #[test]
+    fn abandoned_threads_are_limited() {
+        fn hangs(
+            _: &SystemRoot,
+            s: &ProbeScope,
+            _: &ProbeOptions,
+            _: Option<&Snapshot>,
+        ) -> Snapshot {
+            thread::sleep(Duration::from_secs(30));
+            timed_out(s, 0, UnknownReason::NotExposed, "hung")
+        }
+        let rt = Runtime::with_probe(SystemRoot::Live, hangs).unwrap();
+        for _ in 0..MAX_ABANDONED + 3 {
+            let s = rt.probe(&ProbeScope::everything(), &short());
+            assert_eq!(reason(&s), Some(UnknownReason::Timeout));
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(rt.abandoned.lock().unwrap().len(), MAX_ABANDONED);
+    }
+
+    static TAKEN: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn a_request_nobody_waits_for_is_skipped() {
+        fn slow_first(
+            r: &SystemRoot,
+            s: &ProbeScope,
+            o: &ProbeOptions,
+            p: Option<&Snapshot>,
+        ) -> Snapshot {
+            if TAKEN.fetch_add(1, Ordering::SeqCst) == 0 {
+                thread::sleep(Duration::from_secs(1));
+            }
+            quick(r, s, o, p)
+        }
+        let rt = Runtime::with_probe(SystemRoot::Live, slow_first).unwrap();
+        let all = ProbeScope::everything();
+        thread::scope(|t| {
+            // Without a deadline it is never taken for stuck, so the next one queues behind it.
+            t.spawn(|| rt.probe(&all, &ProbeOptions::unbounded()));
+            while TAKEN.load(Ordering::SeqCst) == 0 {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let s = rt.probe(&all, &short());
+            assert_eq!(reason(&s), Some(UnknownReason::Timeout));
+        });
+        // Answered after the one in the queue was passed over.
+        rt.probe(&all, &ProbeOptions::unbounded());
+        assert_eq!(TAKEN.load(Ordering::SeqCst), 2);
     }
 
     #[test]

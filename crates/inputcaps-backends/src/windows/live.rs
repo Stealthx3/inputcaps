@@ -7,7 +7,7 @@
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use windows::Gaming::Input::RawGameController;
@@ -503,10 +503,8 @@ pub(crate) fn keep_own_code() -> Result<(), String> {
 /// leaves the apartment, COM unloads the libraries that work runs in, and the process crashes
 /// (seen on Windows 11, build 26200: `inputcaps watch` while a pad was unplugged).
 fn keep_apartment() -> Result<(), String> {
-    static KEPT: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
-    let mut kept = KEPT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    static KEPT: Mutex<bool> = Mutex::new(false);
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     if !*kept {
         // SAFETY: no arguments; the cookie is dropped because the usage is never given back.
         unsafe { CoIncrementMTAUsage() }
@@ -525,6 +523,27 @@ pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
         return Answer::Unavailable { detail };
     }
     let wait = wait.map_or(GAMING_WAIT, |w| w.min(GAMING_WAIT));
+    // Past its deadline: a short one counts as a list cut short.
+    let late = |watched: Duration| {
+        if wait < GAMING_WAIT {
+            Answer::Read {
+                facts: GamingInputFacts {
+                    controllers: vec![],
+                    watched_ms: watched.as_millis() as u64,
+                    cut_short: true,
+                },
+            }
+        } else {
+            Answer::Unavailable {
+                detail: "Windows.Gaming.Input didn't answer in time".into(),
+            }
+        }
+    };
+    if !room(&GAMING_LEFT) {
+        return late(Duration::ZERO);
+    }
+    let running = Arc::new(());
+    let thread = Arc::downgrade(&running);
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("inputcaps-gaming-input".into())
@@ -541,6 +560,7 @@ pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
                     r
                 });
             let _ = tx.send(r);
+            drop(running);
         });
     if let Err(e) = spawned {
         return Answer::Unavailable {
@@ -559,17 +579,32 @@ pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
         Ok(Err(e)) => Answer::Unavailable {
             detail: format!("Windows.Gaming.Input: {e}"),
         },
-        Err(_) if wait < GAMING_WAIT => Answer::Read {
-            facts: GamingInputFacts {
-                controllers: vec![],
-                watched_ms: wait.as_millis() as u64,
-                cut_short: true,
-            },
+        // A panic in the reader, not a slow system.
+        Err(mpsc::RecvTimeoutError::Disconnected) => Answer::Unavailable {
+            detail: "the reader ended without an answer (a bug in InputCaps)".into(),
         },
-        Err(_) => Answer::Unavailable {
-            detail: "Windows.Gaming.Input didn't answer in time".into(),
-        },
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            GAMING_LEFT
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(thread);
+            late(wait)
+        }
     }
+}
+
+/// Threads that passed their deadline, until they end.
+type LeftBehind = Mutex<Vec<Weak<()>>>;
+static GAMING_LEFT: LeftBehind = Mutex::new(Vec::new());
+/// How many of them there may be before Windows.Gaming.Input isn't asked again: a call that never
+/// returns would cost a thread per probe.
+const MAX_LEFT: usize = 4;
+
+/// Whether another thread may be started.
+fn room(left: &LeftBehind) -> bool {
+    let mut left = left.lock().unwrap_or_else(PoisonError::into_inner);
+    left.retain(|t| t.strong_count() > 0);
+    left.len() < MAX_LEFT
 }
 
 fn gaming_controllers(wait: Duration) -> windows::core::Result<GamingInputFacts> {
@@ -1075,6 +1110,16 @@ mod pnp {
 mod tests {
     use super::*;
     use windows::Win32::System::Com::{APTTYPE, APTTYPE_MTA, APTTYPEQUALIFIER, CoGetApartmentType};
+
+    #[test]
+    fn threads_left_behind_are_limited_until_they_end() {
+        let running: Vec<Arc<()>> = (0..MAX_LEFT).map(|_| Arc::new(())).collect();
+        let left: LeftBehind = Mutex::new(running.iter().map(Arc::downgrade).collect());
+        assert!(!room(&left));
+        drop(running);
+        assert!(room(&left));
+        assert!(left.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn the_apartment_outlives_a_look_at_gaming_input() {

@@ -67,6 +67,10 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
 
 - The docs named three snap plugs for telling a Bluetooth LE pad from a virtual one; `hardware-observe` next to
   `joystick` is enough.
+- In a Flatpak, a node refused because the account isn't in its group could read as the sandbox's refusal: groups
+  outside the sandbox all show as one id there, and that id counted as a match.
+- A backend call that never returns no longer costs a thread with every probe: a context leaves at most four behind.
+  A request whose caller has stopped waiting is skipped. On Windows the same limit holds for Windows.Gaming.Input.
 - A replayed capture's `redacted-serial-1`, `container1` and numbered addresses (`00:00:5E:00:53:00`) are passed on as they are. They were hashed, so
   everybody's first unit got the same hash.
 - The id of a replayed Bluetooth device shows the capture's number (`bluetooth-00-00-5e-00-53-00`) instead of its
