@@ -10,6 +10,10 @@ tagged or released. The tag and the release are the owner's, through the coordin
 
 Previous releases (Linux):
 
+- [x] 1.1.2, published 2026-12-31 as
+  [`v1.1.2`](https://github.com/Stealthx3/inputcaps/releases/tag/v1.1.2) (tag on `46a0746`, on
+  `release/1.1.x`; the tarball's SHA-256 is
+  `6b71029c6e66d43fb4938d6f1fcbb41207407041d3c787f867df04c2403660c9`). Its fixes are on `main` too.
 - [x] 1.1.1, published 2026-12-31 as
   [`v1.1.1`](https://github.com/Stealthx3/inputcaps/releases/tag/v1.1.1) (tag on `3834794`, on
   `release/1.1.x`; the tarball's SHA-256 is
