@@ -74,6 +74,10 @@ is a pad or joystick.
 On Windows `inputcaps.dll` stays loaded from the first probe until your process ends, even if you unload
 it. A probe that passed its deadline leaves its thread to finish, and that thread needs the library's code.
 
+Once Windows.Gaming.Input has been asked, COM's multithreaded apartment stays until your process ends. Your own
+threads choose their apartment as before. One that uses COM without starting it gets the multithreaded apartment
+instead of `CO_E_NOTINITIALIZED`.
+
 ### GameInput
 
 InputCaps never installs, ships or downloads Microsoft's GameInput. Whether it uses a copy is up to your
