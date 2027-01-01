@@ -19,6 +19,7 @@ use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppConta
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
 };
+use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleFileNameW,
     GetModuleHandleExW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
@@ -497,12 +498,30 @@ pub(crate) fn keep_own_code() -> Result<(), String> {
     .map_err(|e| format!("GetModuleHandleEx: {}", described(&e)))
 }
 
+/// Keeps COM's multithreaded apartment until the process ends. Windows.Gaming.Input goes on working in
+/// the background after a list was read, above all when a pad comes or goes. Once the last thread
+/// leaves the apartment, COM unloads the libraries that work runs in, and the process crashes
+/// (seen on Windows 11, build 26200: `inputcaps watch` while a pad was unplugged).
+fn keep_apartment() -> Result<(), String> {
+    static KEPT: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    let mut kept = KEPT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !*kept {
+        // SAFETY: no arguments; the cookie is dropped because the usage is never given back.
+        unsafe { CoIncrementMTAUsage() }
+            .map_err(|e| format!("CoIncrementMTAUsage: {}", described(&e)))?;
+        *kept = true;
+    }
+    Ok(())
+}
+
 /// Runs on its own thread: the app's thread keeps its COM apartment, and a WinRT call that never
 /// returns can't hold it up.
 /// Windows.Gaming.Input's list, watched for at most `wait` (and never past two seconds).
 pub(super) fn gaming_input(wait: Option<Duration>) -> Answer<GamingInputFacts> {
     super::gameinput_live::note_loaded();
-    if let Err(detail) = keep_own_code() {
+    if let Err(detail) = keep_own_code().and_then(|()| keep_apartment()) {
         return Answer::Unavailable { detail };
     }
     let wait = wait.map_or(GAMING_WAIT, |w| w.min(GAMING_WAIT));
@@ -1049,5 +1068,25 @@ mod pnp {
             driver: driver.map(|(s, _)| s),
             error,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Com::{APTTYPE, APTTYPE_MTA, APTTYPEQUALIFIER, CoGetApartmentType};
+
+    #[test]
+    fn the_apartment_outlives_a_look_at_gaming_input() {
+        let _ = gaming_input(Some(Duration::from_millis(1)));
+        // A thread that never started COM is in the multithreaded apartment only while there is one.
+        let kind = std::thread::spawn(|| {
+            let (mut kind, mut how) = (APTTYPE::default(), APTTYPEQUALIFIER::default());
+            // SAFETY: two out parameters that live for the call.
+            unsafe { CoGetApartmentType(&mut kind, &mut how) }.map(|()| kind)
+        })
+        .join()
+        .unwrap();
+        assert_eq!(kind.unwrap(), APTTYPE_MTA);
     }
 }

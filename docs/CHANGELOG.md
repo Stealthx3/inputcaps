@@ -34,6 +34,9 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   `ProbeOptions::gameinput` with `GameInputUse`, `Backend::GameInput`. The command-line tool never loads it.
 - Windows: `inputcaps.dll` stays loaded from the first probe on, so unloading it while a thread still
   waits for Windows can't crash the app.
+- Windows: asking Windows.Gaming.Input keeps COM's multithreaded apartment until the process ends. Without that,
+  Windows unloaded libraries its own background work still used, and the process could crash when a pad was
+  plugged in or out.
 - The four-controller ceiling (PLAN 7.7): the finding `XINPUT_SLOTS_EXCEEDED` (warning) when more than
   four Xbox-style pads are connected.
 - Double input on Windows (PLAN 7.7): the finding `SEVERAL_INPUT_APIS` (info) on a pad that reaches an
