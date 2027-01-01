@@ -146,6 +146,8 @@ If the watch itself can't go on (Windows or the kernel stops telling it about ch
 library), its last update looks the same and its diff has `watch_ended` with the reason in words (1.2 and later; the
 field is absent otherwise). Nothing follows. Free the watch and start a new one if you still need it.
 
+A look stuck in a system call that never returns isn't noticed yet: the watch then stays silent.
+
 `inc_watch_free` stops the watch and returns once no callback is running. Never call it from inside
 the callback. A fixture context has no hotplug and refuses a watch.
 

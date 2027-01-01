@@ -255,8 +255,8 @@ fn follow(
             if wait()? {
                 first.get_or_insert_with(Instant::now);
                 quiet_since = Instant::now();
-                continue;
             }
+            // Checked after an event too: a device that keeps dropping out never leaves it quiet.
             let Some(t0) = first else { continue };
             if quiet_since.elapsed() < SETTLE && t0.elapsed() < SETTLE_MAX {
                 continue;
@@ -424,6 +424,38 @@ mod tests {
         let u = updates(0, &[], false, &Shared::default());
         assert_eq!(u.len(), 1);
         assert!(u[0].diff.watch_ended.is_some());
+    }
+
+    #[test]
+    fn events_that_never_stop_do_not_hold_up_a_look() {
+        let (stop, waits, looks) = (AtomicBool::new(false), Cell::new(0), Cell::new(0));
+        let mut got = vec![];
+        run(
+            &stop,
+            || {
+                waits.set(waits.get() + 1);
+                thread::sleep(Duration::from_millis(10));
+                // Gives up instead of hanging if no look ever comes.
+                if waits.get() > 500 {
+                    return Err("no look".into());
+                }
+                Ok(true)
+            },
+            |_| {
+                looks.set(looks.get() + 1);
+                good(looks.get())
+            },
+            &ProbeScope::everything(),
+            &Shared::default(),
+            false,
+            &mut |u| {
+                got.push(u);
+                stop.store(true, Ordering::SeqCst);
+            },
+        );
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].diff.watch_ended, None);
+        assert!(got[0].latency >= SETTLE_MAX);
     }
 
     #[test]

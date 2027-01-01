@@ -14,9 +14,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use inputcaps_backends::{ProbeOptions, Runtime, SystemRoot, probe};
-use inputcaps_model::{
-    Availability, DeviceClass, DeviceId, ProbeScope, Selection, UnknownReason,
-};
+use inputcaps_model::{Availability, DeviceClass, DeviceId, ProbeScope, Selection, UnknownReason};
 
 const USAGE: &str = "\
 inputcaps — InputCaps command-line tool
@@ -324,13 +322,17 @@ fn cmd_watch(args: &[String]) -> Result<(), String> {
         if let Some(why) = &d.watch_ended {
             return Err(format!("the watch ended: {why}"));
         }
-        let failed = u.snapshot.layers.iter().find_map(|l| match &l.availability {
-            Availability::Unknown {
-                reason: UnknownReason::Internal,
-                detail,
-            } => Some(detail.as_deref().unwrap_or("no reason given")),
-            _ => None,
-        });
+        let failed = u
+            .snapshot
+            .layers
+            .iter()
+            .find_map(|l| match &l.availability {
+                Availability::Unknown {
+                    reason: UnknownReason::Internal,
+                    detail,
+                } => Some(detail.as_deref().unwrap_or("no reason given")),
+                _ => None,
+            });
         if let Some(why) = failed {
             eprintln!("this look failed, the next change is looked at again: {why}");
         }

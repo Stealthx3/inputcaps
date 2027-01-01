@@ -75,6 +75,8 @@ Windows ships as 1.2; the workspace says `1.2.0-dev` until it is prepared.
   `internal`, and the next change is looked at again. A watch that can't go on says so in its last update
   (`watch_ended` in the diff), and `inputcaps watch` ends with an error. Before, the app heard nothing more and one of
   the library's threads kept a processor core busy.
+- A watch looks again at the latest 0.6 seconds after the first change, even if changes never stop coming (a device that
+  keeps dropping out). It waited for a quiet moment until now.
 - A replayed capture's `redacted-serial-1`, `container1` and numbered addresses (`00:00:5E:00:53:00`) are passed on as they are. They were hashed, so
   everybody's first unit got the same hash.
 - The id of a replayed Bluetooth device shows the capture's number (`bluetooth-00-00-5e-00-53-00`) instead of its
