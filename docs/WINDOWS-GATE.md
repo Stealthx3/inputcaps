@@ -13,7 +13,7 @@ controllers are connected than XInput can handle. Nothing is released.
 
 | Work | State |
 | --- | --- |
-| A test folder for your real controllers, with one file to send back | Being made |
+| A test folder for your real controllers, with one file to send back | Made, as a ZIP outside this repository; not run on real hardware yet |
 | Release notes | Drafted; what they say about testing is brought up to date before the release |
 
 ## What was checked, and where
