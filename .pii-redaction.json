@@ -25,7 +25,9 @@
     "someone@isp.invalid",
     "getty@tty1.service",
     "m@t.Hi",
-    "51 Franklin Street"
+    "51 Franklin Street",
+    "/root/sys",
+    "/root/etc"
   ],
   "skip": []
 }
