@@ -32,38 +32,58 @@ pub const SETTLE_MAX: Duration = Duration::from_millis(600);
 #[cfg(target_os = "linux")]
 mod source {
     use std::os::fd::AsFd;
+    use std::os::unix::fs::MetadataExt;
+    use std::path::{Path, PathBuf};
 
     use nix::errno::Errno;
     use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
     use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
 
     /// An inotify watch on `/dev/input`.
-    pub(super) struct Changes(Inotify);
+    pub(super) struct Changes {
+        ino: Inotify,
+        dir: PathBuf,
+        /// Which directory it watches: device and inode number.
+        id: (u64, u64),
+    }
+
+    fn id(dir: &Path) -> std::io::Result<(u64, u64)> {
+        std::fs::metadata(dir).map(|m| (m.dev(), m.ino()))
+    }
 
     impl Changes {
         pub(super) fn open() -> std::io::Result<Self> {
+            Self::open_dir(Path::new("/dev/input"))
+        }
+
+        pub(super) fn open_dir(dir: &Path) -> std::io::Result<Self> {
             let ino = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
             ino.add_watch(
-                "/dev/input",
+                dir,
                 AddWatchFlags::IN_CREATE | AddWatchFlags::IN_DELETE | AddWatchFlags::IN_ATTRIB,
             )?;
-            Ok(Self(ino))
+            Ok(Self {
+                ino,
+                dir: dir.into(),
+                id: id(dir)?,
+            })
         }
 
         /// Waits up to 50 ms; whether something changed, or why no change will be heard any more.
         pub(super) fn wait(&self) -> Result<bool, String> {
-            let lost = |e: Errno| format!("the watch on /dev/input failed: {e}");
-            let mut fds = [PollFd::new(self.0.as_fd(), PollFlags::POLLIN)];
+            let lost = |e: Errno| format!("the watch on {} failed: {e}", self.dir.display());
+            let mut fds = [PollFd::new(self.ino.as_fd(), PollFlags::POLLIN)];
             match poll(&mut fds, PollTimeout::from(50u8)) {
+                // The kernel doesn't tell that the directory is gone while anything holds one of
+                // its deleted nodes open (seen with logind), and a new one isn't watched.
+                Ok(0) if id(&self.dir).ok() != Some(self.id) => {
+                    return Err(format!("{} is gone", self.dir.display()));
+                }
                 Ok(0) | Err(Errno::EINTR) => return Ok(false),
                 Ok(_) => {}
                 Err(e) => return Err(lost(e)),
             }
-            match self.0.read_events() {
-                // The kernel dropped the watch with its directory; a new directory isn't watched.
-                Ok(e) if e.iter().any(|e| e.mask.contains(AddWatchFlags::IN_IGNORED)) => {
-                    Err("/dev/input is gone".into())
-                }
+            match self.ino.read_events() {
                 Ok(e) => Ok(!e.is_empty()),
                 Err(Errno::EAGAIN | Errno::EINTR) => Ok(false),
                 Err(e) => Err(lost(e)),
@@ -252,13 +272,23 @@ fn follow(
     while !stop.load(Ordering::SeqCst) {
         let mut latency = Duration::ZERO;
         if last.is_some() {
-            if wait()? {
-                first.get_or_insert_with(Instant::now);
-                quiet_since = Instant::now();
+            let mut lost = false;
+            match wait() {
+                Ok(true) => {
+                    first.get_or_insert_with(Instant::now);
+                    quiet_since = Instant::now();
+                }
+                Ok(false) => {}
+                // What was heard last is still looked at; the next wait fails again.
+                Err(_) if first.is_some() => lost = true,
+                Err(why) => return Err(why),
             }
             // Checked after an event too: a device that keeps dropping out never leaves it quiet.
             let Some(t0) = first else { continue };
             if quiet_since.elapsed() < SETTLE && t0.elapsed() < SETTLE_MAX {
+                if lost {
+                    thread::sleep(Duration::from_millis(50));
+                }
                 continue;
             }
             first = None;
@@ -456,6 +486,48 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].diff.watch_ended, None);
         assert!(got[0].latency >= SETTLE_MAX);
+    }
+
+    #[test]
+    fn the_last_change_is_read_before_the_watch_ends() {
+        let (heard, looks, mut got) = (Cell::new(false), Cell::new(0), vec![]);
+        run(
+            &AtomicBool::new(false),
+            || {
+                if heard.replace(true) {
+                    return Err("the source failed".into());
+                }
+                Ok(true)
+            },
+            |_| {
+                looks.set(looks.get() + 1);
+                good(looks.get())
+            },
+            &ProbeScope::everything(),
+            &Shared::default(),
+            true,
+            &mut |u| got.push(u),
+        );
+        assert_eq!(got.len(), 3, "start, changed, ended");
+        assert_eq!(got[1].diff.watch_ended, None);
+        assert_eq!(got[2].snapshot.taken_at_ms, 2);
+        assert!(got[2].diff.watch_ended.is_some());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_directory_that_goes_while_its_node_is_open_is_noticed() {
+        let dir = std::env::temp_dir().join(format!("inputcaps-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let node = std::fs::File::create(dir.join("event0")).unwrap();
+        let changes = source::Changes::open_dir(&dir).unwrap();
+        assert_eq!(changes.wait(), Ok(false));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(changes.wait(), Ok(true), "the node went");
+        // Any events still queued come first.
+        let end = (0..10).find_map(|_| changes.wait().err());
+        assert!(end.unwrap().ends_with("is gone"));
+        drop(node);
     }
 
     #[test]

@@ -145,6 +145,8 @@ read times say. The next change is looked at again, and a look that works brings
 If the watch itself can't go on (Windows or the kernel stops telling it about changes, or it fails inside the
 library), its last update looks the same and its diff has `watch_ended` with the reason in words (1.2 and later; the
 field is absent otherwise). Nothing follows. Free the watch and start a new one if you still need it.
+On Linux that happens when `/dev/input` itself goes, as it can with the last input device. Until it is back, a new watch is
+refused.
 
 A look stuck in a system call that never returns isn't noticed yet: the watch then stays silent.
 
