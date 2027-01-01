@@ -42,6 +42,11 @@ reach it. As on Linux it only looks: it opens no device, sends nothing to one an
 - **`inputcaps.dll` stays loaded** from the first probe until your process ends, even if you unload it.
 - **A service sees no devices.** Windows lists input devices only to programs of a signed-in user; elsewhere
   InputCaps says `no_session` instead of "none".
+- **A watch tells you when something goes wrong.** If a look fails inside InputCaps, you get an update with the old
+  contents, every layer `unknown` with reason `internal`, and the next change is looked at again. If the watch can't
+  go on, its last update has `watch_ended` with the reason; free it and start a new one. Before, a watch could stop
+  without a word. A system call that never returns isn't noticed yet: the watch then stays silent.
+- **Calls that never return** leave at most four threads behind per context, not one per probe.
 
 The options and their defaults are in `docs/consumers.md`.
 
@@ -49,6 +54,12 @@ The options and their defaults are in `docs/consumers.md`.
 
 `inputcaps explain` now says "not known" instead of "no" when it couldn't find out whether input reaches an
 app, for example after a timeout. The snapshots themselves already told the two apart.
+
+In a Flatpak, a controller that your account may not read was blamed on a missing Snap plug. InputCaps now says that
+the account isn't in the `input` group, as it does outside the Flatpak.
+
+A watch looks again within about 0.6 seconds of a change, even if a loose controller keeps coming and going, and it
+says so if `/dev/input` itself disappears.
 
 **Captures made with 1.1.1 or earlier can hold the serial number of a USB controller, keyboard or mouse**, inside
 names that Linux builds from it. Fixed in 1.1.2, and so in 1.2: it is replaced there too, and `inputcaps import`
