@@ -187,6 +187,11 @@ pub fn dac_allows_read(path: &str) -> bool {
         .map(|g| g.as_raw())
         .collect();
     groups.push(getegid().as_raw());
+    let overflow = std::fs::read_to_string("/proc/sys/kernel/overflowgid")
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(65534);
+    super::drop_unmapped(&mut groups, overflow);
     let acl = read_acl(path);
     dac_read(
         st.st_mode,

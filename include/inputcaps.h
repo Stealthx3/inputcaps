@@ -139,9 +139,11 @@ char *inc_snapshot_report_json(const inc_snapshot *snap, size_t max_bytes);
 
 // Watches `scope_json` with `options_json` and delivers each new snapshot with its diff to `cb`.
 // The first delivery is the starting snapshot (every device in `added`, `from_generation` 0);
-// later ones follow hotplug. `mode` is [`INC_WATCH_THREAD`] or [`INC_WATCH_DISPATCH`]. Live
-// system only (a fixture context has no hotplug), on Linux and Windows. Returns a watch to free with
-// [`inc_watch_free`], or NULL on error.
+// later ones follow hotplug. If a look fails inside the library, the update has the old contents
+// with every layer `unknown` (`internal`), and the next change is looked at again. If the watch
+// can't go on, its last update's diff has `watch_ended` with the reason; still free it. `mode` is
+// [`INC_WATCH_THREAD`] or [`INC_WATCH_DISPATCH`]. Live system only (a fixture context has no
+// hotplug), on Linux and Windows. Returns a watch to free with [`inc_watch_free`], or NULL on error.
 //
 // # Safety
 // `ctx` must be a valid context; strings NULL or valid; `cb` valid for the watch's lifetime and,

@@ -73,6 +73,7 @@ is a pad or joystick.
 
 On Windows `inputcaps.dll` stays loaded from the first probe until your process ends, even if you unload
 it. A probe that passed its deadline leaves its thread to finish, and that thread needs the library's code.
+If four calls to Windows.Gaming.Input haven't returned, it isn't asked again until one does.
 
 Once Windows.Gaming.Input has been asked, COM's multithreaded apartment stays until your process ends. Your own
 threads choose their apartment as before. One that uses COM without starting it gets the multithreaded apartment
@@ -137,6 +138,18 @@ hotplug inside the scope delivers the new snapshot and a diff (`added`, `removed
 - `INC_WATCH_DISPATCH`: poll `inc_watch_fd(w)` for readability in the app's own loop, then call
   `inc_watch_dispatch(w)`; the callback runs on that thread. At most 32 undelivered updates are kept.
 
+If a look fails inside the library (a bug), the watch goes on. You get an update with the old contents, in which
+every layer in scope is `unknown` with reason `internal` and `system_changed` is true; the values are as old as their
+read times say. The next change is looked at again, and a look that works brings an update with the real state.
+
+If the watch itself can't go on (Windows or the kernel stops telling it about changes, or it fails inside the
+library), its last update looks the same and its diff has `watch_ended` with the reason in words (1.2 and later; the
+field is absent otherwise). Nothing follows. Free the watch and start a new one if you still need it.
+On Linux that happens when `/dev/input` itself goes, as it can with the last input device. Until it is back, a new watch is
+refused.
+
+A look stuck in a system call that never returns isn't noticed yet: the watch then stays silent.
+
 `inc_watch_free` stops the watch and returns once no callback is running. Never call it from inside
 the callback. A fixture context has no hotplug and refuses a watch.
 
@@ -164,7 +177,8 @@ fit, the call returns `NULL`. The shape is provisional until icereport's attachm
 
 Each context has one probe thread. If a backend panics, that probe returns every layer in scope as
 `unknown` with reason `internal` and the thread carries on; if the thread stopped, or is stuck past
-its deadline on an earlier probe, the next call starts a new one. A slow system reports `timeout`
+its deadline on an earlier probe, the next call starts a new one. At most four stuck threads are left
+behind per context; then probes report `timeout` until one of them ends. A slow system reports `timeout`
 instead. A probe with no deadline (`deadline_ms` 0) is never taken for stuck: a later call waits
 behind it, so an app that probes without a deadline should do so off its UI thread. Every snapshot
 names the `library_version` that made it.

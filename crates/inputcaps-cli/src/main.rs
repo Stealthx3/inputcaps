@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use inputcaps_backends::{ProbeOptions, Runtime, SystemRoot, probe};
-use inputcaps_model::{DeviceClass, DeviceId, ProbeScope, Selection};
+use inputcaps_model::{Availability, DeviceClass, DeviceId, ProbeScope, Selection, UnknownReason};
 
 const USAGE: &str = "\
 inputcaps — InputCaps command-line tool
@@ -319,6 +319,23 @@ fn cmd_watch(args: &[String]) -> Result<(), String> {
     eprintln!("watching; plug or unplug a device");
     for (seen, u) in rx.iter().enumerate() {
         let d = &u.diff;
+        if let Some(why) = &d.watch_ended {
+            return Err(format!("the watch ended: {why}"));
+        }
+        let failed = u
+            .snapshot
+            .layers
+            .iter()
+            .find_map(|l| match &l.availability {
+                Availability::Unknown {
+                    reason: UnknownReason::Internal,
+                    detail,
+                } => Some(detail.as_deref().unwrap_or("no reason given")),
+                _ => None,
+            });
+        if let Some(why) = failed {
+            eprintln!("this look failed, the next change is looked at again: {why}");
+        }
         let ids = |v: &[DeviceId]| v.iter().map(|i| i.0.as_str()).collect::<Vec<_>>().join(" ");
         println!(
             "generation {} after {:.0} ms: added [{}] removed [{}] changed [{}]",
@@ -329,10 +346,10 @@ fn cmd_watch(args: &[String]) -> Result<(), String> {
             ids(&d.changed)
         );
         if count.is_some_and(|c| seen as u32 + 1 >= c) {
-            break;
+            return Ok(());
         }
     }
-    Ok(())
+    Err("the watch ended without a reason".into())
 }
 
 fn cmd_capture(args: &[String]) -> Result<(), String> {

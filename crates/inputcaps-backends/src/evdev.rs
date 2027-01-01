@@ -134,6 +134,14 @@ fn parse_acl(b: &[u8]) -> Option<Vec<(u16, u16, u32)>> {
     )
 }
 
+/// Drops the overflow id. In a user namespace (Flatpak's bubblewrap) every group that isn't mapped
+/// shows as that id, the account's and the node's alike, so a match on it says nothing: a missing
+/// group would read as the sandbox's refusal.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn drop_unmapped(groups: &mut Vec<u32>, overflow: u32) {
+    groups.retain(|g| *g != overflow);
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 /// The kernel's read-permission check (owner, named users, groups, other; the ACL mask limits
 /// named users and every group).
@@ -226,6 +234,24 @@ mod tests {
         }
         assert_eq!(parse_acl(&raw).unwrap(), acl);
         assert!(parse_acl(&[1, 0, 0, 0]).is_none());
+    }
+
+    #[test]
+    fn an_unmapped_group_is_no_match() {
+        // In a Flatpak: the node belongs to an unmapped owner and group, and so do all of the
+        // account's groups but its own.
+        const OVERFLOW: u32 = 65534;
+        let (mode, o) = (0o20660, OVERFLOW);
+        let named = [(0x04, 0, u32::MAX), (0x08, 6, o), (0x10, 6, u32::MAX)];
+        let mut groups = vec![o, o, 1000];
+        assert!(dac_read(mode, o, o, 1000, &groups, None), "the wrong match");
+        drop_unmapped(&mut groups, OVERFLOW);
+        assert_eq!(groups, [1000]);
+        assert!(!dac_read(mode, o, o, 1000, &groups, None));
+        assert!(!dac_read(mode, o, o, 1000, &groups, Some(&named)));
+        // The seat's ACL names the account itself, which is mapped.
+        let seat = [(0x02, 6, 1000), (0x04, 6, u32::MAX), (0x10, 6, u32::MAX)];
+        assert!(dac_read(mode, o, o, 1000, &groups, Some(&seat)));
     }
 
     #[cfg(target_os = "linux")]
